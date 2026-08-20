@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.ClientSessionReportLogMapper">
+
+    <!-- 追加明细：create_time / server_time 由 DB 默认值填充 -->
+    <insert id="insertLog" parameterType="com.dsh.manager.domain.entity.ClientSessionReportLog">
+        INSERT INTO client_session_report_log
+            (session_id, report_type, client_id, user_id, user_name, department, tenant_id, user_ip,
+             client_version, login_time, close_time, online_duration, exception_info, report_time)
+        VALUES
+            (#{sessionId}, #{reportType}, #{clientId}, #{userId}, #{userName}, #{department}, #{tenantId}, #{userIp},
+             #{clientVersion}, #{loginTime}, #{closeTime}, #{onlineDuration}, #{exceptionInfo}, #{reportTime})
+    </insert>
+
+    <!-- ASYNC 模式批量追加（单条多 VALUES） -->
+    <insert id="batchInsert">
+        INSERT INTO client_session_report_log
+            (session_id, report_type, client_id, user_id, user_name, department, tenant_id, user_ip,
+             client_version, login_time, close_time, online_duration, exception_info, report_time)
+        VALUES
+        <foreach collection="list" item="log" separator=",">
+            (#{log.sessionId}, #{log.reportType}, #{log.clientId}, #{log.userId}, #{log.userName},
+             #{log.department}, #{log.tenantId}, #{log.userIp}, #{log.clientVersion}, #{log.loginTime},
+             #{log.closeTime}, #{log.onlineDuration}, #{log.exceptionInfo}, #{log.reportTime})
+        </foreach>
+    </insert>
+
+    <!-- 上报时序查询（命中 idx_client_login） -->
+    <select id="selectTimeline" resultType="com.dsh.manager.domain.entity.ClientSessionReportLog">
+        SELECT id, session_id, report_type, client_id, user_id, user_name, department, tenant_id, user_ip,
+               client_version, login_time, close_time, online_duration, exception_info,
+               report_time, server_time, create_time
+        FROM client_session_report_log
+        WHERE client_id = #{clientId} AND login_time = #{loginTime}
+        ORDER BY server_time ASC
+        LIMIT #{limit}
+    </select>
+</mapper>

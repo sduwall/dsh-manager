@@ -1,0 +1,81 @@
+# ===== Spring / 服务 =====
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: dsh-manager-backend
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+  # ===== 数据源 =====
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: root
+    password: "123456"
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 5000
+  # ===== Redis 连接（仅 redis.enabled=true 时使用） =====
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password: "123456"
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 1000ms
+
+# ===== MyBatis-Plus =====
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: null
+  mapper-locations: classpath*:/mapper/**/*.xml
+
+# ===== 客户端上报业务参数（详见 T02） =====
+client:
+  report:
+    heartbeat-interval: 5m
+    timeout-threshold: 15m
+    log-retention-months: 3
+    heartbeat-detail-mode: FULL
+    heartbeat-sample-rate: "1/3"
+    dual-write-mode: SYNC
+    tolerant-heartbeat-before-login: true
+    partition-prebuild-months: 2
+    timeline-max-rows: 5000
+
+# ===== 鉴权 =====
+security:
+  auth:
+    mode: API_KEY
+    # API Key → clientId 映射（一期内存占位，后续可替换为 DB 表）
+    api-keys:
+      "ak-demo-client-001": "demo-client-001"
+      "ak-demo-client-002": "demo-client-002"
+
+# ===== Redis 加速层（可选） =====
+redis:
+  enabled: true
+  session-cache-ttl: 30m
+  auth-cache-ttl: 10m
+  key-prefix: "client:"
+
+# ===== 日志 =====
+logging:
+  level:
+    root: INFO
+    com.dsh.manager: DEBUG

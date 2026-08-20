@@ -1,0 +1,81 @@
+package com.dsh.manager.repository;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.dsh.manager.domain.dto.ExceptionQueryCondition;
+import com.dsh.manager.domain.dto.OnlineQueryCondition;
+import com.dsh.manager.domain.dto.VersionStatsCondition;
+import com.dsh.manager.domain.entity.ClientSessionReport;
+import com.dsh.manager.domain.vo.OnlineSummaryVO;
+import com.dsh.manager.domain.vo.VersionStatVO;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 会话主表 Mapper。
+ *
+ * <p>upsert 走 {@code INSERT ... ON DUPLICATE KEY UPDATE}（命中 {@code uk_client_login}）；
+ * HEARTBEAT/CLOSE 走 UPDATE by {@code client_id + login_time}。
+ */
+@Mapper
+public interface ClientSessionReportMapper extends BaseMapper<ClientSessionReport> {
+
+    /** LOGIN 上报：插入或更新基本信息，status=ONLINE。 */
+    int upsertOnLogin(@Param("e") ClientSessionReport entity);
+
+    /** HEARTBEAT 上报：更新 online_duration/last_heartbeat_time，IP 漂移刷新（COALESCE）。 */
+    int updateOnHeartbeat(@Param("clientId") String clientId,
+                          @Param("loginTime") LocalDateTime loginTime,
+                          @Param("onlineDuration") Long onlineDuration,
+                          @Param("reportTime") LocalDateTime reportTime,
+                          @Param("userIp") String userIp,
+                          @Param("clientVersion") String clientVersion);
+
+    /** CLOSE 上报：更新 close_time/online_duration/exception_info，status=CLOSED。 */
+    int updateOnClose(@Param("clientId") String clientId,
+                      @Param("loginTime") LocalDateTime loginTime,
+                      @Param("closeTime") LocalDateTime closeTime,
+                      @Param("onlineDuration") Long onlineDuration,
+                      @Param("exceptionInfo") String exceptionInfo,
+                      @Param("userIp") String userIp,
+                      @Param("reportTime") LocalDateTime reportTime);
+
+    /** 超时检测：置 status=TIMEOUT，close_time=last_heartbeat_time；限定 ONLINE 防重复。 */
+    int updateTimeoutById(@Param("id") Long id,
+                          @Param("closeTime") LocalDateTime closeTime,
+                          @Param("onlineDuration") Long onlineDuration);
+
+    /** 按 clientId + loginTime 查询会话（命中 uk_client_login）。 */
+    ClientSessionReport selectByClientLogin(@Param("clientId") String clientId,
+                                            @Param("loginTime") LocalDateTime loginTime);
+
+    /** 超时检测：查询 status=ONLINE 且 last_heartbeat_time < threshold 的会话（命中 idx_status_heartbeat）。 */
+    java.util.List<ClientSessionReport> selectTimeoutSessions(@Param("threshold") LocalDateTime threshold);
+
+    /** 实时在线列表：status=ONLINE + 多维筛选，分页（ORDER BY last_heartbeat_time DESC）。 */
+    List<ClientSessionReport> selectOnlinePage(@Param("c") OnlineQueryCondition cond,
+                                               @Param("offset") int offset,
+                                               @Param("size") int size);
+
+    /** 在线会话计数（DB 路径，Redis 关闭时使用；带筛选条件）。 */
+    long countOnline(@Param("c") OnlineQueryCondition cond);
+
+    /** 在线会话总数（无筛选，DB 路径）。 */
+    long countOnlineTotal();
+
+    /** 在线聚合：按租户/部门/版本分组统计（status=ONLINE），column 白名单校验。 */
+    List<OnlineSummaryVO.KeyCount> groupOnlineBy(@Param("column") String column);
+
+    /** 版本分布统计：按 client_version 聚合，支持时间范围/租户/状态筛选。 */
+    List<VersionStatVO> selectVersionStats(@Param("c") VersionStatsCondition cond);
+
+    /** 异常会话列表：status=TIMEOUT 或 exception_info IS NOT NULL，分页（ORDER BY login_time DESC）。 */
+    List<ClientSessionReport> selectExceptionPage(@Param("c") ExceptionQueryCondition cond,
+                                                  @Param("offset") int offset,
+                                                  @Param("size") int size);
+
+    /** 异常会话计数。 */
+    long countExceptions(@Param("c") ExceptionQueryCondition cond);
+}

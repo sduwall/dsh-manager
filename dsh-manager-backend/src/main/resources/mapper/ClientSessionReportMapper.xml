@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.ClientSessionReportMapper">
+
+    <!-- LOGIN 上报：INSERT ... ON DUPLICATE KEY UPDATE（命中 uk_client_login） -->
+    <insert id="upsertOnLogin">
+        INSERT INTO client_session_report
+            (client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+             login_time, online_duration, status, last_heartbeat_time, report_time, create_time, update_time)
+        VALUES
+            (#{e.clientId}, #{e.userId}, #{e.userName}, #{e.department}, #{e.tenantId}, #{e.userIp}, #{e.clientVersion},
+             #{e.loginTime}, COALESCE(#{e.onlineDuration}, 0), 'ONLINE', #{e.reportTime}, #{e.reportTime}, NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            user_id            = VALUES(user_id),
+            user_name          = VALUES(user_name),
+            department         = VALUES(department),
+            tenant_id          = VALUES(tenant_id),
+            user_ip            = VALUES(user_ip),
+            client_version     = VALUES(client_version),
+            status             = 'ONLINE',
+            last_heartbeat_time = VALUES(last_heartbeat_time),
+            report_time        = VALUES(report_time),
+            update_time        = NOW()
+    </insert>
+
+    <!-- HEARTBEAT 上报：更新在线时长/心跳时间/IP漂移刷新 -->
+    <update id="updateOnHeartbeat">
+        UPDATE client_session_report
+        SET online_duration     = #{onlineDuration},
+            last_heartbeat_time = #{reportTime},
+            status              = 'ONLINE',
+            report_time         = #{reportTime},
+            user_ip             = COALESCE(#{userIp}, user_ip),
+            client_version      = COALESCE(#{clientVersion}, client_version),
+            update_time         = NOW()
+        WHERE client_id = #{clientId} AND login_time = #{loginTime}
+    </update>
+
+    <!-- CLOSE 上报：更新关闭信息，status=CLOSED -->
+    <update id="updateOnClose">
+        UPDATE client_session_report
+        SET close_time      = #{closeTime},
+            online_duration = #{onlineDuration},
+            exception_info  = #{exceptionInfo},
+            status          = 'CLOSED',
+            report_time     = #{reportTime},
+            user_ip         = COALESCE(#{userIp}, user_ip),
+            update_time     = NOW()
+        WHERE client_id = #{clientId} AND login_time = #{loginTime}
+    </update>
+
+    <!-- 超时检测：置 TIMEOUT，close_time=last_heartbeat_time；限定 ONLINE 防重复置 -->
+    <update id="updateTimeoutById">
+        UPDATE client_session_report
+        SET status          = 'TIMEOUT',
+            close_time      = #{closeTime},
+            online_duration = #{onlineDuration},
+            report_time     = #{closeTime},
+            update_time     = NOW()
+        WHERE id = #{id} AND status = 'ONLINE'
+    </update>
+
+    <!-- 按 clientId + loginTime 查询 -->
+    <select id="selectByClientLogin" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
+        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+               login_time, close_time, online_duration, exception_info, status,
+               last_heartbeat_time, report_time, create_time, update_time
+        FROM client_session_report
+        WHERE client_id = #{clientId} AND login_time = #{loginTime}
+    </select>
+
+    <!-- 超时检测：查询 ONLINE 且 last_heartbeat_time < threshold -->
+    <select id="selectTimeoutSessions" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
+        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+               login_time, close_time, online_duration, exception_info, status,
+               last_heartbeat_time, report_time, create_time, update_time
+        FROM client_session_report
+        WHERE status = 'ONLINE' AND last_heartbeat_time &lt; #{threshold}
+    </select>
+
+    <sql id="onlineFilter">
+        <choose>
+            <when test="c.status != null and c.status != ''">status = #{c.status}</when>
+            <otherwise>1 = 1</otherwise>
+        </choose>
+        <if test="c.clientId != null and c.clientId != ''">AND client_id = #{c.clientId}</if>
+        <if test="c.userId != null and c.userId != ''">AND user_id = #{c.userId}</if>
+        <if test="c.userName != null and c.userName != ''">AND user_name LIKE CONCAT('%', #{c.userName}, '%')</if>
+        <if test="c.department != null and c.department != ''">AND department = #{c.department}</if>
+        <if test="c.tenantId != null and c.tenantId != ''">AND tenant_id = #{c.tenantId}</if>
+        <if test="c.clientVersion != null and c.clientVersion != ''">AND client_version = #{c.clientVersion}</if>
+        <if test="c.userIp != null and c.userIp != ''">AND user_ip = #{c.userIp}</if>
+    </sql>
+
+    <!-- 实时在线/会话列表：状态可选筛选，分页 -->
+    <select id="selectOnlinePage" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
+        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+               login_time, close_time, online_duration, exception_info, status,
+               last_heartbeat_time, report_time, create_time, update_time
+        FROM client_session_report
+        WHERE <include refid="onlineFilter"/>
+        ORDER BY
+        <choose>
+            <when test="c.status != null and c.status == 'ONLINE'">last_heartbeat_time DESC</when>
+            <otherwise>login_time DESC</otherwise>
+        </choose>
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 在线会话计数（带筛选） -->
+    <select id="countOnline" resultType="long">
+        SELECT COUNT(*) FROM client_session_report
+        WHERE <include refid="onlineFilter"/>
+    </select>
+
+    <!-- 在线会话总数（无筛选，DB 路径） -->
+    <select id="countOnlineTotal" resultType="long">
+        SELECT COUNT(*) FROM client_session_report WHERE status = 'ONLINE'
+    </select>
+
+    <!-- 在线聚合：column 白名单（tenant_id/department/client_version）防注入 -->
+    <select id="groupOnlineBy" resultType="com.dsh.manager.domain.vo.OnlineSummaryVO$KeyCount">
+        SELECT
+        <choose>
+            <when test="column == 'tenant_id'">tenant_id</when>
+            <when test="column == 'department'">department</when>
+            <otherwise>client_version</otherwise>
+        </choose> AS `key`,
+        COUNT(*) AS count
+        FROM client_session_report
+        WHERE status = 'ONLINE'
+        GROUP BY `key`
+    </select>
+
+    <!-- 版本分布统计（走主表索引避免全表扫描） -->
+    <select id="selectVersionStats" resultType="com.dsh.manager.domain.vo.VersionStatVO">
+        SELECT client_version,
+               SUM(status = 'ONLINE')  AS onlineCount,
+               COUNT(*)                AS totalCount
+        FROM client_session_report
+        WHERE 1 = 1
+        <if test="c.startTime != null">AND login_time &gt;= #{c.startTime}</if>
+        <if test="c.endTime != null">AND login_time &lt;= #{c.endTime}</if>
+        <if test="c.tenantId != null and c.tenantId != ''">AND tenant_id = #{c.tenantId}</if>
+        <if test="c.status != null and c.status != ''">AND status = #{c.status}</if>
+        GROUP BY client_version
+        ORDER BY totalCount DESC
+    </select>
+
+    <sql id="exceptionFilter">
+        (status = 'TIMEOUT' OR exception_info IS NOT NULL)
+        <if test="c.startTime != null">AND login_time &gt;= #{c.startTime}</if>
+        <if test="c.endTime != null">AND login_time &lt;= #{c.endTime}</if>
+        <if test="c.tenantId != null and c.tenantId != ''">AND tenant_id = #{c.tenantId}</if>
+        <if test="c.clientVersion != null and c.clientVersion != ''">AND client_version = #{c.clientVersion}</if>
+    </sql>
+
+    <!-- 异常会话列表 -->
+    <select id="selectExceptionPage" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
+        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+               login_time, close_time, online_duration, exception_info, status,
+               last_heartbeat_time, report_time, create_time, update_time
+        FROM client_session_report
+        WHERE <include refid="exceptionFilter"/>
+        ORDER BY login_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 异常会话计数 -->
+    <select id="countExceptions" resultType="long">
+        SELECT COUNT(*) FROM client_session_report
+        WHERE <include refid="exceptionFilter"/>
+    </select>
+</mapper>

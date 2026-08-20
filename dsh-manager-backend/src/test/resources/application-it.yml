@@ -1,0 +1,25 @@
+# 集成测试环境配置（本机 Docker：MySQL 8 + Redis 7，见项目根 docker-compose）
+# 运行：mvn -Pit test
+spring:
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&allowMultiQueries=true
+    username: root
+    password: "123456"
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password: "123456"
+      database: 0
+      timeout: 3s
+
+# Redis 加速层开启（验证缓存/ZSet 链路）
+redis:
+  enabled: true
+
+security:
+  auth:
+    mode: API_KEY
+    api-keys:
+      ak-test-001: client-001

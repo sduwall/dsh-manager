@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { useRoute } from 'vue-router'
+import { Monitor, PieChart, Warning, Refresh } from '@element-plus/icons-vue'
+
+const route = useRoute()
+const activeMenu = () => route.path
+</script>
+
+<template>
+  <el-container class="app-layout">
+    <el-aside width="220px" class="app-aside">
+      <div class="app-logo">客户端管控台</div>
+      <el-menu :default-active="activeMenu()" router background-color="#001529"
+               text-color="rgba(255,255,255,0.68)" active-text-color="#ffffff">
+        <el-menu-item index="/online">
+          <el-icon><Monitor /></el-icon>
+          <span>实时在线监控</span>
+        </el-menu-item>
+        <el-menu-item index="/stats/version">
+          <el-icon><PieChart /></el-icon>
+          <span>版本分布统计</span>
+        </el-menu-item>
+        <el-menu-item index="/exceptions">
+          <el-icon><Warning /></el-icon>
+          <span>异常追踪</span>
+        </el-menu-item>
+      </el-menu>
+    </el-aside>
+
+    <el-container>
+      <el-header class="app-header">
+        <span class="app-header-title">{{ route.meta.title ?? '客户端管控台' }}</span>
+        <el-button size="small" :icon="Refresh" text>刷新</el-button>
+      </el-header>
+      <el-main class="app-main">
+        <router-view />
+      </el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<style scoped>
+.app-layout { height: 100vh; }
+.app-aside { background-color: #001529; }
+.app-logo {
+  height: 56px; line-height: 56px; text-align: center;
+  color: #fff; font-size: 16px; font-weight: 600; letter-spacing: 1px;
+}
+.app-header {
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid #e8e8e8; background: #fff;
+}
+.app-header-title { font-size: 15px; font-weight: 600; color: #303133; }
+.app-main { background: #f5f7fa; overflow-y: auto; }
+</style>
