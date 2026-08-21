@@ -12,6 +12,8 @@ server:
 spring:
   application:
     name: dsh-manager-backend
+  profiles:
+    active: local
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss
@@ -30,4 +32,4 @@ mybatis-plus:
 logging:
   level:
     root: INFO
-    com.dsh.manager: DEBUG
+    com.dsh.manager: INFO
