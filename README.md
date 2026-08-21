@@ -11,7 +11,7 @@
 | 模块 | 能力 |
 | --- | --- |
 | 状态上报 | LOGIN / HEARTBEAT / CLOSE 三段式统一接口 `POST /api/v1/client/session/report` |
-| 数据存储 | 会话主表 `client_session_report`（upsert 汇总）＋ 明细日志表 `client_session_report_log`（追加，按月 RANGE 分区） |
+| 数据存储 | 会话主表 `tbl_client_session_report`（upsert 汇总）＋ 明细日志表 `tbl_client_session_report_log`（追加，按月 RANGE 分区） |
 | 服务端兜底 | 心跳超时检测（默认 15 分钟置 TIMEOUT）、明细分区预建/清理/p_max 监控（ShedLock 单实例锁） |
 | 可配置体系 | 心跳间隔、双写模式（SYNC/ASYNC）、心跳明细模式（FULL/SAMPLED）、补建容错、保留期、鉴权（API_KEY/TOKEN）、Redis 开关 |
 | Redis 加速（可选） | 鉴权缓存、在线会话缓存、在线 ZSet（O(1) 在线数/超时扫描）；开关关闭或故障均降级 DB，DB 为唯一真实源 |
@@ -60,7 +60,7 @@ npm install   # 镜像源已配置于 .npmrc（清华 TUNA）
 npm run dev
 ```
 
-浏览器打开 `http://localhost:5173`，登录页选 **API Key** 填 `ak-demo-client-001` 即可进入管控台。
+浏览器打开 `http://localhost:5173`，登录账号 **admin / Admin2026**（写死于后端 `security.auth.username/password`，可改配置）即可进入管控台。
 
 ### 5. 测试
 
@@ -74,6 +74,28 @@ mvn -Pit test
 # 前端组件测试
 cd dsh-manager-frontend && npm run test
 ```
+
+## 管控台登录接口
+
+管控台 Web 通过用户名/密码登录，换取后续请求使用的 API Key。
+
+```
+POST /api/v1/auth/login
+Content-Type: application/json
+
+{"username":"admin","password":"Admin2026"}
+```
+
+返回（成功）：
+
+```json
+{"code":0,"message":"success","data":{"mode":"API_KEY","apiKey":"ak-demo-client-001"}}
+```
+
+- 账号密码写死于后端 `security.auth.username/password`（默认 `admin` / `Admin2026`，生产务必修改）
+- 登录成功后前端将 `apiKey` 持久化，后续所有请求自动注入 `X-Api-Key`
+- 密码错误返回 `{"code":40101,"message":"用户名或密码错误"}`
+- 客户端（桌面端）上报不经过本接口，直接使用分配的 API Key
 
 ## 客户端状态上报接口
 
@@ -95,19 +117,23 @@ X-Api-Key: <apiKey>            # 或 Authorization: Bearer <token>
 | `HEARTBEAT` | 周期心跳（默认 5 分钟） | 必填 `onlineDuration`、`clientVersion`；`userIp` 变化时携带刷新 |
 | `CLOSE` | 正常关闭 | 必填 `closeTime`、`onlineDuration`；`exceptionInfo` 可选（≤8KB，超出截断） |
 
-**公共必填**：`reportType`、`clientId`、`loginTime`、`reportTime`；同一会话三种上报必须传**相同** `loginTime`。
+**公共必填**：`reportType`、`clientId`（合法 MAC 地址）、`apiKey`、`loginTime`、`reportTime`；同一会话三种上报必须传**相同** `loginTime`。
+
+> `clientId` 为客户端硬件 MAC 地址（如 `AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF` / `AABBCCDDEEFF`），保证硬件 ID 唯一，格式非法返回 40001。
+> `apiKey` 为**必填**字段：上报信息需携带并落库记录（审计/追溯），缺失返回 40001。
+> `userId` / `userName` / `department` / `tenantId` 均为可选字段。
 
 ### 请求示例
 
 ```json
 // LOGIN
-{"reportType":"LOGIN","clientId":"client-001","userId":"u-100","userName":"张三","department":"研发部","tenantId":"t-1","userIp":"192.168.1.10","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:00:00","onlineDuration":0}
+{"reportType":"LOGIN","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","userId":"u-100","userName":"张三","department":"研发部","tenantId":"t-1","userIp":"192.168.1.10","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:00:00","onlineDuration":0}
 
 // HEARTBEAT
-{"reportType":"HEARTBEAT","clientId":"client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:05:00","onlineDuration":300}
+{"reportType":"HEARTBEAT","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:05:00","onlineDuration":300}
 
 // CLOSE
-{"reportType":"CLOSE","clientId":"client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","closeTime":"2026-08-20 09:10:00","reportTime":"2026-08-20 09:10:00","onlineDuration":600,"exceptionInfo":"可选异常信息"}
+{"reportType":"CLOSE","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","closeTime":"2026-08-20 09:10:00","reportTime":"2026-08-20 09:10:00","onlineDuration":600,"exceptionInfo":"可选异常信息"}
 ```
 
 ### 错误码
@@ -159,7 +185,8 @@ dsh-manager/
 └── dsh-manager-frontend/         # Vue 3 管控台
     └── src/
         ├── api/                  # Axios 封装（鉴权头、错误码拦截）
-        ├── views/                # 四大页面 + 登录
+        ├── layouts/              # MainLayout 主布局（侧边栏/顶栏/退出登录）
+        ├── views/                # 登录页 + 四大页面
         ├── components/           # 状态标签/IP/时间范围选择器等
         ├── composables/          # usePagination/usePolling/useTimerange
         ├── stores/               # Pinia 鉴权态
@@ -178,6 +205,8 @@ dsh-manager/
 | `client.report.heartbeat-detail-mode` | FULL | 心跳明细：FULL 全量 / SAMPLED 采样（`heartbeat-sample-rate` 默认 1/3） |
 | `client.report.tolerant-heartbeat-before-login` | true | 心跳早于登录补建容错 |
 | `security.auth.mode` | API_KEY | 鉴权方式：API_KEY / TOKEN |
+| `security.auth.username` | admin | 管控台登录用户名（写死） |
+| `security.auth.password` | Admin2026 | 管控台登录密码（写死，生产务必修改） |
 | `redis.enabled` | true | Redis 加速层开关；false 或故障时全部降级 DB |
 
 ## 文档

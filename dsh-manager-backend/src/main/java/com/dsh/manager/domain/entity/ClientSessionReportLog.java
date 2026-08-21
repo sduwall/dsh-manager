@@ -9,14 +9,14 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 客户端上报明细日志实体（对应 {@code client_session_report_log}）。
+ * 客户端上报明细日志实体（对应 {@code tbl_client_session_report_log}）。
  *
  * <p>追加表，每次上报（LOGIN/HEARTBEAT/CLOSE）及服务端超时（TIMEOUT）均追加一条流水。
  * 主键 {@code (id, create_time)}，按 {@code create_time} 月度 RANGE 分区。
  * 插入时 create_time / server_time 由 DB 默认值填充。
  */
 @Data
-@TableName("client_session_report_log")
+@TableName("tbl_client_session_report_log")
 public class ClientSessionReportLog {
 
     @TableId(type = IdType.AUTO)
@@ -25,6 +25,10 @@ public class ClientSessionReportLog {
     private Long sessionId;
     private String reportType;
     private String clientId;
+
+    /** 上报携带的 API Key（落库记录，用于审计/追溯） */
+    private String apiKey;
+
     private String userId;
     private String userName;
     private String department;

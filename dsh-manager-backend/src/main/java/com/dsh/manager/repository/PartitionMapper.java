@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * 分区维护 Mapper：查询分区元信息与执行 DDL。
  *
- * <p>针对明细表 {@code client_session_report_log} 的按月 RANGE 分区。
+ * <p>针对明细表 {@code tbl_client_session_report_log} 的按月 RANGE 分区。
  */
 @Mapper
 public interface PartitionMapper {

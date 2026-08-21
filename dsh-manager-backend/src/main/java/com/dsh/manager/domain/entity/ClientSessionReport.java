@@ -9,18 +9,22 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 客户端会话主表实体（对应 {@code client_session_report}）。
+ * 客户端会话主表实体（对应 {@code tbl_client_session_report}）。
  *
  * <p>支撑实时监控与统计，按生命周期 upsert（{@code client_id + login_time} 唯一）。
  */
 @Data
-@TableName("client_session_report")
+@TableName("tbl_client_session_report")
 public class ClientSessionReport {
 
     @TableId(type = IdType.AUTO)
     private Long id;
 
     private String clientId;
+
+    /** 上报携带的 API Key（落库记录，用于审计/追溯） */
+    private String apiKey;
+
     private String userId;
     private String userName;
     private String department;

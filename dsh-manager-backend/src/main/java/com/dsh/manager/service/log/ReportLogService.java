@@ -56,6 +56,7 @@ public class ReportLogService {
         log.setSessionId(sessionId);
         log.setReportType(reportType.name());
         log.setClientId(req.getClientId());
+        log.setApiKey(req.getApiKey());
         log.setUserId(req.getUserId());
         log.setUserName(req.getUserName());
         log.setDepartment(req.getDepartment());

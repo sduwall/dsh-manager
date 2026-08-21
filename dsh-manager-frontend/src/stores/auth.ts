@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { AuthMode } from '@/api/auth'
+import { login as apiLogin, type AuthMode } from '@/api/auth'
 
 const STORAGE_KEY = 'dsh.auth'
 
@@ -30,8 +30,14 @@ export const useAuthStore = defineStore('auth', () => {
     () => (mode.value === 'API_KEY' && apiKey.value.length > 0) || (mode.value === 'TOKEN' && token.value.length > 0),
   )
 
-  function login(m: AuthMode, credential: string) {
-    state.value = { mode: m, apiKey: m === 'API_KEY' ? credential : '', token: m === 'TOKEN' ? credential : '' }
+  /** 用户名 + 密码登录：调用后端换取 API Key 并保存 */
+  async function login(username: string, password: string) {
+    const res = await apiLogin({ username, password })
+    state.value = {
+      mode: res.mode,
+      apiKey: res.mode === 'API_KEY' ? res.apiKey : '',
+      token: res.mode === 'TOKEN' ? res.apiKey : '',
+    }
     persist()
   }
 

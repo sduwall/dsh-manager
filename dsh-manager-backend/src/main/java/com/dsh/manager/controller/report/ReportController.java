@@ -25,7 +25,7 @@ public class ReportController {
     private final ReportDispatchService dispatchService;
 
     /**
-     * 上报客户端状态（LOGIN/HEARTBEAT/CLOSE）。
+     * 上报客户端状态（LOGIN/HEARTBEAT/CLOSE）。apiKey 为必填字段（公共校验）。
      */
     @PostMapping("/report")
     public ApiResult<Void> report(@Valid @RequestBody ReportRequest req) {

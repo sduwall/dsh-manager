@@ -1,5 +1,6 @@
 package com.dsh.manager.service.report;
 
+import com.dsh.manager.common.MacUtils;
 import com.dsh.manager.domain.dto.ReportRequest;
 import com.dsh.manager.domain.enums.ReportType;
 import com.dsh.manager.exception.ParamValidateException;
@@ -13,7 +14,7 @@ import java.util.Map;
 /**
  * 上报分发 Service。
  *
- * <p>公共参数校验（reportType/clientId/loginTime/reportTime 必填）后，按 {@link ReportType} 路由到对应处理器。
+ * <p>公共参数校验（reportType/clientId(MAC)/loginTime/reportTime 必填）后，按 {@link ReportType} 路由到对应处理器。
  */
 @Slf4j
 @Service
@@ -42,7 +43,7 @@ public class ReportDispatchService {
     }
 
     /**
-     * 公共校验：reportType/clientId/loginTime/reportTime 必填（缺失 40001）。
+     * 公共校验：reportType/clientId(MAC)/loginTime/reportTime 必填（缺失 40001）。
      */
     private void validateCommon(ReportRequest req) {
         if (req == null) {
@@ -53,6 +54,14 @@ public class ReportDispatchService {
         }
         if (req.getClientId() == null || req.getClientId().isBlank()) {
             throw new ParamValidateException("clientId 不能为空");
+        }
+        // clientId 为硬件 MAC 地址，保证硬件 ID 唯一
+        if (!MacUtils.isValid(req.getClientId())) {
+            throw new ParamValidateException("clientId 必须为合法 MAC 地址（如 AA:BB:CC:DD:EE:FF）");
+        }
+        // apiKey 必填：上报信息需携带并落库记录（审计/追溯）
+        if (req.getApiKey() == null || req.getApiKey().isBlank()) {
+            throw new ParamValidateException("apiKey 不能为空");
         }
         if (req.getLoginTime() == null) {
             throw new ParamValidateException("loginTime 不能为空");

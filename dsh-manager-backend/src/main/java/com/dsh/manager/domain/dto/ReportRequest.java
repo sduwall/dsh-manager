@@ -18,19 +18,25 @@ public class ReportRequest {
     /** 上报类型：LOGIN/HEARTBEAT/CLOSE（必填） */
     private ReportType reportType;
 
-    /** 客户端唯一标识（必填） */
+    /**
+     * 客户端唯一标识（必填）：客户端硬件 MAC 地址，保证硬件 ID 唯一。
+     * 支持 {@code AA:BB:CC:DD:EE:FF} / {@code AA-BB-CC-DD-EE-FF} / {@code AABBCCDDEEFF}。
+     */
     private String clientId;
 
-    /** 用户 ID（LOGIN 携带） */
+    /** API Key（客户端上报时携带，落库记录；为空时服务端用鉴权请求头的 X-Api-Key 填充） */
+    private String apiKey;
+
+    /** 用户 ID（可选） */
     private String userId;
 
-    /** 用户名（LOGIN 携带） */
+    /** 用户名（可选） */
     private String userName;
 
-    /** 部门（LOGIN 携带） */
+    /** 部门（可选） */
     private String department;
 
-    /** 租户 ID（LOGIN 携带） */
+    /** 租户 ID（可选） */
     private String tenantId;
 
     /** 用户 IP（LOGIN 必填；HEARTBEAT/CLOSE 可选，变化时刷新）。IPv4/IPv6 */

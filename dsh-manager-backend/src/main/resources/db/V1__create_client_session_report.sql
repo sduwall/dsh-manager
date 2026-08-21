@@ -1,13 +1,14 @@
 -- =====================================================================
--- V1: 会话主表 client_session_report
+-- V1: 会话主表 tbl_client_session_report
 -- 对应需求 7.1；支撑实时监控与统计（汇总 upsert）
 -- =====================================================================
 
-DROP TABLE IF EXISTS client_session_report;
+DROP TABLE IF EXISTS tbl_client_session_report;
 
-CREATE TABLE client_session_report (
+CREATE TABLE tbl_client_session_report (
     id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-    client_id           VARCHAR(64)  NOT NULL                COMMENT '客户端唯一标识',
+    client_id           VARCHAR(64)  NOT NULL                COMMENT '客户端唯一标识(硬件MAC地址)',
+    api_key             VARCHAR(128) DEFAULT NULL            COMMENT '上报携带的API Key(审计/追溯)',
     user_id             VARCHAR(64)  DEFAULT NULL            COMMENT '用户ID',
     user_name           VARCHAR(128) DEFAULT NULL            COMMENT '用户名',
     department          VARCHAR(128) DEFAULT NULL            COMMENT '部门',

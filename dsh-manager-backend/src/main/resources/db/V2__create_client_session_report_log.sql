@@ -1,17 +1,18 @@
 -- =====================================================================
--- V2: 上报明细日志表 client_session_report_log
+-- V2: 上报明细日志表 tbl_client_session_report_log
 -- 对应需求 7.2；追加表，按 create_time 月度 RANGE 分区
 -- 主键 (id, create_time)：分区键必须包含在唯一键中
 -- 初始分区：p_202608 / p_202609 / p_max（兜底）
 -- =====================================================================
 
-DROP TABLE IF EXISTS client_session_report_log;
+DROP TABLE IF EXISTS tbl_client_session_report_log;
 
-CREATE TABLE client_session_report_log (
+CREATE TABLE tbl_client_session_report_log (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '日志主键ID',
     session_id      BIGINT       DEFAULT NULL            COMMENT '关联会话主表ID(client_session_report.id)',
     report_type     VARCHAR(16)  NOT NULL                COMMENT '上报类型: LOGIN/HEARTBEAT/CLOSE/TIMEOUT',
-    client_id       VARCHAR(64)  NOT NULL                COMMENT '客户端唯一标识',
+    client_id       VARCHAR(64)  NOT NULL                COMMENT '客户端唯一标识(硬件MAC地址)',
+    api_key         VARCHAR(128) DEFAULT NULL            COMMENT '上报携带的API Key(审计/追溯)',
     user_id         VARCHAR(64)  DEFAULT NULL            COMMENT '用户ID',
     user_name       VARCHAR(128) DEFAULT NULL            COMMENT '用户名',
     department      VARCHAR(128) DEFAULT NULL            COMMENT '部门',

@@ -1,33 +1,44 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
+/**
+ * 路由结构：
+ * - /login 独立于主布局（登录页无侧边栏/顶栏）
+ * - 其余页面挂在 MainLayout（侧边栏 + 顶栏 + 内容区）下
+ */
 const routes: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue'), meta: { title: '登录' } },
   {
-    path: '/online',
-    name: 'online',
-    component: () => import('@/views/OnlineMonitor.vue'),
-    meta: { title: '实时在线监控' },
+    path: '/',
+    component: () => import('@/layouts/MainLayout.vue'),
+    redirect: '/online',
+    children: [
+      {
+        path: 'online',
+        name: 'online',
+        component: () => import('@/views/OnlineMonitor.vue'),
+        meta: { title: '实时在线监控' },
+      },
+      {
+        path: 'session/:clientId/:loginTime',
+        name: 'session-detail',
+        component: () => import('@/views/SessionDetail.vue'),
+        meta: { title: '会话明细' },
+      },
+      {
+        path: 'stats/version',
+        name: 'version-stats',
+        component: () => import('@/views/VersionStats.vue'),
+        meta: { title: '版本分布统计' },
+      },
+      {
+        path: 'exceptions',
+        name: 'exceptions',
+        component: () => import('@/views/ExceptionTrack.vue'),
+        meta: { title: '异常追踪' },
+      },
+    ],
   },
-  {
-    path: '/session/:clientId/:loginTime',
-    name: 'session-detail',
-    component: () => import('@/views/SessionDetail.vue'),
-    meta: { title: '会话明细' },
-  },
-  {
-    path: '/stats/version',
-    name: 'version-stats',
-    component: () => import('@/views/VersionStats.vue'),
-    meta: { title: '版本分布统计' },
-  },
-  {
-    path: '/exceptions',
-    name: 'exceptions',
-    component: () => import('@/views/ExceptionTrack.vue'),
-    meta: { title: '异常追踪' },
-  },
-  { path: '/', redirect: '/online' },
   { path: '/:pathMatch(.*)*', redirect: '/online' },
 ]
 

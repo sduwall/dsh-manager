@@ -32,6 +32,7 @@ public class SessionService {
     public ClientSessionReport upsertOnLogin(ReportRequest req) {
         ClientSessionReport entity = new ClientSessionReport();
         entity.setClientId(req.getClientId());
+        entity.setApiKey(req.getApiKey());
         entity.setUserId(req.getUserId());
         entity.setUserName(req.getUserName());
         entity.setDepartment(req.getDepartment());

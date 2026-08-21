@@ -41,7 +41,8 @@ instance.interceptors.response.use(
       if (window.location.pathname !== '/login') {
         window.location.href = '/login'
       }
-      return Promise.reject(new Error(errorMessage(body.code, body.message)))
+      // 优先显示后端返回的业务消息（如登录失败"用户名或密码错误"）
+      return Promise.reject(new Error(body.message || errorMessage(body.code)))
     }
     ElMessage.error(body.message || errorMessage(body.code))
     return Promise.reject(new Error(body.message || errorMessage(body.code)))

@@ -32,4 +32,10 @@ public class SecurityAuthProperties {
 
     /** TOKEN 发行方（校验 iss 声明，二期对接用户中心后按实际配置）。 */
     private String tokenIssuer = "dsh-manager";
+
+    /** 管控台登录用户名（写死，用于前端登录换取 API Key） */
+    private String username = "admin";
+
+    /** 管控台登录密码（写死，生产务必修改） */
+    private String password = "Admin2026";
 }

@@ -4,13 +4,14 @@
 
     <!-- LOGIN 上报：INSERT ... ON DUPLICATE KEY UPDATE（命中 uk_client_login） -->
     <insert id="upsertOnLogin">
-        INSERT INTO client_session_report
-            (client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+        INSERT INTO tbl_client_session_report
+            (client_id, api_key, user_id, user_name, department, tenant_id, user_ip, client_version,
              login_time, online_duration, status, last_heartbeat_time, report_time, create_time, update_time)
         VALUES
-            (#{e.clientId}, #{e.userId}, #{e.userName}, #{e.department}, #{e.tenantId}, #{e.userIp}, #{e.clientVersion},
+            (#{e.clientId}, #{e.apiKey}, #{e.userId}, #{e.userName}, #{e.department}, #{e.tenantId}, #{e.userIp}, #{e.clientVersion},
              #{e.loginTime}, COALESCE(#{e.onlineDuration}, 0), 'ONLINE', #{e.reportTime}, #{e.reportTime}, NOW(), NOW())
         ON DUPLICATE KEY UPDATE
+            api_key            = COALESCE(VALUES(api_key), api_key),
             user_id            = VALUES(user_id),
             user_name          = VALUES(user_name),
             department         = VALUES(department),
@@ -25,7 +26,7 @@
 
     <!-- HEARTBEAT 上报：更新在线时长/心跳时间/IP漂移刷新 -->
     <update id="updateOnHeartbeat">
-        UPDATE client_session_report
+        UPDATE tbl_client_session_report
         SET online_duration     = #{onlineDuration},
             last_heartbeat_time = #{reportTime},
             status              = 'ONLINE',
@@ -38,7 +39,7 @@
 
     <!-- CLOSE 上报：更新关闭信息，status=CLOSED -->
     <update id="updateOnClose">
-        UPDATE client_session_report
+        UPDATE tbl_client_session_report
         SET close_time      = #{closeTime},
             online_duration = #{onlineDuration},
             exception_info  = #{exceptionInfo},
@@ -51,7 +52,7 @@
 
     <!-- 超时检测：置 TIMEOUT，close_time=last_heartbeat_time；限定 ONLINE 防重复置 -->
     <update id="updateTimeoutById">
-        UPDATE client_session_report
+        UPDATE tbl_client_session_report
         SET status          = 'TIMEOUT',
             close_time      = #{closeTime},
             online_duration = #{onlineDuration},
@@ -62,19 +63,19 @@
 
     <!-- 按 clientId + loginTime 查询 -->
     <select id="selectByClientLogin" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
-        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+        SELECT id, client_id, api_key, user_id, user_name, department, tenant_id, user_ip, client_version,
                login_time, close_time, online_duration, exception_info, status,
                last_heartbeat_time, report_time, create_time, update_time
-        FROM client_session_report
+        FROM tbl_client_session_report
         WHERE client_id = #{clientId} AND login_time = #{loginTime}
     </select>
 
     <!-- 超时检测：查询 ONLINE 且 last_heartbeat_time < threshold -->
     <select id="selectTimeoutSessions" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
-        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+        SELECT id, client_id, api_key, user_id, user_name, department, tenant_id, user_ip, client_version,
                login_time, close_time, online_duration, exception_info, status,
                last_heartbeat_time, report_time, create_time, update_time
-        FROM client_session_report
+        FROM tbl_client_session_report
         WHERE status = 'ONLINE' AND last_heartbeat_time &lt; #{threshold}
     </select>
 
@@ -94,10 +95,10 @@
 
     <!-- 实时在线/会话列表：状态可选筛选，分页 -->
     <select id="selectOnlinePage" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
-        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+        SELECT id, client_id, api_key, user_id, user_name, department, tenant_id, user_ip, client_version,
                login_time, close_time, online_duration, exception_info, status,
                last_heartbeat_time, report_time, create_time, update_time
-        FROM client_session_report
+        FROM tbl_client_session_report
         WHERE <include refid="onlineFilter"/>
         ORDER BY
         <choose>
@@ -109,13 +110,13 @@
 
     <!-- 在线会话计数（带筛选） -->
     <select id="countOnline" resultType="long">
-        SELECT COUNT(*) FROM client_session_report
+        SELECT COUNT(*) FROM tbl_client_session_report
         WHERE <include refid="onlineFilter"/>
     </select>
 
     <!-- 在线会话总数（无筛选，DB 路径） -->
     <select id="countOnlineTotal" resultType="long">
-        SELECT COUNT(*) FROM client_session_report WHERE status = 'ONLINE'
+        SELECT COUNT(*) FROM tbl_client_session_report WHERE status = 'ONLINE'
     </select>
 
     <!-- 在线聚合：column 白名单（tenant_id/department/client_version）防注入 -->
@@ -127,7 +128,7 @@
             <otherwise>client_version</otherwise>
         </choose> AS `key`,
         COUNT(*) AS count
-        FROM client_session_report
+        FROM tbl_client_session_report
         WHERE status = 'ONLINE'
         GROUP BY `key`
     </select>
@@ -137,7 +138,7 @@
         SELECT client_version,
                SUM(status = 'ONLINE')  AS onlineCount,
                COUNT(*)                AS totalCount
-        FROM client_session_report
+        FROM tbl_client_session_report
         WHERE 1 = 1
         <if test="c.startTime != null">AND login_time &gt;= #{c.startTime}</if>
         <if test="c.endTime != null">AND login_time &lt;= #{c.endTime}</if>
@@ -157,10 +158,10 @@
 
     <!-- 异常会话列表 -->
     <select id="selectExceptionPage" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
-        SELECT id, client_id, user_id, user_name, department, tenant_id, user_ip, client_version,
+        SELECT id, client_id, api_key, user_id, user_name, department, tenant_id, user_ip, client_version,
                login_time, close_time, online_duration, exception_info, status,
                last_heartbeat_time, report_time, create_time, update_time
-        FROM client_session_report
+        FROM tbl_client_session_report
         WHERE <include refid="exceptionFilter"/>
         ORDER BY login_time DESC
         LIMIT #{offset}, #{size}
@@ -168,7 +169,7 @@
 
     <!-- 异常会话计数 -->
     <select id="countExceptions" resultType="long">
-        SELECT COUNT(*) FROM client_session_report
+        SELECT COUNT(*) FROM tbl_client_session_report
         WHERE <include refid="exceptionFilter"/>
     </select>
 </mapper>

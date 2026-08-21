@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportFlowIT {
 
     private static final String API_KEY = "ak-test-001";
-    private static final String CLIENT_ID = "client-it-001";
+    private static final String CLIENT_ID = "AA-BB-CC-DD-EE-01";
     private static final String LOGIN_TIME = "2026-08-20 09:00:00";
 
     @Autowired
@@ -46,6 +46,7 @@ class ReportFlowIT {
         StringBuilder json = new StringBuilder("{");
         json.append("\"reportType\":\"").append(type).append("\",");
         json.append("\"clientId\":\"").append(CLIENT_ID).append("\",");
+        json.append("\"apiKey\":\"").append(API_KEY).append("\",");
         json.append("\"userId\":\"u-it-1\",");
         json.append("\"userName\":\"集成测试用户\",");
         json.append("\"department\":\"测试部\",");

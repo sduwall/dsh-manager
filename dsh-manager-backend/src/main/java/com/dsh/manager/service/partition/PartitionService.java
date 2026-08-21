@@ -18,7 +18,7 @@ import java.util.Set;
 /**
  * 分区维护服务：预建 / 清理 / p_max 监控。
  *
- * <p>针对明细表 {@code client_session_report_log} 的按月 RANGE 分区。
+ * <p>针对明细表 {@code tbl_client_session_report_log} 的按月 RANGE 分区。
  * <ul>
  *   <li>预建：当前月 + 未来 N 月缺失者从 {@code p_max} 用 {@code REORGANIZE} 切出；幂等。</li>
  *   <li>清理：{@code < 当前月 − 保留期} 的分区 {@code DROP PARTITION}；{@code p_max} 永不删。</li>
@@ -30,7 +30,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class PartitionService {
 
-    private static final String TABLE_NAME = "client_session_report_log";
+    private static final String TABLE_NAME = "tbl_client_session_report_log";
     private static final String P_MAX = "p_max";
     private static final DateTimeFormatter PARTITION_FMT = DateTimeFormatter.ofPattern("yyyyMM");
 
