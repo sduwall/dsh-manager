@@ -22,9 +22,10 @@ public class SecurityAuthProperties {
     private AuthMode mode = AuthMode.TOKEN;
 
     /**
-     * API Key 与 clientId 绑定映射（一期内存占位）。
+     * API Key 与 clientId 绑定映射（**默认不配置**）。
+     * <p>仅当启用 API_KEY 兼容鉴权通道（{@code mode=API_KEY}）时配置；
+     * 默认 TOKEN 鉴权下不使用，apiKey 仅为上报信息字段（落库审计）。
      * <p>配置示例：{@code api-keys: { "ak-xxx": "clientId-001" }}
-     * <p>注意：API Key 仅作为上报信息字段（落库审计），**不用于接口鉴权**；鉴权统一走 {@link #token}。
      */
     private Map<String, String> apiKeys;
 

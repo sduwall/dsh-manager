@@ -44,13 +44,10 @@ client:
 # ===== 鉴权 =====
 security:
   auth:
-    # 鉴权方式：TOKEN（默认，固定共享 token）/ API_KEY（保留兼容）
+    # 鉴权方式：TOKEN（默认，固定共享 token）/ API_KEY（保留兼容，如需启用再配置 api-keys 映射）
     mode: TOKEN
     # 共享鉴权 Token（固定静态值，所有客户端共用）：Authorization: Bearer <token>
     token: "dsh-manager-token-2026"
-    # API Key 仅作为上报信息字段（落库审计），不用于接口鉴权；不同客户端可上报各自的 apiKey
-    api-keys:
-      "ak-demo-client-001": "demo-client-001"
     # 管控台登录账号密码
     username: admin
     password: Admin2026
