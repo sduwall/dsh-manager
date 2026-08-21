@@ -30,12 +30,28 @@ spring:
 redis:
   enabled: false
 
+# ===== 客户端上报业务参数（按生产实际调整） =====
+client:
+  report:
+    heartbeat-interval: 5m
+    timeout-threshold: 15m
+    log-retention-months: 3
+    heartbeat-detail-mode: FULL
+    heartbeat-sample-rate: "1/3"
+    dual-write-mode: SYNC
+    tolerant-heartbeat-before-login: true
+    partition-prebuild-months: 2
+    timeline-max-rows: 5000
+
 security:
   auth:
-    mode: API_KEY
+    # 鉴权方式：TOKEN（固定共享 token）/ API_KEY（保留兼容）
+    mode: TOKEN
+    # 共享鉴权 Token（固定，所有客户端共用；生产使用强随机值）
+    token: "dsh-manager-token-2026"
     # 管控台登录账号密码（生产务必修改默认值）
     username: admin
     password: Admin2026
-    # API Key → clientId 映射（生产使用强随机 Key，并建议迁移至 DB 表）
+    # API Key 仅作为上报信息字段（落库审计），不用于鉴权；不同客户端可上报各自的 apiKey
     api-keys:
       "ak-demo-client-001": "demo-client-001"

@@ -1,0 +1,63 @@
+# ===== 本地开发环境配置 =====
+# 启动：mvn spring-boot:run -Dspring-boot.run.profiles=dev
+# 依赖：本地 MySQL（testdb）+ Redis（见项目根 docker-compose.yml）
+
+spring:
+  # ===== 数据源 =====
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: root
+    password: "123456"
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 5000
+  # ===== Redis 连接（仅 redis.enabled=true 时使用） =====
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password: "123456"
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 1000ms
+
+# ===== 客户端上报业务参数 =====
+client:
+  report:
+    heartbeat-interval: 5m
+    timeout-threshold: 15m
+    log-retention-months: 3
+    heartbeat-detail-mode: FULL
+    heartbeat-sample-rate: "1/3"
+    dual-write-mode: SYNC
+    tolerant-heartbeat-before-login: true
+    partition-prebuild-months: 2
+    timeline-max-rows: 5000
+
+# ===== 鉴权 =====
+security:
+  auth:
+    # 鉴权方式：TOKEN（默认，固定共享 token）/ API_KEY（保留兼容）
+    mode: TOKEN
+    # 共享鉴权 Token（固定静态值，所有客户端共用）：Authorization: Bearer <token>
+    token: "dsh-manager-token-2026"
+    # API Key 仅作为上报信息字段（落库审计），不用于接口鉴权；不同客户端可上报各自的 apiKey
+    api-keys:
+      "ak-demo-client-001": "demo-client-001"
+    # 管控台登录账号密码
+    username: admin
+    password: Admin2026
+
+# ===== Redis 加速层（可选） =====
+redis:
+  enabled: true
+  session-cache-ttl: 30m
+  auth-cache-ttl: 10m
+  key-prefix: "client:"

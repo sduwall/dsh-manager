@@ -18,22 +18,26 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "security.auth")
 public class SecurityAuthProperties {
 
-    /** 鉴权方式：API_KEY（一期默认）/ TOKEN（二期）。 */
-    private AuthMode mode = AuthMode.API_KEY;
+    /** 鉴权方式：TOKEN（默认，固定共享 token）/ API_KEY（保留兼容） */
+    private AuthMode mode = AuthMode.TOKEN;
 
     /**
      * API Key 与 clientId 绑定映射（一期内存占位）。
      * <p>配置示例：{@code api-keys: { "ak-xxx": "clientId-001" }}
+     * <p>注意：API Key 仅作为上报信息字段（落库审计），**不用于接口鉴权**；鉴权统一走 {@link #token}。
      */
     private Map<String, String> apiKeys;
 
-    /** TOKEN 校验 HMAC-SHA256 密钥（二期签发系统对接；本期骨架校验用，生产务必替换）。 */
+    /** 共享鉴权 Token（固定静态值，所有客户端共用，请求头 {@code Authorization: Bearer <token>}） */
+    private String token = "dsh-manager-token-2026";
+
+    /** TOKEN 校验 HMAC-SHA256 密钥（二期 JWT 签发系统对接用，本期固定 token 校验不使用）。 */
     private String tokenSecret = "dsh-manager-token-secret-change-me";
 
-    /** TOKEN 发行方（校验 iss 声明，二期对接用户中心后按实际配置）。 */
+    /** TOKEN 发行方（二期 JWT 校验 iss 声明用）。 */
     private String tokenIssuer = "dsh-manager";
 
-    /** 管控台登录用户名（写死，用于前端登录换取 API Key） */
+    /** 管控台登录用户名（写死，用于前端登录换取共享 token） */
     private String username = "admin";
 
     /** 管控台登录密码（写死，生产务必修改） */

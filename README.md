@@ -45,12 +45,17 @@ docker cp dsh-manager-backend/src/main/resources/db/V2__create_client_session_re
 docker exec mysql8 sh -c "mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V1.sql && mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V2.sql"
 ```
 
-### 3. 启动后端（端口 8080）
+### 3. 启动后端（端口 8080，激活环境配置）
 
 ```bash
 cd dsh-manager-backend
-mvn spring-boot:run
+# 本地开发（MySQL/Redis 本地，redis.enabled=true）
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
+# 生产（按 application-prod.yml，无 Redis 时 redis.enabled=false）
+mvn spring-boot:run -Dspring-boot.run.profiles=prod
 ```
+
+> 配置拆分：`application.yml` 仅公共配置；数据源/Redis/业务参数/鉴权按环境放 `application-dev.yml` / `application-prod.yml`。
 
 ### 4. 启动前端（端口 5173）
 
@@ -77,7 +82,7 @@ cd dsh-manager-frontend && npm run test
 
 ## 管控台登录接口
 
-管控台 Web 通过用户名/密码登录，换取后续请求使用的 API Key。
+管控台 Web 通过用户名/密码登录，换取后续请求使用的共享鉴权 token。
 
 ```
 POST /api/v1/auth/login
@@ -89,13 +94,13 @@ Content-Type: application/json
 返回（成功）：
 
 ```json
-{"code":0,"message":"success","data":{"mode":"API_KEY","apiKey":"ak-demo-client-001"}}
+{"code":0,"message":"success","data":{"mode":"TOKEN","token":"dsh-manager-token-2026"}}
 ```
 
 - 账号密码写死于后端 `security.auth.username/password`（默认 `admin` / `Admin2026`，生产务必修改）
-- 登录成功后前端将 `apiKey` 持久化，后续所有请求自动注入 `X-Api-Key`
+- 登录成功后前端将 `token` 持久化，后续所有请求自动注入 `Authorization: Bearer <token>`
 - 密码错误返回 `{"code":40101,"message":"用户名或密码错误"}`
-- 客户端（桌面端）上报不经过本接口，直接使用分配的 API Key
+- 客户端（桌面端）上报不经过本接口，直接使用共享 token 鉴权（见下）
 
 ## 客户端状态上报接口
 
@@ -104,7 +109,7 @@ Content-Type: application/json
 ```
 POST /api/v1/client/session/report
 Content-Type: application/json
-X-Api-Key: <apiKey>            # 或 Authorization: Bearer <token>
+Authorization: Bearer <共享token>            # 鉴权（固定 token，所有客户端共用）
 ```
 
 统一返回：`{"code":0,"message":"success","data":null}`（非 0 为失败）。
@@ -120,7 +125,7 @@ X-Api-Key: <apiKey>            # 或 Authorization: Bearer <token>
 **公共必填**：`reportType`、`clientId`（合法 MAC 地址）、`apiKey`、`loginTime`、`reportTime`；同一会话三种上报必须传**相同** `loginTime`。
 
 > `clientId` 为客户端硬件 MAC 地址（如 `AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF` / `AABBCCDDEEFF`），保证硬件 ID 唯一，格式非法返回 40001。
-> `apiKey` 为**必填**字段：上报信息需携带并落库记录（审计/追溯），缺失返回 40001。
+> `apiKey` 为**必填**上报信息字段（落库审计/追溯），**不参与鉴权**——鉴权统一用共享 token；不同客户端可上报各自不同的 `apiKey`。
 > `userId` / `userName` / `department` / `tenantId` 均为可选字段。
 
 ### 请求示例

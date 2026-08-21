@@ -30,13 +30,13 @@ export const useAuthStore = defineStore('auth', () => {
     () => (mode.value === 'API_KEY' && apiKey.value.length > 0) || (mode.value === 'TOKEN' && token.value.length > 0),
   )
 
-  /** 用户名 + 密码登录：调用后端换取 API Key 并保存 */
+  /** 用户名 + 密码登录：调用后端换取共享鉴权 token 并保存 */
   async function login(username: string, password: string) {
     const res = await apiLogin({ username, password })
     state.value = {
       mode: res.mode,
-      apiKey: res.mode === 'API_KEY' ? res.apiKey : '',
-      token: res.mode === 'TOKEN' ? res.apiKey : '',
+      apiKey: res.mode === 'API_KEY' ? res.token : '',
+      token: res.mode === 'TOKEN' ? res.token : '',
     }
     persist()
   }
