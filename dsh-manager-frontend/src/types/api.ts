@@ -21,6 +21,8 @@ export type ReportType = 'LOGIN' | 'HEARTBEAT' | 'CLOSE' | 'TIMEOUT'
 
 export interface OnlineSession {
   clientId: string
+  /** 客户端上报携带的 API Key（仅作上报信息展示/审计，不参与鉴权） */
+  apiKey?: string
   userId?: string
   userName?: string
   department?: string
@@ -52,6 +54,8 @@ export interface TimelineItem {
   reportType: ReportType
   reportTime: string
   serverTime: string
+  /** 该次上报携带的 API Key（仅作上报信息展示/审计，不参与鉴权） */
+  apiKey?: string
   onlineDuration?: number
   userIp?: string
   clientVersion?: string

@@ -24,7 +24,7 @@ public class ReportRequest {
      */
     private String clientId;
 
-    /** API Key（客户端上报时携带，落库记录；为空时服务端用鉴权请求头的 X-Api-Key 填充） */
+    /** API Key（客户端上报信息字段，落库审计/追溯；不参与鉴权，可不填） */
     private String apiKey;
 
     /** 用户 ID（可选） */

@@ -1,54 +1,40 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { login as apiLogin, type AuthMode } from '@/api/auth'
+import { login as apiLogin } from '@/api/auth'
 
 const STORAGE_KEY = 'dsh.auth'
 
-interface PersistedAuth {
-  mode: AuthMode
-  apiKey: string
-  token: string
-}
-
-function load(): PersistedAuth {
+function load(): string {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { mode: 'API_KEY', apiKey: '', token: '' }
-    return JSON.parse(raw) as PersistedAuth
+    if (!raw) return ''
+    const parsed = JSON.parse(raw) as { token?: string }
+    return parsed.token ?? ''
   } catch {
-    return { mode: 'API_KEY', apiKey: '', token: '' }
+    return ''
   }
 }
 
 export const useAuthStore = defineStore('auth', () => {
-  const state = ref<PersistedAuth>(load())
+  const token = ref<string>(load())
 
-  const mode = computed(() => state.value.mode)
-  const apiKey = computed(() => state.value.apiKey)
-  const token = computed(() => state.value.token)
-  const isAuthed = computed(
-    () => (mode.value === 'API_KEY' && apiKey.value.length > 0) || (mode.value === 'TOKEN' && token.value.length > 0),
-  )
+  const isAuthed = computed(() => token.value.length > 0)
 
   /** 用户名 + 密码登录：调用后端换取共享鉴权 token 并保存 */
   async function login(username: string, password: string) {
     const res = await apiLogin({ username, password })
-    state.value = {
-      mode: res.mode,
-      apiKey: res.mode === 'API_KEY' ? res.token : '',
-      token: res.mode === 'TOKEN' ? res.token : '',
-    }
+    token.value = res.token
     persist()
   }
 
   function logout() {
-    state.value = { mode: 'API_KEY', apiKey: '', token: '' }
+    token.value = ''
     persist()
   }
 
   function persist() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.value))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ token: token.value }))
   }
 
-  return { mode, apiKey, token, isAuthed, login, logout }
+  return { token, isAuthed, login, logout }
 })

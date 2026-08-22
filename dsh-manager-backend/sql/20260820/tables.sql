@@ -17,7 +17,7 @@
 CREATE TABLE IF NOT EXISTS tbl_client_session_report (
     id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键ID',
     client_id           VARCHAR(64)  NOT NULL                COMMENT '客户端唯一标识(硬件MAC地址)',
-    api_key             VARCHAR(128) DEFAULT NULL            COMMENT '上报携带的API Key(审计/追溯)',
+    api_key             VARCHAR(128) DEFAULT NULL            COMMENT '上报携带的API Key(审计/追溯,不参与鉴权)',
     user_id             VARCHAR(64)  DEFAULT NULL            COMMENT '用户ID',
     user_name           VARCHAR(128) DEFAULT NULL            COMMENT '用户名',
     department          VARCHAR(128) DEFAULT NULL            COMMENT '部门',
@@ -44,19 +44,19 @@ CREATE TABLE IF NOT EXISTS tbl_client_session_report (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端会话主表(汇总)';
 
 -- ---------------------------------------------------------------------
--- 2. 上报明细日志表 tbl_tbl_client_session_report_log（追加，按月 RANGE 分区）
+-- 2. 上报明细日志表 tbl_client_session_report_log（追加，按月 RANGE 分区）
 -- ---------------------------------------------------------------------
 -- 上线时请将下方分区按当前月份调整，例如上线为 2026-09 月：
 --   PARTITION p_202609 VALUES LESS THAN (TO_DAYS('2026-10-01')),
 --   PARTITION p_202610 VALUES LESS THAN (TO_DAYS('2026-11-01')),
 --   PARTITION p_max    VALUES LESS THAN MAXVALUE
 -- ---------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS tbl_tbl_client_session_report_log (
+CREATE TABLE IF NOT EXISTS tbl_client_session_report_log (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '日志主键ID',
     session_id      BIGINT       DEFAULT NULL            COMMENT '关联会话主表ID(tbl_client_session_report.id)',
     report_type     VARCHAR(16)  NOT NULL                COMMENT '上报类型: LOGIN/HEARTBEAT/CLOSE/TIMEOUT',
     client_id       VARCHAR(64)  NOT NULL                COMMENT '客户端唯一标识(硬件MAC地址)',
-    api_key         VARCHAR(128) DEFAULT NULL            COMMENT '上报携带的API Key(审计/追溯)',
+    api_key         VARCHAR(128) DEFAULT NULL            COMMENT '上报携带的API Key(审计/追溯,不参与鉴权)',
     user_id         VARCHAR(64)  DEFAULT NULL            COMMENT '用户ID',
     user_name       VARCHAR(128) DEFAULT NULL            COMMENT '用户名',
     department      VARCHAR(128) DEFAULT NULL            COMMENT '部门',
@@ -85,5 +85,5 @@ PARTITION BY RANGE (TO_DAYS(create_time)) (
 -- =====================================================================
 -- ALTER TABLE tbl_client_session_report
 --     ADD COLUMN api_key VARCHAR(128) DEFAULT NULL COMMENT '上报携带的API Key(审计/追溯)' AFTER client_id;
--- ALTER TABLE tbl_tbl_client_session_report_log
+-- ALTER TABLE tbl_client_session_report_log
 --     ADD COLUMN api_key VARCHAR(128) DEFAULT NULL COMMENT '上报携带的API Key(审计/追溯)' AFTER client_id;

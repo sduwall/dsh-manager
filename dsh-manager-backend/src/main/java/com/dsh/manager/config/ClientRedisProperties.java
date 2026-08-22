@@ -26,9 +26,6 @@ public class ClientRedisProperties {
     /** 在线会话缓存 TTL（兜底过期，主要靠 CLOSE/TIMEOUT 主动删）。 */
     private Duration sessionCacheTtl = Duration.ofMinutes(30);
 
-    /** 鉴权凭据缓存 TTL。 */
-    private Duration authCacheTtl = Duration.ofMinutes(10);
-
     /** Redis key 统一前缀，避免与其他业务冲突。 */
     private String keyPrefix = "client:";
 }

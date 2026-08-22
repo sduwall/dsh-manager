@@ -51,6 +51,16 @@ function showException(row: TimelineItem) {
 function goBack() {
   void router.back()
 }
+
+/** 复制异常信息到剪贴板（在 script 中访问 navigator，模板无法直接引用全局对象） */
+async function copyException() {
+  try {
+    await navigator.clipboard.writeText(exceptionText.value)
+    ElMessage.success('已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动选择内容复制')
+  }
+}
 </script>
 
 <template>
@@ -62,6 +72,7 @@ function goBack() {
       <template v-if="detail">
         <el-descriptions :column="4" border>
           <el-descriptions-item label="客户端ID">{{ detail.clientId }}</el-descriptions-item>
+          <el-descriptions-item label="API Key">{{ detail.apiKey || '-' }}</el-descriptions-item>
           <el-descriptions-item label="用户ID">{{ detail.userId ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="用户名">{{ detail.userName ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="部门">{{ detail.department ?? '-' }}</el-descriptions-item>
@@ -108,6 +119,9 @@ function goBack() {
           <template #default="{ row }"><IpTag :ip="row.userIp" /></template>
         </el-table-column>
         <el-table-column prop="clientVersion" label="版本" min-width="100" />
+        <el-table-column prop="apiKey" label="API Key" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.apiKey || '-' }}</template>
+        </el-table-column>
         <el-table-column label="异常信息" min-width="160">
           <template #default="{ row }">
             <span v-if="row.exceptionInfo" class="exception-link" @click="showException(row)">查看</span>
@@ -132,7 +146,7 @@ function goBack() {
       <pre class="exception-content">{{ exceptionText }}</pre>
       <template #footer>
         <el-button @click="exceptionVisible = false">关闭</el-button>
-        <el-button type="primary" @click="void navigator.clipboard.writeText(exceptionText).then(() => ElMessage.success('已复制'))">
+        <el-button type="primary" @click="copyException">
           复制
         </el-button>
       </template>

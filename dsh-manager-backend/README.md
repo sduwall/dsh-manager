@@ -46,7 +46,7 @@ mvn -Pit test     # 集成测试（需 MySQL + Redis，配置见 src/test/resour
 | `GET /api/v1/client/stats/version` | 版本分布统计 |
 | `GET /api/v1/client/session/query/exceptions` | 异常会话列表 |
 
-**鉴权**：默认 TOKEN 模式——请求头 `Authorization: Bearer <共享token>`（`security.auth.token`，固定，所有客户端共用）；API_KEY 通道保留兼容。`apiKey` 仅为上报信息字段（落库审计），不参与鉴权。
+**鉴权**：统一共享 Token 模式——请求头 `Authorization: Bearer <共享token>`（`security.auth.token`，固定静态值，所有客户端共用，保持不变）。登录仅用用户名 + 密码换取该 token。`apiKey` 仅作客户端上报信息字段（落库审计），不参与鉴权。
 
 ## 模块结构
 

@@ -5,15 +5,12 @@
  */
 import { post } from './request'
 
-export type AuthMode = 'API_KEY' | 'TOKEN'
-
 export interface LoginRequest {
   username: string
   password: string
 }
 
 export interface LoginResponse {
-  mode: AuthMode
   token: string
 }
 

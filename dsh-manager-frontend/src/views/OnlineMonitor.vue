@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { listOnline, onlineSummary, type OnlineQueryParams } from '@/api/session'
 import type { OnlineSession, OnlineSummary } from '@/types/api'
 import StatusTag from '@/components/StatusTag.vue'
@@ -53,13 +52,13 @@ function refresh() {
 
 const polling = usePolling(refresh, 30_000, false)
 
-/** 解包 paused ref（模板中嵌套对象属性不会自动解包） */
-const pollingPaused = computed(() => polling.paused.value)
+/** 解包 active ref（模板中嵌套对象属性不会自动解包） */
+const pollingActive = computed(() => polling.active.value)
 
+// 默认不启动轮询，仅加载一次数据，由用户手动开启
 onMounted(() => {
   void load()
   void loadSummary()
-  polling.start()
 })
 
 function onSearch() {
@@ -125,11 +124,11 @@ function goDetail(row: OnlineSession) {
         <div class="table-header">
           <span>{{ tableTitle() }}</span>
           <div>
-            <el-tag :type="pollingPaused ? 'info' : 'success'" size="small" effect="plain" style="margin-right: 8px">
-              {{ pollingPaused ? '已暂停' : '轮询中' }}
+            <el-tag :type="pollingActive ? 'success' : 'info'" size="small" effect="plain" style="margin-right: 8px">
+              {{ pollingActive ? '轮询中' : '未轮询' }}
             </el-tag>
-            <el-button size="small" @click="polling.togglePause()">
-              {{ pollingPaused ? '恢复轮询' : '暂停轮询' }}
+            <el-button size="small" @click="polling.toggle()">
+              {{ pollingActive ? '停止轮询' : '开启轮询' }}
             </el-button>
             <el-button size="small" type="primary" :loading="loading" @click="refresh">刷新</el-button>
           </div>
@@ -156,6 +155,9 @@ function goDetail(row: OnlineSession) {
 
       <el-table v-loading="loading" :data="list" border stripe @row-click="goDetail">
         <el-table-column prop="clientId" label="客户端ID" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="apiKey" label="API Key" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.apiKey || '-' }}</template>
+        </el-table-column>
         <el-table-column prop="userId" label="用户ID" min-width="110" />
         <el-table-column prop="userName" label="用户名" min-width="110" />
         <el-table-column prop="department" label="部门" min-width="120" />

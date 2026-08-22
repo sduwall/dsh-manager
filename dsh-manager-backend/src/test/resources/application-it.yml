@@ -20,6 +20,7 @@ redis:
 
 security:
   auth:
-    mode: API_KEY
-    api-keys:
-      ak-test-001: client-001
+    # 共享鉴权 Token（固定，所有客户端共用）：Authorization: Bearer <token>
+    token: "dsh-manager-token-2026"
+    username: admin
+    password: Admin2026

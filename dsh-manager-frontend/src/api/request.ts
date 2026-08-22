@@ -12,15 +12,11 @@ const instance = axios.create({
   timeout: 15000,
 })
 
-// 请求拦截：按鉴权模式注入 X-Api-Key 或 Authorization: Bearer
+// 请求拦截：注入共享鉴权 token（Authorization: Bearer）
 instance.interceptors.request.use((config) => {
   const auth = useAuthStore()
   if (auth.isAuthed) {
-    if (auth.mode === 'API_KEY') {
-      config.headers['X-Api-Key'] = auth.apiKey
-    } else {
-      config.headers['Authorization'] = `Bearer ${auth.token}`
-    }
+    config.headers['Authorization'] = `Bearer ${auth.token}`
   }
   return config
 })

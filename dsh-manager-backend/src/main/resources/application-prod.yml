@@ -45,9 +45,7 @@ client:
 
 security:
   auth:
-    # 鉴权方式：TOKEN（固定共享 token）/ API_KEY（保留兼容，如需启用再配置 api-keys 映射）
-    mode: TOKEN
-    # 共享鉴权 Token（固定，所有客户端共用；生产使用强随机值）
+    # 共享鉴权 Token（固定静态值，所有客户端共用，保持不变；生产使用强随机值）
     token: "dsh-manager-token-2026"
     # 管控台登录账号密码（生产务必修改默认值）
     username: admin

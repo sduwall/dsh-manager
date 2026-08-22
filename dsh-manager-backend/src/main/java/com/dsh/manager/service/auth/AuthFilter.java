@@ -17,20 +17,19 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * 鉴权过滤器：拦截 {@code /api/v1/client/**}，校验 API Key/Token。
+ * 鉴权过滤器：拦截 {@code /api/v1/client/**}，校验共享 Token（{@code Authorization: Bearer <token>}）。
  *
  * <p>鉴权失败返回业务码 40101（HTTP 200 + JSON，与上报响应结构一致）；
- * 成功将 {@link AuthContext} 存入请求属性 {@link #ATTR_AUTH_CONTEXT}。
+ * 通过即放行，不携带任何鉴权上下文（token 为共享固定值，不绑定客户端身份）。
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class AuthFilter extends OncePerRequestFilter {
 
-    public static final String ATTR_AUTH_CONTEXT = "authContext";
     private static final String PROTECTED_PREFIX = "/api/v1/client/";
 
-    private final AuthService authService;
+    private final TokenAuthProvider tokenAuthProvider;
     private final ObjectMapper objectMapper;
 
     @Override
@@ -44,8 +43,7 @@ public class AuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         try {
-            AuthContext context = authService.authenticate(request);
-            request.setAttribute(ATTR_AUTH_CONTEXT, context);
+            tokenAuthProvider.authenticate(request);
             chain.doFilter(request, response);
         } catch (AuthException e) {
             log.warn("[AuthFilter] 鉴权失败: {}", e.getMessage());

@@ -61,6 +61,9 @@ function goDetail(row: ExceptionSession) {
       <template #header>异常会话（{{ total }}）</template>
       <el-table v-loading="loading" :data="list" border stripe @row-click="goDetail">
         <el-table-column prop="clientId" label="客户端ID" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="apiKey" label="API Key" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.apiKey || '-' }}</template>
+        </el-table-column>
         <el-table-column prop="userId" label="用户ID" min-width="110" />
         <el-table-column prop="userName" label="用户名" min-width="110" />
         <el-table-column prop="department" label="部门" min-width="120" />

@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 端到端集成测试（*IT 后缀，需本机 MySQL + Redis，见 application-it.yml）。
  *
- * <p>覆盖：LOGIN → HEARTBEAT → CLOSE 全链路、鉴权、在线监控查询、会话明细时序、版本分布、异常追踪。
+ * <p>覆盖：LOGIN → HEARTBEAT → CLOSE 全链路、共享 Token 鉴权、在线监控查询、会话明细时序、版本分布、异常追踪。
  * 运行方式：{@code mvn -Pit test}（需先执行 requirements 中 DDL 创建测试库与表，本测试通过 @Sql 重建表）。
  */
 @SpringBootTest
@@ -33,6 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 class ReportFlowIT {
 
+    /** 共享鉴权 Token（与 application-it.yml 中 security.auth.token 一致） */
+    private static final String TOKEN = "dsh-manager-token-2026";
+    /** 上报携带的 apiKey（仅作上报信息字段落库审计，不参与鉴权） */
     private static final String API_KEY = "ak-test-001";
     private static final String CLIENT_ID = "AA-BB-CC-DD-EE-01";
     private static final String LOGIN_TIME = "2026-08-20 09:00:00";
@@ -71,7 +74,7 @@ class ReportFlowIT {
     void login_heartbeat_close_全链路() throws Exception {
         // LOGIN
         mockMvc.perform(post("/api/v1/client/session/report")
-                        .header("X-Api-Key", API_KEY)
+                        .header("Authorization", "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(report("LOGIN", "2026-08-20 09:00:00", "0", null)))
                 .andExpect(status().isOk())
@@ -79,7 +82,7 @@ class ReportFlowIT {
 
         // 在线列表应包含该会话
         mockMvc.perform(get("/api/v1/client/session/query/online")
-                        .header("X-Api-Key", API_KEY)
+                        .header("Authorization", "Bearer " + TOKEN)
                         .param("clientId", CLIENT_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
@@ -87,7 +90,7 @@ class ReportFlowIT {
 
         // HEARTBEAT
         mockMvc.perform(post("/api/v1/client/session/report")
-                        .header("X-Api-Key", API_KEY)
+                        .header("Authorization", "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(report("HEARTBEAT", "2026-08-20 09:05:00", "300", null)))
                 .andExpect(status().isOk())
@@ -95,7 +98,7 @@ class ReportFlowIT {
 
         // CLOSE
         mockMvc.perform(post("/api/v1/client/session/report")
-                        .header("X-Api-Key", API_KEY)
+                        .header("Authorization", "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(report("CLOSE", "2026-08-20 09:10:00", "600", "2026-08-20 09:10:00")))
                 .andExpect(status().isOk())
@@ -103,7 +106,7 @@ class ReportFlowIT {
 
         // 会话详情：状态应为 CLOSED
         MvcResult detail = mockMvc.perform(get("/api/v1/client/session/query/{clientId}/{loginTime}", CLIENT_ID, "2026-08-20 09:00:00")
-                        .header("X-Api-Key", API_KEY))
+                        .header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.status").value("CLOSED"))
@@ -113,14 +116,14 @@ class ReportFlowIT {
 
         // 上报时序：LOGIN/HEARTBEAT/CLOSE 三条
         mockMvc.perform(get("/api/v1/client/session/query/{clientId}/{loginTime}/timeline", CLIENT_ID, "2026-08-20 09:00:00")
-                        .header("X-Api-Key", API_KEY))
+                        .header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.total").value(3));
 
         // 版本分布统计（契约 6.3：data.list）
         mockMvc.perform(get("/api/v1/client/stats/version")
-                        .header("X-Api-Key", API_KEY))
+                        .header("Authorization", "Bearer " + TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.list[0].clientVersion").value("1.2.0"));
@@ -136,7 +139,7 @@ class ReportFlowIT {
     @Test
     void 参数非法_返回40001() throws Exception {
         mockMvc.perform(post("/api/v1/client/session/report")
-                        .header("X-Api-Key", API_KEY)
+                        .header("Authorization", "Bearer " + TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reportType\":\"LOGIN\",\"clientId\":\"x\"}"))
                 .andExpect(status().isOk())

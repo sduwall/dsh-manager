@@ -9,12 +9,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 /**
- * TOKEN 鉴权测试：固定共享 token 校验（Authorization: Bearer）。
+ * 共享 Token 鉴权测试：固定共享 token 校验（Authorization: Bearer）。
  */
 @ExtendWith(MockitoExtension.class)
 class TokenAuthProviderTest {
@@ -59,10 +59,9 @@ class TokenAuthProviderTest {
     }
 
     @Test
-    void authenticate_共享token匹配_返回AuthContext() {
+    void authenticate_共享token匹配_通过不抛异常() {
         when(authProperties.getToken()).thenReturn(SHARED_TOKEN);
         when(request.getHeader("Authorization")).thenReturn("Bearer " + SHARED_TOKEN);
-        AuthContext ctx = provider.authenticate(request);
-        assertThat(ctx).isNotNull();
+        assertThatCode(() -> provider.authenticate(request)).doesNotThrowAnyException();
     }
 }

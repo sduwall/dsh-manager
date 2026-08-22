@@ -59,10 +59,7 @@ public class ReportDispatchService {
         if (!MacUtils.isValid(req.getClientId())) {
             throw new ParamValidateException("clientId 必须为合法 MAC 地址（如 AA:BB:CC:DD:EE:FF）");
         }
-        // apiKey 必填：上报信息需携带并落库记录（审计/追溯）
-        if (req.getApiKey() == null || req.getApiKey().isBlank()) {
-            throw new ParamValidateException("apiKey 不能为空");
-        }
+        // apiKey 仅作客户端上报信息字段落库审计，不参与鉴权，可不填
         if (req.getLoginTime() == null) {
             throw new ParamValidateException("loginTime 不能为空");
         }
