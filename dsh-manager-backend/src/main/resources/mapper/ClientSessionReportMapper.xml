@@ -42,7 +42,8 @@
         UPDATE tbl_client_session_report
         SET close_time      = #{closeTime},
             online_duration = #{onlineDuration},
-            exception_info  = #{exceptionInfo},
+            <!-- 空串/纯空白视为无异常，统一规整为 NULL，避免污染异常会话筛选 -->
+            exception_info  = NULLIF(TRIM(#{exceptionInfo}), ''),
             status          = 'CLOSED',
             report_time     = #{reportTime},
             user_ip         = COALESCE(#{userIp}, user_ip),
@@ -149,7 +150,8 @@
     </select>
 
     <sql id="exceptionFilter">
-        (status = 'TIMEOUT' OR exception_info IS NOT NULL)
+        <!-- 异常口径：TIMEOUT，或 exception_info 有实际内容（历史空串/空白脏数据不计入） -->
+        (status = 'TIMEOUT' OR (exception_info IS NOT NULL AND TRIM(exception_info) &lt;&gt; ''))
         <if test="c.startTime != null">AND login_time &gt;= #{c.startTime}</if>
         <if test="c.endTime != null">AND login_time &lt;= #{c.endTime}</if>
         <if test="c.tenantId != null and c.tenantId != ''">AND tenant_id = #{c.tenantId}</if>
