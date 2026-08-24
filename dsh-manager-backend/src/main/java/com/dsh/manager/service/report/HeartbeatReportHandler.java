@@ -12,6 +12,7 @@ import com.dsh.manager.service.cache.HeartbeatCounterService;
 import com.dsh.manager.service.cache.OnlineZSetService;
 import com.dsh.manager.service.cache.SessionCacheService;
 import com.dsh.manager.service.log.ReportLogService;
+import com.dsh.manager.service.session.OnlineDurationResolver;
 import com.dsh.manager.service.session.SessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +39,7 @@ public class HeartbeatReportHandler implements ReportHandler {
     private final SessionCacheService sessionCacheService;
     private final OnlineZSetService onlineZSetService;
     private final HeartbeatCounterService heartbeatCounterService;
+    private final OnlineDurationResolver onlineDurationResolver;
 
     @Override
     public ReportType supports() {
@@ -47,11 +49,8 @@ public class HeartbeatReportHandler implements ReportHandler {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void handle(ReportRequest req) {
-        // 类型特定校验
-        if (req.getOnlineDuration() == null) {
-            throw new ParamValidateException("HEARTBEAT 上报 onlineDuration 不能为空");
-        }
-        if (req.getOnlineDuration() < 0) {
+        // 类型特定校验（onlineDuration 默认由服务端计算，仅当客户端携带时校验非负）
+        if (req.getOnlineDuration() != null && req.getOnlineDuration() < 0) {
             throw new ParamValidateException("onlineDuration 不能为负");
         }
         if (req.getClientVersion() == null || req.getClientVersion().isBlank()) {
@@ -69,7 +68,7 @@ public class HeartbeatReportHandler implements ReportHandler {
         } else {
             sessionService.updateOnHeartbeat(req);
             // 同步内存会话字段以更新缓存（镜像 DB 的 COALESCE 更新，避免回查 DB）
-            session.setOnlineDuration(req.getOnlineDuration());
+            session.setOnlineDuration(onlineDurationResolver.resolve(req, req.getReportTime()));
             session.setLastHeartbeatTime(req.getReportTime());
             session.setReportTime(req.getReportTime());
             session.setStatus(SessionStatus.ONLINE.name());
@@ -88,7 +87,7 @@ public class HeartbeatReportHandler implements ReportHandler {
         // Redis 加速：更新会话缓存 + ZSet score（cache-aside，写 DB 后更新）
         sessionCacheService.putSession(session);
         onlineZSetService.addOnline(session.getClientId(), session.getLoginTime(), session.getLastHeartbeatTime());
-        log.debug("[HEARTBEAT] clientId={}, loginTime={}, onlineDuration={}", req.getClientId(), req.getLoginTime(), req.getOnlineDuration());
+        log.debug("[HEARTBEAT] clientId={}, loginTime={}, onlineDuration={}", req.getClientId(), req.getLoginTime(), session.getOnlineDuration());
     }
 
     /**

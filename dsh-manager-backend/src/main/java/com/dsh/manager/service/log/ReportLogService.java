@@ -8,6 +8,7 @@ import com.dsh.manager.domain.enums.DualWriteMode;
 import com.dsh.manager.domain.enums.ReportType;
 import com.dsh.manager.exception.BizException;
 import com.dsh.manager.exception.ErrorCode;
+import com.dsh.manager.service.session.OnlineDurationResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ public class ReportLogService {
 
     private final List<ReportLogWriter> writers;
     private final ClientReportProperties properties;
+    private final OnlineDurationResolver onlineDurationResolver;
 
     private Map<DualWriteMode, ReportLogWriter> writerMap;
 
@@ -65,7 +67,9 @@ public class ReportLogService {
         log.setClientVersion(req.getClientVersion());
         log.setLoginTime(req.getLoginTime());
         log.setCloseTime(req.getCloseTime());
-        log.setOnlineDuration(req.getOnlineDuration());
+        // 在线时长按配置取服务端计算值或客户端上报值；CLOSE 以 closeTime 为端点，其余以 reportTime
+        log.setOnlineDuration(onlineDurationResolver.resolve(req,
+                reportType == ReportType.CLOSE ? req.getCloseTime() : req.getReportTime()));
         // exceptionInfo 超过 8KB 截断并 WARN（需求 5.5 第 7 条）
         log.setExceptionInfo(ExceptionTruncator.truncate(req.getExceptionInfo()));
         log.setReportTime(req.getReportTime());

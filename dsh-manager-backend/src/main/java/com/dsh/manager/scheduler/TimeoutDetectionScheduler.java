@@ -6,6 +6,7 @@ import com.dsh.manager.domain.entity.ClientSessionReport;
 import com.dsh.manager.service.cache.OnlineZSetService;
 import com.dsh.manager.service.cache.SessionCacheService;
 import com.dsh.manager.service.log.ReportLogService;
+import com.dsh.manager.service.session.OnlineDurationResolver;
 import com.dsh.manager.service.session.SessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +44,7 @@ public class TimeoutDetectionScheduler {
     private final SessionCacheService sessionCacheService;
     private final ClientReportProperties properties;
     private final ClientRedisProperties redisProperties;
+    private final OnlineDurationResolver onlineDurationResolver;
 
     /**
      * 超时检测，每 1 分钟执行（ShedLock 单实例锁，Redis 关闭时 NoOp 不限制）。
@@ -114,7 +116,7 @@ public class TimeoutDetectionScheduler {
         sessionService.markTimeout(session);
         LocalDateTime closeTime = session.getLastHeartbeatTime() != null
                 ? session.getLastHeartbeatTime() : session.getReportTime();
-        long onlineDuration = session.getOnlineDuration() == null ? 0L : session.getOnlineDuration();
+        long onlineDuration = onlineDurationResolver.resolveOnTimeout(session, closeTime);
         reportLogService.insertTimeoutLog(session.getClientId(), session.getLoginTime(),
                 session.getId(), closeTime, onlineDuration);
     }

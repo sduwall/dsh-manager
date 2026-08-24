@@ -53,7 +53,12 @@ public class ReportRequest {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     private LocalDateTime closeTime;
 
-    /** 在线时长（秒），HEARTBEAT/CLOSE 携带，≥0 */
+    /**
+     * 在线时长（秒），可选，≥0。
+     *
+     * <p>仅当 {@code client.report.online-duration-source=CLIENT} 时生效（前向兼容旧客户端）；
+     * 默认 SERVER 模式下服务端按 loginTime 与端点时间计算，本字段被忽略。
+     */
     private Long onlineDuration;
 
     /** 异常信息（CLOSE 可选，单条上限 8KB，超出截断） */

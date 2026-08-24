@@ -6,6 +6,7 @@ import com.dsh.manager.domain.entity.ClientSessionReport;
 import com.dsh.manager.service.cache.OnlineZSetService;
 import com.dsh.manager.service.cache.SessionCacheService;
 import com.dsh.manager.service.log.ReportLogService;
+import com.dsh.manager.service.session.OnlineDurationResolver;
 import com.dsh.manager.service.session.SessionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,8 +49,10 @@ class TimeoutDetectionSchedulerTest {
 
     @BeforeEach
     void setUp() {
+        // 默认配置：online-duration-source=SERVER
         scheduler = new TimeoutDetectionScheduler(sessionService, reportLogService,
-                onlineZSetService, sessionCacheService, properties, redisProperties);
+                onlineZSetService, sessionCacheService, properties, redisProperties,
+                new OnlineDurationResolver(new ClientReportProperties()));
         when(properties.getTimeoutThreshold()).thenReturn(Duration.ofMinutes(15));
     }
 
@@ -60,15 +63,15 @@ class TimeoutDetectionSchedulerTest {
         s.setId(1L);
         s.setClientId("client-001");
         s.setLoginTime(LocalDateTime.of(2026, 8, 20, 9, 0, 0));
-        s.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 9, 0, 0));
-        s.setOnlineDuration(60L);
+        s.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 9, 10, 0));
         when(sessionService.findTimeoutSessions(any())).thenReturn(List.of(s));
 
         scheduler.detectTimeout();
 
         verify(sessionService).markTimeout(s);
+        // 服务端计算：09:00 → 09:10 = 600 秒
         verify(reportLogService).insertTimeoutLog("client-001", s.getLoginTime(), 1L,
-                s.getLastHeartbeatTime(), 60L);
+                s.getLastHeartbeatTime(), 600L);
     }
 
     @Test

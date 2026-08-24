@@ -209,7 +209,8 @@ dsh-manager/
 | `client.report.dual-write-mode` | SYNC | 双写模式：SYNC 同事务 / ASYNC 异步批量 |
 | `client.report.heartbeat-detail-mode` | FULL | 心跳明细：FULL 全量 / SAMPLED 采样（`heartbeat-sample-rate` 默认 1/3） |
 | `client.report.tolerant-heartbeat-before-login` | true | 心跳早于登录补建容错 |
-| `security.auth.mode` | API_KEY | 鉴权方式：API_KEY / TOKEN |
+| `client.report.online-duration-source` | SERVER | 在线时长来源：SERVER 服务端按 loginTime 计算 / CLIENT 沿用客户端上报值（兼容旧客户端） |
+| `security.auth.token` | - | 所有客户端共享的固定上报 Token（`Authorization: Bearer <token>`） |
 | `security.auth.username` | admin | 管控台登录用户名（写死） |
 | `security.auth.password` | Admin2026 | 管控台登录密码（写死，生产务必修改） |
 | `redis.enabled` | true | Redis 加速层开关；false 或故障时全部降级 DB |

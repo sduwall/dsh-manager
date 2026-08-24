@@ -38,14 +38,11 @@ public class CloseReportHandler implements ReportHandler {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void handle(ReportRequest req) {
-        // 类型特定校验
+        // 类型特定校验（onlineDuration 默认由服务端计算，仅当客户端携带时校验非负）
         if (req.getCloseTime() == null) {
             throw new ParamValidateException("CLOSE 上报 closeTime 不能为空");
         }
-        if (req.getOnlineDuration() == null) {
-            throw new ParamValidateException("CLOSE 上报 onlineDuration 不能为空");
-        }
-        if (req.getOnlineDuration() < 0) {
+        if (req.getOnlineDuration() != null && req.getOnlineDuration() < 0) {
             throw new ParamValidateException("onlineDuration 不能为负");
         }
 
@@ -59,6 +56,6 @@ public class CloseReportHandler implements ReportHandler {
         // Redis 加速：删除会话缓存 + ZSet member（cache-aside，写 DB 后清理）
         sessionCacheService.evictSession(session.getClientId(), session.getLoginTime());
         onlineZSetService.removeOnline(session.getClientId(), session.getLoginTime());
-        log.debug("[CLOSE] clientId={}, loginTime={}, onlineDuration={}", req.getClientId(), req.getLoginTime(), req.getOnlineDuration());
+        log.debug("[CLOSE] clientId={}, loginTime={}, closeTime={}", req.getClientId(), req.getLoginTime(), req.getCloseTime());
     }
 }

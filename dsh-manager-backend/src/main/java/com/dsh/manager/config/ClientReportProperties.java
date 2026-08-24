@@ -2,6 +2,7 @@ package com.dsh.manager.config;
 
 import com.dsh.manager.domain.enums.DualWriteMode;
 import com.dsh.manager.domain.enums.HeartbeatDetailMode;
+import com.dsh.manager.domain.enums.OnlineDurationSource;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
@@ -40,6 +41,14 @@ public class ClientReportProperties {
 
     /** 心跳早于登录补建容错开关；默认启用，避免丢失在线记录。 */
     private boolean tolerantHeartbeatBeforeLogin = true;
+
+    /**
+     * 在线时长来源：SERVER 服务端计算（默认）/ CLIENT 客户端上报。
+     *
+     * <p>SERVER 时忽略客户端 {@code onlineDuration}，按 loginTime 与端点时间计算；
+     * CLIENT 时沿用上报值（兼容旧客户端），上报为空则回退服务端计算。
+     */
+    private OnlineDurationSource onlineDurationSource = OnlineDurationSource.SERVER;
 
     /** 预建未来分区月数。 */
     private int partitionPrebuildMonths = 2;

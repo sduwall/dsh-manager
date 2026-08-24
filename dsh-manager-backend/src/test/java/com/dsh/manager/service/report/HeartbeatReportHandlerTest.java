@@ -10,11 +10,13 @@ import com.dsh.manager.service.cache.HeartbeatCounterService;
 import com.dsh.manager.service.cache.OnlineZSetService;
 import com.dsh.manager.service.cache.SessionCacheService;
 import com.dsh.manager.service.log.ReportLogService;
+import com.dsh.manager.service.session.OnlineDurationResolver;
 import com.dsh.manager.service.session.SessionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
@@ -44,6 +46,9 @@ class HeartbeatReportHandlerTest {
     private OnlineZSetService onlineZSetService;
     @Mock
     private HeartbeatCounterService heartbeatCounterService;
+    /** 真实取值器，默认 online-duration-source=SERVER */
+    @Spy
+    private OnlineDurationResolver onlineDurationResolver = new OnlineDurationResolver(new ClientReportProperties());
 
     @InjectMocks
     private HeartbeatReportHandler handler;

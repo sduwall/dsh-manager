@@ -1,7 +1,9 @@
 package com.dsh.manager.service.session;
 
+import com.dsh.manager.config.ClientReportProperties;
 import com.dsh.manager.domain.dto.ReportRequest;
 import com.dsh.manager.domain.entity.ClientSessionReport;
+import com.dsh.manager.domain.enums.OnlineDurationSource;
 import com.dsh.manager.domain.enums.ReportType;
 import com.dsh.manager.repository.ClientSessionReportMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 会话主表 Service 单元测试：upsert / 状态机 / 超时查询。
+ * 会话主表 Service 单元测试：upsert / 状态机 / 超时查询（默认服务端计算在线时长）。
  */
 @ExtendWith(MockitoExtension.class)
 class SessionServiceTest {
@@ -42,7 +44,6 @@ class SessionServiceTest {
         req.setClientVersion("1.2.0");
         req.setLoginTime(LocalDateTime.of(2026, 8, 20, 9, 0, 0));
         req.setReportTime(LocalDateTime.of(2026, 8, 20, 9, 0, 0));
-        req.setOnlineDuration(0L);
         return req;
     }
 
@@ -57,7 +58,8 @@ class SessionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SessionService(mapper);
+        // 默认配置：online-duration-source=SERVER
+        service = new SessionService(mapper, new OnlineDurationResolver(new ClientReportProperties()));
     }
 
     @Test
@@ -83,14 +85,28 @@ class SessionServiceTest {
     }
 
     @Test
-    void markTimeout_closeTime取末次心跳_限定ONLINE() {
+    void markTimeout_closeTime取末次心跳_时长服务端计算() {
         ClientSessionReport s = persisted(1L);
         s.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 9, 15, 0));
-        s.setOnlineDuration(900L);
+        // 09:00 → 09:15 = 900 秒
         when(mapper.updateTimeoutById(1L, s.getLastHeartbeatTime(), 900L)).thenReturn(1);
         int rows = service.markTimeout(s);
         assertThat(rows).isEqualTo(1);
         verify(mapper).updateTimeoutById(1L, s.getLastHeartbeatTime(), 900L);
+    }
+
+    @Test
+    void markTimeout_CLIENT模式_沿用末次上报时长() {
+        ClientReportProperties props = new ClientReportProperties();
+        props.setOnlineDurationSource(OnlineDurationSource.CLIENT);
+        SessionService clientModeService = new SessionService(mapper, new OnlineDurationResolver(props));
+
+        ClientSessionReport s = persisted(1L);
+        s.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 9, 15, 0));
+        s.setOnlineDuration(600L);
+        when(mapper.updateTimeoutById(1L, s.getLastHeartbeatTime(), 600L)).thenReturn(1);
+
+        assertThat(clientModeService.markTimeout(s)).isEqualTo(1);
     }
 
     @Test

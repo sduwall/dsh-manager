@@ -16,6 +16,7 @@ import java.util.List;
  *
  * <p>upsert 走 {@code INSERT ... ON DUPLICATE KEY UPDATE}（命中 {@code uk_client_login}），
  * 保证 {@code clientId + loginTime} 唯一，幂等。状态机：ONLINE → CLOSED / TIMEOUT。
+ * 在线时长来源由 {@link OnlineDurationResolver} 按配置决定（默认服务端计算）。
  */
 @Slf4j
 @Service
@@ -23,6 +24,7 @@ import java.util.List;
 public class SessionService {
 
     private final ClientSessionReportMapper sessionMapper;
+    private final OnlineDurationResolver onlineDurationResolver;
 
     /**
      * LOGIN 上报：插入或更新基本信息，status=ONLINE，last_heartbeat_time=reportTime。
@@ -40,7 +42,7 @@ public class SessionService {
         entity.setUserIp(req.getUserIp());
         entity.setClientVersion(req.getClientVersion());
         entity.setLoginTime(req.getLoginTime());
-        entity.setOnlineDuration(req.getOnlineDuration() == null ? 0L : req.getOnlineDuration());
+        entity.setOnlineDuration(onlineDurationResolver.resolve(req, req.getReportTime()));
         entity.setStatus(SessionStatus.ONLINE.name());
         entity.setLastHeartbeatTime(req.getReportTime());
         entity.setReportTime(req.getReportTime());
@@ -63,7 +65,7 @@ public class SessionService {
     public int updateOnHeartbeat(ReportRequest req) {
         return sessionMapper.updateOnHeartbeat(
                 req.getClientId(), req.getLoginTime(),
-                req.getOnlineDuration() == null ? 0L : req.getOnlineDuration(),
+                onlineDurationResolver.resolve(req, req.getReportTime()),
                 req.getReportTime(), req.getUserIp(), req.getClientVersion());
     }
 
@@ -76,18 +78,18 @@ public class SessionService {
         return sessionMapper.updateOnClose(
                 req.getClientId(), req.getLoginTime(),
                 req.getCloseTime(),
-                req.getOnlineDuration() == null ? 0L : req.getOnlineDuration(),
+                onlineDurationResolver.resolve(req, req.getCloseTime()),
                 req.getExceptionInfo(), req.getUserIp(), req.getReportTime());
     }
 
     /**
-     * 超时检测：置 status=TIMEOUT，close_time=last_heartbeat_time，online_duration=末次心跳值。
-     * 限定 status=ONLINE 防止重复置。
+     * 超时检测：置 status=TIMEOUT，close_time=last_heartbeat_time，
+     * online_duration 按配置取服务端计算值或末次上报值。限定 status=ONLINE 防止重复置。
      */
     public int markTimeout(ClientSessionReport session) {
         LocalDateTime closeTime = session.getLastHeartbeatTime() != null
                 ? session.getLastHeartbeatTime() : session.getReportTime();
-        long onlineDuration = session.getOnlineDuration() == null ? 0L : session.getOnlineDuration();
+        long onlineDuration = onlineDurationResolver.resolveOnTimeout(session, closeTime);
         return sessionMapper.updateTimeoutById(session.getId(), closeTime, onlineDuration);
     }
 
