@@ -64,3 +64,4 @@ src/
 
 - 开发期 Vite 代理 `/api → http://localhost:8080`（见 `vite.config.ts`），无跨域；生产由 Nginx 反代统一域名
 - 前端 TS 类型与后端接口契约手工对齐（`src/types/api.ts`），契约见 [`requirements/20260820_api.md`](../requirements/20260820_api.md)
+- 模型管理模块前端接入说明（接口清单、字段语义、错误码、联调数据）见 [`requirements/20260824_frontend_model_guide.md`](../requirements/20260824_frontend_model_guide.md)

@@ -78,3 +78,22 @@ export interface VersionStatsResult {
 }
 
 export interface ExceptionSession extends OnlineSession {}
+
+/** 模型生效时间区间（每天的小时区间，0~23 含两端） */
+export interface EffectivePeriod {
+  startHour: number
+  endHour: number
+}
+
+export interface ModelInfo {
+  id: number
+  displayModelId: string
+  realModelId: string
+  /** 空数组/未返回表示全天生效 */
+  effectivePeriods?: EffectivePeriod[]
+  remark?: string
+  createBy?: string
+  updateBy?: string
+  createTime?: string
+  updateTime?: string
+}

@@ -37,6 +37,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ExceptionTrack.vue'),
         meta: { title: '异常追踪' },
       },
+      {
+        path: 'models',
+        name: 'models',
+        component: () => import('@/views/ModelManage.vue'),
+        meta: { title: '模型管理' },
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/online' },

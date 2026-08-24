@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { Monitor, PieChart, Warning, SwitchButton, Refresh } from '@element-plus/icons-vue'
+import { Monitor, PieChart, Warning, SwitchButton, Refresh, Cpu } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
@@ -31,6 +31,10 @@ function logout() {
         <el-menu-item index="/exceptions">
           <el-icon><Warning /></el-icon>
           <span>异常追踪</span>
+        </el-menu-item>
+        <el-menu-item index="/models">
+          <el-icon><Cpu /></el-icon>
+          <span>模型管理</span>
         </el-menu-item>
       </el-menu>
     </el-aside>
