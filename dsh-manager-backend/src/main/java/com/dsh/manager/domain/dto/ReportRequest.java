@@ -1,6 +1,5 @@
 package com.dsh.manager.domain.dto;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.dsh.manager.domain.enums.ReportType;
 import lombok.Data;
 
@@ -45,12 +44,10 @@ public class ReportRequest {
     /** 客户端版本号（LOGIN/HEARTBEAT 必填） */
     private String clientVersion;
 
-    /** 客户端登录时间（会话唯一标识，必填） */
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+    /** 客户端登录时间（会话唯一标识，必填）。支持 {@code yyyy-MM-dd HH:mm:ss} 与 ISO {@code yyyy-MM-ddTHH:mm:ss} */
     private LocalDateTime loginTime;
 
     /** 客户端关闭时间（仅 CLOSE） */
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     private LocalDateTime closeTime;
 
     /**
@@ -65,6 +62,5 @@ public class ReportRequest {
     private String exceptionInfo;
 
     /** 客户端上报时间（必填） */
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     private LocalDateTime reportTime;
 }

@@ -21,7 +21,7 @@
 | 请求方法 | **全部为 POST**，操作类型体现在 URL 路径上（`list`/`detail`/`create`/`update`/`delete`） |
 | 鉴权 | 请求头 `Authorization: Bearer <token>`，由请求拦截器自动注入；缺失返回 40101 |
 | 内容类型 | `application/json;charset=UTF-8` |
-| 时间格式 | `yyyy-MM-dd HH:mm:ss`（`Asia/Shanghai`） |
+| 时间格式 | 出参统一 `yyyy-MM-dd HH:mm:ss`（`Asia/Shanghai`）；入参额外兼容 ISO `yyyy-MM-ddTHH:mm:ss` |
 
 **为何统一 POST**：模型接口挂在 `/api/v1/client/` 前缀下以复用 `AuthFilter` 的静态 Token 鉴权，同时避免部分网关对 PUT/DELETE 的限制。因此前端 `request.ts` 只保留 `get`/`post` 两个方法。
 
@@ -55,6 +55,8 @@ export interface ModelQueryParams {
   size?: number
   displayModelId?: string
   realModelId?: string
+  /** 是否分页，默认 true；false 时忽略 page/size 返回全量（服务端上限 500 条） */
+  paged?: boolean
 }
 
 /** 新增/编辑请求体（createBy/updateBy 由服务端写入，前端不传） */
@@ -87,14 +89,28 @@ export interface ModelSavePayload {
 | size | int | 否 | 每页条数，默认 20，上限 100（超限返回 40001） |
 | displayModelId | string | 否 | 显示模型 ID，**模糊**匹配 |
 | realModelId | string | 否 | 真实模型 ID，**模糊**匹配 |
+| paged | boolean | 否 | 默认 true；传 `false` 时忽略 `page`/`size` 返回全量 |
 
 请求体可为 `{}`（全部走默认值）。
+
+**不分页用法**：下拉选择、客户端本地缓存全量映射等场景传 `{"paged": false}`，服务端一次返回全部启用模型，**硬上限 500 条**（超出被截断并在服务端打 WARN，此时应改用分页）。响应结构不变：`total` = 实际返回条数，`page` 固定为 1，`size` 与 `total` 相同，因此调用方无需为不分页写第二套解析逻辑。
+
+分页请求示例：
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
   -H 'Authorization: Bearer dsh-manager-token-2026' \
   -H 'Content-Type: application/json' \
   -d '{"page":1,"size":20,"displayModelId":"gpt"}'
+```
+
+不分页请求示例：
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
+  -H 'Authorization: Bearer dsh-manager-token-2026' \
+  -H 'Content-Type: application/json' \
+  -d '{"paged":false}'
 ```
 
 ```json

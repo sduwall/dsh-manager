@@ -12,7 +12,6 @@ import com.dsh.manager.service.query.ExceptionQueryService;
 import com.dsh.manager.service.query.OnlineQueryService;
 import com.dsh.manager.service.query.SessionQueryService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -50,11 +49,11 @@ public class QueryController {
         return ApiResult.success(exceptionQueryService.listExceptions(cond));
     }
 
-    /** 会话主表详情。 */
+    /** 会话主表详情。loginTime 支持 {@code yyyy-MM-dd HH:mm:ss} 与 ISO {@code yyyy-MM-ddTHH:mm:ss}。 */
     @GetMapping("/{clientId}/{loginTime}")
     public ApiResult<ClientSessionReport> detail(
             @PathVariable String clientId,
-            @PathVariable @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime loginTime) {
+            @PathVariable LocalDateTime loginTime) {
         return ApiResult.success(sessionQueryService.getDetail(clientId, loginTime));
     }
 
@@ -62,7 +61,7 @@ public class QueryController {
     @GetMapping("/{clientId}/{loginTime}/timeline")
     public ApiResult<TimelineResult> timeline(
             @PathVariable String clientId,
-            @PathVariable @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime loginTime,
+            @PathVariable LocalDateTime loginTime,
             PageQuery pageQuery) {
         pageQuery.validate();
         return ApiResult.success(sessionQueryService.getTimeline(clientId, loginTime, pageQuery.page(), pageQuery.size()));

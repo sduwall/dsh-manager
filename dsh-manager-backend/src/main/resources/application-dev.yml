@@ -57,4 +57,12 @@ redis:
   enabled: false
   session-cache-ttl: 30m
   auth-cache-ttl: 10m
-  key-prefix: "client:"
+  key-prefix: "dsh_client:"
+
+# ===== 日志 =====
+logging:
+  file:
+    path: /opt/log/dsh-manager-backend
+  level:
+    root: INFO
+    com.dsh.manager: INFO

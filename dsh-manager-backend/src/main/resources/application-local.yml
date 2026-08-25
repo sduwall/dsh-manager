@@ -52,3 +52,11 @@ security:
     # 管控台登录账号密码（生产务必修改默认值）
     username: admin
     password: Admin2026
+
+# ===== 日志 =====
+logging:
+  file:
+    path: logs/dsh-manager-backend
+  level:
+    root: INFO
+    com.dsh.manager: INFO

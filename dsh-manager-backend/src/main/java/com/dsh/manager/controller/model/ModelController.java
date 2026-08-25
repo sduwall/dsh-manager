@@ -27,7 +27,7 @@ public class ModelController {
 
     private final ModelService modelService;
 
-    /** 模型列表（分页 + 显示/真实模型ID 模糊筛选）。 */
+    /** 模型列表（默认分页 + 显示/真实模型ID 模糊筛选；传 paged=false 返回全量）。 */
     @PostMapping("/list")
     public ApiResult<PageResult<ModelInfoVO>> list(@RequestBody(required = false) ModelQueryCondition cond) {
         return ApiResult.success(modelService.listModels(cond == null ? new ModelQueryCondition() : cond));

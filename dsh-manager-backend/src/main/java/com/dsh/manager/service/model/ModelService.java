@@ -30,12 +30,27 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ModelService {
 
+    /** 不分页查询的返回条数硬上限，防止全表加载打爆内存/带宽 */
+    private static final int MAX_UNPAGED_SIZE = 500;
+
     private final ModelInfoMapper modelInfoMapper;
     private final SecurityAuthProperties authProperties;
 
-    /** 模型列表分页。 */
+    /**
+     * 模型列表：默认分页；{@code paged=false} 时返回全量（最多 {@value #MAX_UNPAGED_SIZE} 条）。
+     *
+     * <p>不分页时不再执行 {@code COUNT(*)}，total 直接取结果条数；命中上限会告警，
+     * 说明该场景已不适合不分页查询。
+     */
     public PageResult<ModelInfoVO> listModels(ModelQueryCondition cond) {
         cond.validate();
+        if (!cond.paged()) {
+            List<ModelInfo> all = modelInfoMapper.selectModelPage(cond, 0, MAX_UNPAGED_SIZE);
+            if (all.size() >= MAX_UNPAGED_SIZE) {
+                log.warn("[Model] 不分页查询已达上限 {} 条，结果可能被截断，请改用分页", MAX_UNPAGED_SIZE);
+            }
+            return new PageResult<>(toVOList(all), all.size(), 1, all.size());
+        }
         int offset = (cond.page() - 1) * cond.size();
         List<ModelInfo> list = modelInfoMapper.selectModelPage(cond, offset, cond.size());
         long total = modelInfoMapper.countModels(cond);

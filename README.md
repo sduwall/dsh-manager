@@ -13,10 +13,10 @@
 | 状态上报 | LOGIN / HEARTBEAT / CLOSE 三段式统一接口 `POST /api/v1/client/session/report` |
 | 数据存储 | 会话主表 `tbl_client_session_report`（upsert 汇总）＋ 明细日志表 `tbl_client_session_report_log`（追加，按月 RANGE 分区） |
 | 服务端兜底 | 心跳超时检测（默认 15 分钟置 TIMEOUT）、明细分区预建/清理/p_max 监控（ShedLock 单实例锁） |
-| 可配置体系 | 心跳间隔、双写模式（SYNC/ASYNC）、心跳明细模式（FULL/SAMPLED）、补建容错、保留期、鉴权（API_KEY/TOKEN）、Redis 开关 |
-| Redis 加速（可选） | 鉴权缓存、在线会话缓存、在线 ZSet（O(1) 在线数/超时扫描）；开关关闭或故障均降级 DB，DB 为唯一真实源 |
-| 查询接口 | 实时在线列表/概览、会话详情/上报时序、版本分布统计、异常会话列表（支持状态/时间范围/租户/版本筛选与分页） |
-| 管控台 Web | 实时在线监控（30s 轮询可暂停）、会话明细（上报时序）、版本分布统计（ECharts）、异常追踪 四大页面 |
+| 可配置体系 | 心跳间隔、双写模式（SYNC/ASYNC）、心跳明细模式（FULL/SAMPLED）、在线时长来源（SERVER/CLIENT）、补建容错、保留期、共享 Token 鉴权、Redis 开关 |
+| Redis 加速（可选） | 在线会话缓存、在线 ZSet（O(1) 在线数/超时扫描）；开关关闭或故障均降级 DB，DB 为唯一真实源 |
+| 查询接口 | 实时在线列表/概览、会话详情/上报时序、版本分布统计、异常会话列表（支持状态/时间范围/租户/版本筛选与分页）、模型管理（支持不分页全量） |
+| 管控台 Web | 实时在线监控（30s 轮询，默认不启动）、会话明细（上报时序）、版本分布统计（ECharts）、异常追踪 四大页面 |
 
 ## 技术栈
 
@@ -119,35 +119,39 @@ Authorization: Bearer <共享token>            # 鉴权（固定 token，所有�
 | 类型 | 时机 | 必填差异 |
 | --- | --- | --- |
 | `LOGIN` | 客户端登录 | 必填 `userIp`（IPv4/IPv6）、`clientVersion` |
-| `HEARTBEAT` | 周期心跳（默认 5 分钟） | 必填 `onlineDuration`、`clientVersion`；`userIp` 变化时携带刷新 |
-| `CLOSE` | 正常关闭 | 必填 `closeTime`、`onlineDuration`；`exceptionInfo` 可选（≤8KB，超出截断） |
+| `HEARTBEAT` | 周期心跳（默认 5 分钟） | 必填 `clientVersion`；`userIp` 变化时携带刷新 |
+| `CLOSE` | 正常关闭 | 必填 `closeTime`；`exceptionInfo` 可选（≤8KB，超出截断） |
 
-**公共必填**：`reportType`、`clientId`（合法 MAC 地址）、`apiKey`、`loginTime`、`reportTime`；同一会话三种上报必须传**相同** `loginTime`。
+**公共必填**：`reportType`、`clientId`（合法 MAC 地址）、`loginTime`、`reportTime`；同一会话三种上报必须传**相同** `loginTime`。
 
 > `clientId` 为客户端硬件 MAC 地址（如 `AA:BB:CC:DD:EE:FF` / `AA-BB-CC-DD-EE-FF` / `AABBCCDDEEFF`），保证硬件 ID 唯一，格式非法返回 40001。
-> `apiKey` 为**必填**上报信息字段（落库审计/追溯），**不参与鉴权**——鉴权统一用共享 token；不同客户端可上报各自不同的 `apiKey`。
+> `apiKey` 为**可选**上报信息字段（落库审计/追溯），**不参与鉴权**——鉴权统一用共享 token；不同客户端可上报各自不同的 `apiKey`，不传也能正常上报。
 > `userId` / `userName` / `department` / `tenantId` 均为可选字段。
+> `onlineDuration` 已降为**可选**：默认服务端计算（`client.report.online-duration-source=SERVER`），客户端可不传，传了也被忽略；仅当后端配置为 `CLIENT` 时才采用上报值。携带该字段时必须 ≥ 0，否则返回 40001。
+> 时间字段（`loginTime` / `closeTime` / `reportTime`）同时接受 `2026-08-20 09:00:00` 与 ISO `2026-08-20T09:00:00` 两种写法，秒后小数（`.SSS` / `.SSSSSS`）可选；查询接口的 `startTime` / `endTime` 与路径参数 `loginTime` 同样兼容。响应输出统一为 `yyyy-MM-dd HH:mm:ss`。
 
 ### 请求示例
 
 ```json
 // LOGIN
-{"reportType":"LOGIN","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","userId":"u-100","userName":"张三","department":"研发部","tenantId":"t-1","userIp":"192.168.1.10","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:00:00","onlineDuration":0}
+{"reportType":"LOGIN","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","userId":"u-100","userName":"张三","department":"研发部","tenantId":"t-1","userIp":"192.168.1.10","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:00:00"}
 
 // HEARTBEAT
-{"reportType":"HEARTBEAT","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:05:00","onlineDuration":300}
+{"reportType":"HEARTBEAT","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","reportTime":"2026-08-20 09:05:00"}
 
 // CLOSE
-{"reportType":"CLOSE","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","closeTime":"2026-08-20 09:10:00","reportTime":"2026-08-20 09:10:00","onlineDuration":600,"exceptionInfo":"可选异常信息"}
+{"reportType":"CLOSE","clientId":"AA-BB-CC-DD-EE-01","apiKey":"ak-demo-client-001","clientVersion":"1.2.0","loginTime":"2026-08-20 09:00:00","closeTime":"2026-08-20 09:10:00","reportTime":"2026-08-20 09:10:00","exceptionInfo":"可选异常信息"}
 ```
+
+> 上例均未传 `onlineDuration`（默认 SERVER 模式下服务端按 `loginTime` 计算）。旧客户端继续传 `"onlineDuration":300` 也能正常接收，不会报错。
 
 ### 错误码
 
 | code | 含义 | 场景 |
 | --- | --- | --- |
 | 0 | success | 成功 |
-| 40001 | 参数校验失败 | 必填缺失/IP 非法/onlineDuration 为负/时间格式错误 |
-| 40101 | 鉴权失败 | API Key/Token 缺失或无效 |
+| 40001 | 参数校验失败 | 必填缺失/IP 非法/携带的 onlineDuration 为负/时间格式错误 |
+| 40101 | 鉴权失败 | Token 缺失或无效 |
 | 40401 | 会话不存在 | HEARTBEAT/CLOSE 找不到会话且未启用补建 |
 | 50001 | 服务内部错误 | 数据库异常等 |
 
@@ -156,10 +160,11 @@ Authorization: Bearer <共享token>            # 鉴权（固定 token，所有�
 - 崩溃/断电场景无需客户端处理：服务端心跳超时（默认 15 分钟）自动兜底置 `TIMEOUT`
 - 心跳间隔与超时阈值由后端配置（`client.report.heartbeat-interval` / `timeout-threshold`），客户端按约定频率上报即可
 - IP 变化：心跳上报携带新 `userIp`，服务端自动刷新会话 IP（IP 漂移追踪）
+- **在线时长无需客户端维护**：服务端按 `loginTime` 与本次上报时间自动计算（LOGIN/HEARTBEAT 取 `reportTime`，CLOSE 取 `closeTime`，超时兜底取 `lastHeartbeatTime`），客户端不用关心本地时钟漂移
 
 ## 查询/统计接口（管控台）
 
-所有查询挂 `/api/v1/client/**`，复用上报鉴权；分页参数 `page`（默认 1）/`size`（默认 20，上限 100）。
+所有查询挂 `/api/v1/client/**`，复用上报鉴权；分页参数 `page`（默认 1）/`size`（默认 20，上限 100）。模型列表额外支持 `paged=false` 返回全量（服务端硬上限 500 条），适合下拉选择等无需翻页的场景。
 
 | 接口 | 说明 |
 | --- | --- |
@@ -169,6 +174,11 @@ Authorization: Bearer <共享token>            # 鉴权（固定 token，所有�
 | `GET /api/v1/client/session/query/{clientId}/{loginTime}/timeline` | 上报时序（LOGIN→HEARTBEAT…→CLOSE/TIMEOUT，按 server_time 升序） |
 | `GET /api/v1/client/stats/version` | 版本分布统计（在线数/总数/占比，支持时间范围/租户/状态筛选） |
 | `GET /api/v1/client/session/query/exceptions` | 异常会话列表（TIMEOUT 或异常信息非空） |
+| `POST /api/v1/client/model/list` | 模型列表，`displayModelId`/`realModelId` 模糊筛选，`paged=false` 返回全量 |
+| `POST /api/v1/client/model/detail/{id}` | 模型详情 |
+| `POST /api/v1/client/model/create` | 新增模型 |
+| `POST /api/v1/client/model/update/{id}` | 更新模型 |
+| `POST /api/v1/client/model/delete/{id}` | 删除模型（逻辑删除） |
 
 完整契约见 [`requirements/20260820_api.md`](requirements/20260820_api.md)。
 
