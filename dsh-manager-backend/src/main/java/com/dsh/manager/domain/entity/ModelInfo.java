@@ -27,10 +27,13 @@ public class ModelInfo {
     /** 真实模型 ID（实际路由目标） */
     private String realModelId;
 
+    /** 模型类型，如 文本、多模态 */
+    private String modelType;
+
     /**
-     * 生效时间区间（每天小时，闭区间，逗号分隔）。
+     * 生效时间区间（每天小时，左闭右开，逗号分隔）。
      *
-     * <p>如 {@code "1-4,10-15"} 表示每天 01:00~04:59 与 10:00~15:59 生效；为空表示全天生效。
+     * <p>如 {@code "1-4,10-15"} 表示每天 1:00~3:59 与 10:00~14:59 生效；为空表示全天生效。
      */
     private String effectivePeriods;
 

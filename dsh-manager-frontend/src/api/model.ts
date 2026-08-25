@@ -11,11 +11,13 @@ export interface ModelQueryParams {
   size?: number
   displayModelId?: string
   realModelId?: string
+  modelType?: string
 }
 
 export interface ModelSavePayload {
   displayModelId: string
   realModelId: string
+  modelType?: string
   effectivePeriods?: EffectivePeriod[]
   remark?: string
 }

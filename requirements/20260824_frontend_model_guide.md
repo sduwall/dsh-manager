@@ -30,18 +30,26 @@
 定义于 `src/types/api.ts` 与 `src/api/model.ts`：
 
 ```ts
-/** 生效时间区间：每天的小时闭区间，取值 0~23 */
+/** 生效时间区间入参：整数小时，左闭右开（startHour 0~23，endHour 1~24） */
 export interface EffectivePeriod {
   startHour: number
   endHour: number
+}
+
+/** 生效时间区间出参：字段名同入参，取值为带分钟的字符串，如 '1:00' */
+export interface EffectivePeriodView {
+  startHour: string
+  endHour: string
 }
 
 export interface ModelInfo {
   id: number
   displayModelId: string
   realModelId: string
+  /** 模型类型，如 文本、多模态 */
+  modelType?: string
   /** 空数组/未返回表示全天生效 */
-  effectivePeriods?: EffectivePeriod[]
+  effectivePeriods?: EffectivePeriodView[]
   remark?: string
   createBy?: string
   updateBy?: string
@@ -55,6 +63,8 @@ export interface ModelQueryParams {
   size?: number
   displayModelId?: string
   realModelId?: string
+  /** 模型类型，模糊匹配 */
+  modelType?: string
   /** 是否分页，默认 true；false 时忽略 page/size 返回全量（服务端上限 500 条） */
   paged?: boolean
 }
@@ -63,6 +73,7 @@ export interface ModelQueryParams {
 export interface ModelSavePayload {
   displayModelId: string
   realModelId: string
+  modelType?: string
   effectivePeriods?: EffectivePeriod[]
   remark?: string
 }
@@ -71,9 +82,11 @@ export interface ModelSavePayload {
 ### 2.1 关键语义（易踩坑）
 
 1. **`effectivePeriods` 为空数组表示「全天生效」**，不是「不生效」。DB 中存 `NULL`，接口返回 `[]`。判空时不要跳过该模型。
-2. **区间为闭区间小时**：`{startHour: 9, endHour: 18}` 表示每天 09:00~**18:59** 生效。
-3. 存储格式为逗号分隔字符串（如 `1-4,10-15`），编解码在服务端完成，前端只处理结构化数组。
-4. 服务端按 `startHour` 升序归一化后存储，前端传入顺序不影响结果。
+2. **区间为左闭右开小时**：入参 `{startHour: 9, endHour: 18}` 表示每天 09:00~**17:59** 生效，18 点起不生效。`endHour` 可取 24，表示生效至当天 23:59。
+3. **入参是整数、出参是带分钟的字符串**：请求传 `{"startHour": 1, "endHour": 4}`，响应返回 `{"startHour": "1:00", "endHour": "4:00"}`（不补前导零）。回填编辑表单时需把 `"1:00"` 解析成 `1`。
+4. 存储格式为逗号分隔字符串（如 `1-4,10-15`），编解码在服务端完成，前端只处理结构化数组。
+5. 服务端按 `startHour` 升序归一化后存储，前端传入顺序不影响结果；相邻区间（`prev.endHour == cur.startHour`）不算重叠。
+6. **`modelType` 为自由文本**（≤32 字符），服务端不校验取值，如 `文本`、`多模态`。
 
 ## 3. 接口清单
 
@@ -89,6 +102,7 @@ export interface ModelSavePayload {
 | size | int | 否 | 每页条数，默认 20，上限 100（超限返回 40001） |
 | displayModelId | string | 否 | 显示模型 ID，**模糊**匹配 |
 | realModelId | string | 否 | 真实模型 ID，**模糊**匹配 |
+| modelType | string | 否 | 模型类型（如 文本/多模态），**模糊**匹配 |
 | paged | boolean | 否 | 默认 true；传 `false` 时忽略 `page`/`size` 返回全量 |
 
 请求体可为 `{}`（全部走默认值）。
@@ -123,9 +137,10 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
         "id": 2,
         "displayModelId": "gpt-4o-mini",
         "realModelId": "azure-gpt-4o-mini-2024-07-18",
+        "modelType": "多模态",
         "effectivePeriods": [
-          { "startHour": 0, "endHour": 8 },
-          { "startHour": 22, "endHour": 23 }
+          { "startHour": "0:00", "endHour": "8:00" },
+          { "startHour": "22:00", "endHour": "24:00" }
         ],
         "remark": "低峰时段走小模型降本",
         "createBy": "admin",
@@ -137,6 +152,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
         "id": 1,
         "displayModelId": "gpt-4o",
         "realModelId": "azure-gpt-4o-2024-08-06",
+        "modelType": "文本",
         "effectivePeriods": [],
         "remark": "旗舰模型，全天生效",
         "createBy": "admin",
@@ -171,11 +187,12 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/detail/4 \
     "id": 4,
     "displayModelId": "deepseek-v3",
     "realModelId": "volc-deepseek-v3-250324",
+    "modelType": "文本",
     "effectivePeriods": [
-      { "startHour": 1, "endHour": 4 },
-      { "startHour": 10, "endHour": 15 }
+      { "startHour": "1:00", "endHour": "4:00" },
+      { "startHour": "10:00", "endHour": "15:00" }
     ],
-    "remark": "跨多区间示例",
+    "remark": "跨多区间示例（1:00~3:59 与 10:00~14:59 生效）",
     "createBy": "admin",
     "updateBy": "admin",
     "createTime": "2026-08-24 21:41:12",
@@ -192,7 +209,8 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/detail/4 \
 | --- | --- | --- | --- |
 | displayModelId | string | 是 | 非空，≤128 字符，未删除范围内唯一 |
 | realModelId | string | 是 | 非空，≤128 字符 |
-| effectivePeriods | array | 否 | 小时 0~23，`startHour ≤ endHour`，区间不可重叠；空/不传表示全天 |
+| modelType | string | 否 | 自由文本，≤32 字符（如 `文本`、`多模态`） |
+| effectivePeriods | array | 否 | 整数小时、左闭右开：`startHour` 0~23、`endHour` 1~24，须 `startHour < endHour`，区间不可重叠；空/不传表示全天 |
 | remark | string | 否 | ≤512 字符 |
 
 ```bash
@@ -202,8 +220,9 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/create \
   -d '{
     "displayModelId": "qwen-plus",
     "realModelId": "ali-qwen-plus-2025-01-25",
+    "modelType": "文本",
     "effectivePeriods": [{"startHour": 9, "endHour": 18}],
-    "remark": "工作时段生效"
+    "remark": "工作时段生效（9:00~17:59）"
   }'
 ```
 
@@ -222,8 +241,9 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/update/5 \
   -d '{
     "displayModelId": "qwen-max",
     "realModelId": "ali-qwen-max-2025-01-25",
-    "effectivePeriods": [{"startHour": 20, "endHour": 23}],
-    "remark": "夜间兜底"
+    "modelType": "多模态",
+    "effectivePeriods": [{"startHour": 20, "endHour": 24}],
+    "remark": "夜间兜底（20:00~23:59）"
   }'
 ```
 
@@ -259,14 +279,16 @@ console.log(result.total, result.list)
 await createModel({
   displayModelId: 'qwen-plus',
   realModelId: 'ali-qwen-plus-2025-01-25',
+  modelType: '文本',
   effectivePeriods: [{ startHour: 9, endHour: 18 }],
-  remark: '工作时段生效',
+  remark: '工作时段生效（9:00~17:59）',
 })
 
 // 编辑（effectivePeriods 全量覆盖）
 await updateModel(5, {
   displayModelId: 'qwen-max',
   realModelId: 'ali-qwen-max-2025-01-25',
+  modelType: '多模态',
   effectivePeriods: [],   // 改为全天生效
 })
 
@@ -283,7 +305,8 @@ await deleteModel(6)
 | 0 | 成功 | `success` |
 | 40001 | 显示模型 ID 重复 | `显示模型ID 已存在: gpt-4o` |
 | 40001 | 必填缺失 | `displayModelId 不能为空` |
-| 40001 | 小时越界 | `生效时间区间的小时必须在 0~23 之间，当前: 0-24` |
+| 40001 | 小时越界 | `生效时间区间的结束小时必须在 1~24 之间，当前: 0-25` |
+| 40001 | 起止大小非法 | `生效时间区间的起始小时必须小于结束小时，当前: 5-5` |
 | 40001 | 区间重叠 | `生效时间区间存在重叠: 1-5 与 4-9` |
 | 40001 | 分页超限 | `size 必须在 1~100 之间` |
 | 40101 | 未携带/无效 Token | `缺失请求头 Authorization: Bearer <token>` |
@@ -310,14 +333,16 @@ cd dsh-manager-frontend && npm run dev
 
 `tbl_model_info` 已灌入 6 条（第 6 条 `is_enabled=0` 用于验证逻辑删除过滤）：
 
-| id | displayModelId | realModelId | 生效区间 | 状态 |
-| --- | --- | --- | --- | --- |
-| 1 | gpt-4o | azure-gpt-4o-2024-08-06 | 全天 | 启用 |
-| 2 | gpt-4o-mini | azure-gpt-4o-mini-2024-07-18 | 0-8,22-23 | 启用 |
-| 3 | claude-3-7-sonnet | aws-claude-3-7-sonnet-v1 | 9-18 | 启用 |
-| 4 | deepseek-v3 | volc-deepseek-v3-250324 | 1-4,10-15 | 启用 |
-| 5 | qwen-max | ali-qwen-max-2025-01-25 | 20-23 | 启用 |
-| 6 | gpt-3-5-turbo | azure-gpt-35-turbo-0125 | 全天 | 已删除 |
+| id | displayModelId | realModelId | modelType | 生效区间（存储值） | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | gpt-4o | azure-gpt-4o-2024-08-06 | 空 | 全天 | 启用 |
+| 2 | gpt-4o-mini | azure-gpt-4o-mini-2024-07-18 | 空 | 0-8,22-23 | 启用 |
+| 3 | claude-3-7-sonnet | aws-claude-3-7-sonnet-v1 | 空 | 9-18 | 启用 |
+| 4 | deepseek-v3 | volc-deepseek-v3-250324 | 空 | 1-4,10-15 | 启用 |
+| 5 | qwen-max | ali-qwen-max-2025-01-25 | 空 | 20-23 | 启用 |
+| 6 | gpt-3-5-turbo | azure-gpt-35-turbo-0125 | 空 | 全天 | 已删除 |
+
+`model_type` 为本次新增列，存量测试数据为 `NULL`（列表/详情返回 `modelType: null`）。存储值仍是整数区间字符串，接口出参会转成带分钟的字符串并按**左闭右开**解释（如 `1-4` → `{"startHour":"1:00","endHour":"4:00"}`，实际生效 1:00~3:59）。
 
 用 `docker exec` 灌数据时**必须加 `--default-character-set=utf8mb4`**，否则容器内客户端默认 `character_set_client=latin1`，中文会被双重编码存成乱码：
 

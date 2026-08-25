@@ -3,13 +3,20 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { createModel, deleteModel, listModels, updateModel, type ModelSavePayload } from '@/api/model'
-import type { EffectivePeriod, ModelInfo } from '@/types/api'
+import type { EffectivePeriod, EffectivePeriodView, ModelInfo } from '@/types/api'
 import { formatTime } from '@/utils/time'
 import { usePagination } from '@/composables/usePagination'
 
+/** 模型类型可选项（后端为自由文本，前端限定下拉可选值） */
+const MODEL_TYPE_OPTIONS = ['文本', '多模态']
+
 const loading = ref(false)
 const list = ref<ModelInfo[]>([])
-const filters = reactive({ displayModelId: '', realModelId: '' })
+const filters = reactive<{ displayModelId: string; realModelId: string; modelType?: string }>({
+  displayModelId: '',
+  realModelId: '',
+  modelType: undefined,
+})
 
 const dialogVisible = ref(false)
 const submitting = ref(false)
@@ -25,11 +32,13 @@ interface PeriodDraft {
 const form = reactive<{
   displayModelId: string
   realModelId: string
+  modelType?: string
   remark: string
   effectivePeriods: PeriodDraft[]
 }>({
   displayModelId: '',
   realModelId: '',
+  modelType: undefined,
   remark: '',
   effectivePeriods: [],
 })
@@ -56,6 +65,7 @@ const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePa
       size: s,
       displayModelId: filters.displayModelId || undefined,
       realModelId: filters.realModelId || undefined,
+      modelType: filters.modelType || undefined,
     })
     list.value = res.list
     total.value = res.total
@@ -74,23 +84,27 @@ function onSearch() {
 function onReset() {
   filters.displayModelId = ''
   filters.realModelId = ''
+  filters.modelType = undefined
   onSearch()
 }
 
-/** 生效时间区间展示：空表示全天生效。 */
-function formatPeriods(periods?: EffectivePeriod[]): string {
+/** 生效时间区间展示：空表示全天生效；服务端已返回带分钟的字符串（左闭右开）。 */
+function formatPeriods(periods?: EffectivePeriodView[]): string {
   if (periods == null || periods.length === 0) return '全天生效'
-  return periods.map((it) => `${pad(it.startHour)}:00~${pad(it.endHour)}:59`).join('，')
+  return periods.map((it) => `${it.startHour}~${it.endHour}`).join('，')
 }
 
-function pad(hour: number): string {
-  return String(hour).padStart(2, '0')
+/** 出参小时字符串（如 `1:00`）解析为整数小时，供 el-input-number 回填。 */
+function parseHour(hour: string): number | undefined {
+  const value = Number.parseInt(hour, 10)
+  return Number.isNaN(value) ? undefined : value
 }
 
 function openCreate() {
   editingId.value = null
   form.displayModelId = ''
   form.realModelId = ''
+  form.modelType = undefined
   form.remark = ''
   form.effectivePeriods = []
   dialogVisible.value = true
@@ -101,14 +115,18 @@ function openEdit(row: ModelInfo) {
   editingId.value = row.id
   form.displayModelId = row.displayModelId
   form.realModelId = row.realModelId
+  form.modelType = row.modelType ?? undefined
   form.remark = row.remark ?? ''
-  form.effectivePeriods = (row.effectivePeriods ?? []).map((it) => ({ ...it }))
+  form.effectivePeriods = (row.effectivePeriods ?? []).map((it) => ({
+    startHour: parseHour(it.startHour),
+    endHour: parseHour(it.endHour),
+  }))
   dialogVisible.value = true
   formRef.value?.clearValidate()
 }
 
 function addPeriod() {
-  form.effectivePeriods.push({ startHour: 0, endHour: 23 })
+  form.effectivePeriods.push({ startHour: 0, endHour: 24 })
 }
 
 function removePeriod(index: number) {
@@ -122,11 +140,14 @@ function validatePeriods(): { error?: string; periods: EffectivePeriod[] } {
     if (it.startHour == null || it.endHour == null) {
       return { error: '生效时间区间的起止小时不能为空', periods }
     }
-    if (it.startHour < 0 || it.startHour > 23 || it.endHour < 0 || it.endHour > 23) {
-      return { error: '生效时间区间的小时必须在 0~23 之间', periods }
+    if (it.startHour < 0 || it.startHour > 23) {
+      return { error: '生效时间区间的起始小时必须在 0~23 之间', periods }
     }
-    if (it.startHour > it.endHour) {
-      return { error: `生效时间区间起始小时不能大于结束小时：${it.startHour}-${it.endHour}`, periods }
+    if (it.endHour < 1 || it.endHour > 24) {
+      return { error: '生效时间区间的结束小时必须在 1~24 之间', periods }
+    }
+    if (it.startHour >= it.endHour) {
+      return { error: `生效时间区间起始小时必须小于结束小时：${it.startHour}-${it.endHour}`, periods }
     }
     periods.push({ startHour: it.startHour, endHour: it.endHour })
   }
@@ -134,7 +155,8 @@ function validatePeriods(): { error?: string; periods: EffectivePeriod[] } {
   for (let i = 1; i < sorted.length; i += 1) {
     const prev = sorted[i - 1]
     const cur = sorted[i]
-    if (cur.startHour <= prev.endHour) {
+    // 左闭右开，prev.endHour === cur.startHour 视为相邻不重叠
+    if (cur.startHour < prev.endHour) {
       return {
         error: `生效时间区间存在重叠：${prev.startHour}-${prev.endHour} 与 ${cur.startHour}-${cur.endHour}`,
         periods,
@@ -157,6 +179,7 @@ async function onSubmit() {
   const payload: ModelSavePayload = {
     displayModelId: form.displayModelId.trim(),
     realModelId: form.realModelId.trim(),
+    modelType: form.modelType || undefined,
     effectivePeriods: periods,
     remark: form.remark || undefined,
   }
@@ -203,6 +226,10 @@ async function onDelete(row: ModelInfo) {
                   @keyup.enter="onSearch" />
         <el-input v-model="filters.realModelId" placeholder="真实模型ID" clearable style="width: 180px"
                   @keyup.enter="onSearch" />
+        <el-select v-model="filters.modelType" placeholder="模型类型" clearable style="width: 140px"
+                   @change="onSearch">
+          <el-option v-for="item in MODEL_TYPE_OPTIONS" :key="item" :label="item" :value="item" />
+        </el-select>
         <el-button type="primary" :loading="loading" @click="onSearch">查询</el-button>
         <el-button @click="onReset">重置</el-button>
         <el-button type="success" :icon="Plus" @click="openCreate">新增模型</el-button>
@@ -214,6 +241,9 @@ async function onDelete(row: ModelInfo) {
       <el-table v-loading="loading" :data="list" border stripe>
         <el-table-column prop="displayModelId" label="显示模型ID" min-width="180" show-overflow-tooltip />
         <el-table-column prop="realModelId" label="真实模型ID" min-width="180" show-overflow-tooltip />
+        <el-table-column label="模型类型" min-width="110" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.modelType ?? '-' }}</template>
+        </el-table-column>
         <el-table-column label="生效时间" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">{{ formatPeriods(row.effectivePeriods) }}</template>
         </el-table-column>
@@ -260,19 +290,27 @@ async function onDelete(row: ModelInfo) {
         <el-form-item label="真实模型ID" prop="realModelId">
           <el-input v-model="form.realModelId" placeholder="实际路由到的模型ID" clearable />
         </el-form-item>
+        <el-form-item label="模型类型" prop="modelType">
+          <el-select v-model="form.modelType" placeholder="选填，请选择模型类型" clearable style="width: 100%">
+            <el-option v-for="item in MODEL_TYPE_OPTIONS" :key="item" :label="item" :value="item" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="生效时间">
           <div class="period-editor">
             <div v-for="(item, index) in form.effectivePeriods" :key="index" class="period-row">
               <el-input-number v-model="item.startHour" :min="0" :max="23" controls-position="right"
                                style="width: 110px" />
               <span class="period-sep">至</span>
-              <el-input-number v-model="item.endHour" :min="0" :max="23" controls-position="right"
+              <el-input-number v-model="item.endHour" :min="1" :max="24" controls-position="right"
                                style="width: 110px" />
               <span class="period-hint">时（每天）</span>
               <el-button link type="danger" @click="removePeriod(index)">删除</el-button>
             </div>
             <el-button link type="primary" :icon="Plus" @click="addPeriod">添加区间</el-button>
-            <div class="period-tip">不添加区间表示全天生效；区间为每天的小时范围（0~23，含两端），多个区间不可重叠。</div>
+            <div class="period-tip">
+              不添加区间表示全天生效；区间为每天的小时范围，左闭右开（起始 0~23，结束 1~24），
+              如 1 至 4 表示 1:00~3:59 生效、4 点起不生效；多个区间不可重叠。
+            </div>
           </div>
         </el-form-item>
         <el-form-item label="备注" prop="remark">

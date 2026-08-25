@@ -3,7 +3,7 @@
 # 或：SPRING_PROFILES_ACTIVE=prod mvn spring-boot:run
 #
 # 生产无 Redis：只需 redis.enabled=false，服务即可启动并完全走 DB。
-#   - 所有 Redis 缓存 Bean（会话缓存/在线 ZSet/鉴权缓存/心跳计数）自动切换为 NoOp；
+#   - 所有 Redis 缓存 Bean（会话缓存/在线 ZSet/心跳计数）自动切换为 NoOp；
 #   - ShedLock 定时任务锁自动切换为 NoOp（单实例执行）；
 #   - 在线人数/超时扫描等查询回退 DB（超时检测改扫主表 status=ONLINE）。
 #   即使 spring.data.redis 配置了地址，连接也是惰性的，不影响启动。

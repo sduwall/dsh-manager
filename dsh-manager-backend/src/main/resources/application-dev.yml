@@ -1,6 +1,6 @@
-# ===== 本地开发环境配置 =====
+# ===== 开发/联调环境配置 =====
 # 启动：mvn spring-boot:run -Dspring-boot.run.profiles=dev
-# 依赖：本地 MySQL（testdb）+ Redis（见项目根 docker-compose.yml）
+# 依赖：远端 MySQL（dvop_dsh_manager）+ 本地 Redis（见项目根 docker-compose.yml）
 
 spring:
   # ===== 数据源 =====
@@ -56,7 +56,6 @@ security:
 redis:
   enabled: false
   session-cache-ttl: 30m
-  auth-cache-ttl: 10m
   key-prefix: "dsh_client:"
 
 # ===== 日志 =====

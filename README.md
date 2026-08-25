@@ -42,7 +42,8 @@ docker compose up -d
 # 执行 DDL（建表 + 初始分区 p_202608/p_202609/p_max）
 docker cp dsh-manager-backend/src/main/resources/db/V1__create_client_session_report.sql mysql8:/tmp/V1.sql
 docker cp dsh-manager-backend/src/main/resources/db/V2__create_client_session_report_log.sql mysql8:/tmp/V2.sql
-docker exec mysql8 sh -c "mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V1.sql && mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V2.sql"
+docker cp dsh-manager-backend/src/main/resources/db/V3__create_model_info.sql mysql8:/tmp/V3.sql
+docker exec mysql8 sh -c "mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V1.sql && mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V2.sql && mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V3.sql"
 ```
 
 ### 3. 启动后端（端口 8080，激活环境配置）

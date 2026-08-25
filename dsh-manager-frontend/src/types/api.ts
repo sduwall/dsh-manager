@@ -79,18 +79,31 @@ export interface VersionStatsResult {
 
 export interface ExceptionSession extends OnlineSession {}
 
-/** 模型生效时间区间（每天的小时区间，0~23 含两端） */
+/**
+ * 模型生效时间区间入参（每天的小时区间，左闭右开）。
+ *
+ * 如 `{startHour: 1, endHour: 4}` 表示每天 1:00~3:59 生效，4 点起不生效。
+ * startHour 取 0~23，endHour 取 1~24（24 表示生效至当天 23:59），须 startHour < endHour。
+ */
 export interface EffectivePeriod {
   startHour: number
   endHour: number
+}
+
+/** 模型生效时间区间出参（字段名同入参，取值为带分钟的字符串，如 `1:00`） */
+export interface EffectivePeriodView {
+  startHour: string
+  endHour: string
 }
 
 export interface ModelInfo {
   id: number
   displayModelId: string
   realModelId: string
+  /** 模型类型，如 文本、多模态 */
+  modelType?: string
   /** 空数组/未返回表示全天生效 */
-  effectivePeriods?: EffectivePeriod[]
+  effectivePeriods?: EffectivePeriodView[]
   remark?: string
   createBy?: string
   updateBy?: string

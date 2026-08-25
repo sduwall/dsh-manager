@@ -1,8 +1,9 @@
 # ===== 公共配置（与环境无关） =====
 # 数据源/Redis/业务参数/鉴权等环境专属配置见：
-#   application-dev.yml  （本地开发：MySQL/Redis 本地、redis.enabled=true）
-#   application-prod.yml （生产：按实际环境修改、无 Redis 时 redis.enabled=false）
-# 启动时需激活环境：--spring.profiles.active=dev 或 =prod
+#   application-local.yml （本地：MySQL/Redis 均本地 Docker、redis.enabled=true，默认激活）
+#   application-dev.yml   （开发联调：远端 MySQL + 本地 Redis、redis.enabled=false）
+#   application-prod.yml  （生产：按实际环境修改、无 Redis 时 redis.enabled=false）
+# 切换环境：--spring.profiles.active=local|dev|prod
 
 server:
   port: 8080

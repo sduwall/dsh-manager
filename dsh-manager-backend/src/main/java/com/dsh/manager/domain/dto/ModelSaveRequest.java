@@ -25,7 +25,11 @@ public class ModelSaveRequest {
     @Size(max = 128, message = "长度不能超过 128")
     private String realModelId;
 
-    /** 生效时间区间列表（每天小时闭区间）；为空表示全天生效 */
+    /** 模型类型（选填，如 文本、多模态） */
+    @Size(max = 32, message = "长度不能超过 32")
+    private String modelType;
+
+    /** 生效时间区间列表（每天小时，左闭右开）；为空表示全天生效 */
     @Valid
     private List<EffectivePeriod> effectivePeriods;
 

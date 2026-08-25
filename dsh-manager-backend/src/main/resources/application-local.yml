@@ -1,17 +1,15 @@
-# ===== 生产环境配置示例（无 Redis 场景） =====
-# 启动方式：java -jar dsh-manager-backend.jar --spring.profiles.active=prod
-# 或：SPRING_PROFILES_ACTIVE=prod mvn spring-boot:run
+# ===== 本地开发环境配置（启用 Redis 加速层） =====
+# 依赖：docker compose up -d（mysql8 + redis7，见项目根目录 docker-compose.yml）
+# 启动方式：mvn spring-boot:run（application.yml 默认 spring.profiles.active=local）
 #
-# 生产无 Redis：只需 redis.enabled=false，服务即可启动并完全走 DB。
-#   - 所有 Redis 缓存 Bean（会话缓存/在线 ZSet/鉴权缓存/心跳计数）自动切换为 NoOp；
-#   - ShedLock 定时任务锁自动切换为 NoOp（单实例执行）；
-#   - 在线人数/超时扫描等查询回退 DB（超时检测改扫主表 status=ONLINE）。
-#   即使 spring.data.redis 配置了地址，连接也是惰性的，不影响启动。
+# Redis 仅作加速层，DB 始终是唯一真实源：
+#   - redis.enabled=true 时装配 Redis 实现（会话缓存 / 在线 ZSet / 心跳计数）+ ShedLock RedisLockProvider；
+#   - redis.enabled=false 时自动切换为 NoOp 实现，全部回退 DB（超时检测改扫主表 status=ONLINE）；
+#   - Redis 运行期故障也逐操作降级：写路径记 WARN 跳过，读路径回退 DB。
 
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    # 本地默认连接；上线时修改为生产库
     url: jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     username: root
     password: "123456"
@@ -19,18 +17,27 @@ spring:
       maximum-pool-size: 50
       minimum-idle: 10
       connection-timeout: 5000
-  # 无 Redis 时可不配置 spring.data.redis（或保留，不影响启动）
-  # data:
-  #   redis:
-  #     host: <REDIS_HOST>
-  #     port: 6379
-  #     password: <REDIS_PASSWORD>
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password: "123456"
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 1000ms
 
-# Redis 加速层：生产无 Redis 关闭（DB 为唯一真实源，故障/关闭均降级 DB）
+# Redis 加速层：本地启用
 redis:
-  enabled: false
+  enabled: true
+  session-cache-ttl: 30m
+  key-prefix: "dsh_client:"
 
-# ===== 客户端上报业务参数（按生产实际调整） =====
+# ===== 客户端上报业务参数 =====
 client:
   report:
     heartbeat-interval: 5m

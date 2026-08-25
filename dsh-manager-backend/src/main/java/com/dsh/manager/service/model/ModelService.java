@@ -72,6 +72,7 @@ public class ModelService {
         ModelInfo entity = new ModelInfo();
         entity.setDisplayModelId(displayModelId);
         entity.setRealModelId(req.getRealModelId().trim());
+        entity.setModelType(req.getModelType());
         entity.setEffectivePeriods(EffectivePeriodUtils.toStorage(req.getEffectivePeriods()));
         entity.setRemark(req.getRemark());
         entity.setCreateBy(operator);
@@ -92,6 +93,7 @@ public class ModelService {
         entity.setId(id);
         entity.setDisplayModelId(displayModelId);
         entity.setRealModelId(req.getRealModelId().trim());
+        entity.setModelType(req.getModelType());
         entity.setEffectivePeriods(EffectivePeriodUtils.toStorage(req.getEffectivePeriods()));
         entity.setRemark(req.getRemark());
         entity.setUpdateBy(currentOperator());
@@ -145,7 +147,8 @@ public class ModelService {
         vo.setId(entity.getId());
         vo.setDisplayModelId(entity.getDisplayModelId());
         vo.setRealModelId(entity.getRealModelId());
-        vo.setEffectivePeriods(EffectivePeriodUtils.fromStorage(entity.getEffectivePeriods()));
+        vo.setModelType(entity.getModelType());
+        vo.setEffectivePeriods(EffectivePeriodUtils.toView(entity.getEffectivePeriods()));
         vo.setRemark(entity.getRemark());
         vo.setCreateBy(entity.getCreateBy());
         vo.setUpdateBy(entity.getUpdateBy());

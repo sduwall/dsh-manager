@@ -3,17 +3,17 @@
 <mapper namespace="com.dsh.manager.repository.ModelInfoMapper">
 
     <sql id="baseColumns">
-        id, display_model_id, real_model_id, effective_periods, remark,
+        id, display_model_id, real_model_id, model_type, effective_periods, remark,
         is_enabled, create_by, update_by, create_time, update_time
     </sql>
 
     <!-- 新增模型，回填自增主键 -->
     <insert id="insertModel" useGeneratedKeys="true" keyProperty="e.id">
         INSERT INTO tbl_model_info
-            (display_model_id, real_model_id, effective_periods, remark,
+            (display_model_id, real_model_id, model_type, effective_periods, remark,
              is_enabled, create_by, update_by, create_time, update_time)
         VALUES
-            (#{e.displayModelId}, #{e.realModelId}, #{e.effectivePeriods}, #{e.remark},
+            (#{e.displayModelId}, #{e.realModelId}, #{e.modelType}, #{e.effectivePeriods}, #{e.remark},
              1, #{e.createBy}, #{e.updateBy}, NOW(), NOW())
     </insert>
 
@@ -22,6 +22,7 @@
         UPDATE tbl_model_info
         SET display_model_id  = #{e.displayModelId},
             real_model_id     = #{e.realModelId},
+            model_type        = #{e.modelType},
             effective_periods = #{e.effectivePeriods},
             remark            = #{e.remark},
             update_by         = #{e.updateBy},
@@ -52,6 +53,9 @@
         </if>
         <if test="c.realModelId != null and c.realModelId != ''">
             AND real_model_id LIKE CONCAT('%', #{c.realModelId}, '%')
+        </if>
+        <if test="c.modelType != null and c.modelType != ''">
+            AND model_type LIKE CONCAT('%', #{c.modelType}, '%')
         </if>
     </sql>
 
