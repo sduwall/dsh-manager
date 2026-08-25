@@ -5,6 +5,7 @@ describe('utils/errorCode', () => {
   it('已知错误码映射为中文', () => {
     expect(ERROR_MESSAGES[40101]).toBe('鉴权失败，请重新登录')
     expect(ERROR_MESSAGES[40401]).toBe('会话不存在')
+    expect(ERROR_MESSAGES[40402]).toBe('模型不存在')
   })
 
   it('errorMessage 未知错误码返回 fallback 或默认', () => {

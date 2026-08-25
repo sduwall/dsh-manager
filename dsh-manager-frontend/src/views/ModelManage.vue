@@ -3,8 +3,14 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { createModel, deleteModel, listModels, updateModel, type ModelSavePayload } from '@/api/model'
-import type { EffectivePeriod, EffectivePeriodView, ModelInfo } from '@/types/api'
+import type { ModelInfo } from '@/types/api'
 import { formatTime } from '@/utils/time'
+import {
+  formatPeriods,
+  parseHour,
+  validatePeriods,
+  type PeriodDraft,
+} from '@/utils/effectivePeriod'
 import { usePagination } from '@/composables/usePagination'
 
 /** 模型类型可选项（后端为自由文本，前端限定下拉可选值） */
@@ -22,12 +28,6 @@ const dialogVisible = ref(false)
 const submitting = ref(false)
 const editingId = ref<number | null>(null)
 const formRef = ref<FormInstance>()
-
-/** 弹窗内编辑态：el-input-number 清空时会置为 undefined，提交前校验兜住 */
-interface PeriodDraft {
-  startHour?: number
-  endHour?: number
-}
 
 const form = reactive<{
   displayModelId: string
@@ -88,18 +88,6 @@ function onReset() {
   onSearch()
 }
 
-/** 生效时间区间展示：空表示全天生效；服务端已返回带分钟的字符串（左闭右开）。 */
-function formatPeriods(periods?: EffectivePeriodView[]): string {
-  if (periods == null || periods.length === 0) return '全天生效'
-  return periods.map((it) => `${it.startHour}~${it.endHour}`).join('，')
-}
-
-/** 出参小时字符串（如 `1:00`）解析为整数小时，供 el-input-number 回填。 */
-function parseHour(hour: string): number | undefined {
-  const value = Number.parseInt(hour, 10)
-  return Number.isNaN(value) ? undefined : value
-}
-
 function openCreate() {
   editingId.value = null
   form.displayModelId = ''
@@ -133,44 +121,11 @@ function removePeriod(index: number) {
   form.effectivePeriods.splice(index, 1)
 }
 
-/** 提交前的区间本地校验：越界、起止大小、重叠（与后端一致，尽早反馈）。校验通过返回规整后的区间。 */
-function validatePeriods(): { error?: string; periods: EffectivePeriod[] } {
-  const periods: EffectivePeriod[] = []
-  for (const it of form.effectivePeriods) {
-    if (it.startHour == null || it.endHour == null) {
-      return { error: '生效时间区间的起止小时不能为空', periods }
-    }
-    if (it.startHour < 0 || it.startHour > 23) {
-      return { error: '生效时间区间的起始小时必须在 0~23 之间', periods }
-    }
-    if (it.endHour < 1 || it.endHour > 24) {
-      return { error: '生效时间区间的结束小时必须在 1~24 之间', periods }
-    }
-    if (it.startHour >= it.endHour) {
-      return { error: `生效时间区间起始小时必须小于结束小时：${it.startHour}-${it.endHour}`, periods }
-    }
-    periods.push({ startHour: it.startHour, endHour: it.endHour })
-  }
-  const sorted = [...periods].sort((a, b) => a.startHour - b.startHour)
-  for (let i = 1; i < sorted.length; i += 1) {
-    const prev = sorted[i - 1]
-    const cur = sorted[i]
-    // 左闭右开，prev.endHour === cur.startHour 视为相邻不重叠
-    if (cur.startHour < prev.endHour) {
-      return {
-        error: `生效时间区间存在重叠：${prev.startHour}-${prev.endHour} 与 ${cur.startHour}-${cur.endHour}`,
-        periods,
-      }
-    }
-  }
-  return { periods }
-}
-
 async function onSubmit() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (valid === false) return
 
-  const { error, periods } = validatePeriods()
+  const { error, periods } = validatePeriods(form.effectivePeriods)
   if (error != null) {
     ElMessage.warning(error)
     return
