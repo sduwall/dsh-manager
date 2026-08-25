@@ -14,6 +14,7 @@ export interface OnlineQueryParams {
   page?: number
   size?: number
   clientId?: string
+  apiKey?: string
   userId?: string
   userName?: string
   department?: string

@@ -86,6 +86,7 @@
             <otherwise>1 = 1</otherwise>
         </choose>
         <if test="c.clientId != null and c.clientId != ''">AND client_id = #{c.clientId}</if>
+        <if test="c.apiKey != null and c.apiKey != ''">AND api_key = #{c.apiKey}</if>
         <if test="c.userId != null and c.userId != ''">AND user_id = #{c.userId}</if>
         <if test="c.userName != null and c.userName != ''">AND user_name LIKE CONCAT('%', #{c.userName}, '%')</if>
         <if test="c.department != null and c.department != ''">AND department = #{c.department}</if>

@@ -17,6 +17,7 @@ const summary = ref<OnlineSummary | null>(null)
 
 const filters = reactive<OnlineQueryParams>({
   clientId: '',
+  apiKey: '',
   userId: '',
   userName: '',
   department: '',
@@ -67,7 +68,7 @@ function onSearch() {
 }
 
 function onReset() {
-  Object.assign(filters, { clientId: '', userId: '', userName: '', department: '', tenantId: '', clientVersion: '', userIp: '', status: 'ONLINE' })
+  Object.assign(filters, { clientId: '', apiKey: '', userId: '', userName: '', department: '', tenantId: '', clientVersion: '', userIp: '', status: 'ONLINE' })
   page.value = 1
   void load()
 }
@@ -143,6 +144,7 @@ function goDetail(row: OnlineSession) {
           <el-option label="超时" value="TIMEOUT" />
         </el-select>
         <el-input v-model="filters.clientId" placeholder="客户端ID" clearable style="width: 150px" />
+        <el-input v-model="filters.apiKey" placeholder="API Key" clearable style="width: 150px" />
         <el-input v-model="filters.userId" placeholder="用户ID" clearable style="width: 150px" />
         <el-input v-model="filters.userName" placeholder="用户名" clearable style="width: 150px" />
         <el-input v-model="filters.department" placeholder="部门" clearable style="width: 150px" />

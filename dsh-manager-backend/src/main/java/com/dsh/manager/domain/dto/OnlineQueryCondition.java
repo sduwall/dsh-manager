@@ -13,6 +13,9 @@ public class OnlineQueryCondition extends PageQuery {
     /** 客户端标识（精确） */
     private String clientId;
 
+    /** API Key（精确） */
+    private String apiKey;
+
     /** 用户 ID（精确） */
     private String userId;
 
