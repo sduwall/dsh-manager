@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+日志级别: TRACE < DEBUG < INFO < WARN < ERROR < FATAL
+scan: 配置变更自动重载, 默认 true
+scanPeriod: 监测间隔, 默认 60 秒
+-->
+<configuration scan="true" scanPeriod="10 seconds">
+    <contextName>logback</contextName>
+
+    <!-- 从 application.yml 读取配置 -->
+    <springProperty name="log.path" scope="context" source="logging.file.path"/>
+    <springProperty name="application.name" scope="context" source="spring.application.name"/>
+    <springProperty name="log.level" scope="context" source="logging.level.com.dsh.manager"/>
+    <!--
+    日志字符集：默认 UTF-8（Linux/容器/IDEA 直接可用）。
+    Windows CMD/PowerShell 控制台默认代码页为 GBK，UTF-8 输出会乱码，两种解法任选其一：
+      1) 控制台切 UTF-8（推荐）：启动前执行 chcp 65001，并加 JVM 参数 -Dfile.encoding=UTF-8
+      2) 在 application.yml 中配置 logging.charset.console 为 GBK（仅改控制台，文件仍为 UTF-8）
+    -->
+    <springProperty name="log.charset.console" scope="context" source="logging.charset.console" defaultValue="UTF-8"/>
+    <springProperty name="log.charset.file" scope="context" source="logging.charset.file" defaultValue="UTF-8"/>
+
+    <!-- 统一日志格式（纯文本、无颜色，含 traceId，跨平台一致） -->
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %5p ${PID:- } --- [%t] %-40.40logger{39} : [traceId=%X{TRACE_ID:-NONE}] %m%n"/>
+
+    <!-- 1. 控制台 Appender -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>debug</level>
+        </filter>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>${log.charset.console}</charset>
+        </encoder>
+    </appender>
+
+    <!-- 2. 文件 Appender（INFO 及以上，按天滚动 + 大小触发） -->
+    <appender name="INFO_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${log.path}/${application.name}-${MY_POD_NAME}.log</file>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>${log.charset.file}</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <cleanHistoryOnStart>true</cleanHistoryOnStart>
+            <fileNamePattern>${log.path}/${application.name}-${MY_POD_NAME}.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+            <timeBasedFileNamingAndTriggeringPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedFNATP">
+                <maxFileSize>200MB</maxFileSize>
+            </timeBasedFileNamingAndTriggeringPolicy>
+            <maxHistory>30</maxHistory>
+        </rollingPolicy>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>${log.level}</level>
+        </filter>
+    </appender>
+
+    <!-- 3. root：所有环境统一输出到控制台 + 文件（各环境差异通过 logging.level.* 配置） -->
+    <root level="${log.level}">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="INFO_FILE"/>
+    </root>
+</configuration>

@@ -30,7 +30,21 @@ mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
 
 # ===== 日志 =====
+# 日志格式为纯文本（无颜色），含 traceId：[traceId=xxx]，由 TraceIdFilter 写入 MDC
+# charset 默认 UTF-8；Windows 控制台若乱码，可 chcp 65001 + -Dfile.encoding=UTF-8，
+# 或改 logging.charset.console: GBK（文件日志仍保持 UTF-8）
 logging:
+  charset:
+    console: UTF-8
+    file: UTF-8
   level:
     root: INFO
     com.dsh.manager: INFO
+
+# ===== 访问日志（AccessLogInterceptor）=====
+access:
+  log:
+    # 是否输出请求进入/结束日志
+    enabled: true
+    # 慢请求阈值，耗时达到该值以 WARN 输出（支持 ms/s/m 后缀）
+    slow-threshold: 2s
