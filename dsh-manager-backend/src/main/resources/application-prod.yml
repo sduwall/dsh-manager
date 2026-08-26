@@ -33,7 +33,7 @@ redis:
 # ===== 日志 =====
 logging:
   file:
-    path: /opt/log/dsh-manager-backend
+    path: /opt/logs/dsh-manager-backend
   level:
     root: INFO
     com.dsh.manager: INFO
