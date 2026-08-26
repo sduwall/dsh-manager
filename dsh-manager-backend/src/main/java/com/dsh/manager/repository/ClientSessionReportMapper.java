@@ -51,6 +51,14 @@ public interface ClientSessionReportMapper extends BaseMapper<ClientSessionRepor
     ClientSessionReport selectByClientLogin(@Param("clientId") String clientId,
                                             @Param("loginTime") LocalDateTime loginTime);
 
+    /**
+     * 查询同一 clientId 下除本次 loginTime 外的其他 ONLINE 会话（命中 idx_client_id）。
+     *
+     * <p>用于 LOGIN 时收敛"同一客户端换 loginTime 重复登录导致多条 ONLINE"的残留会话。
+     */
+    List<ClientSessionReport> selectOtherOnlineSessions(@Param("clientId") String clientId,
+                                                        @Param("loginTime") LocalDateTime loginTime);
+
     /** 超时检测：查询 status=ONLINE 且 last_heartbeat_time < threshold 的会话（命中 idx_status_heartbeat）。 */
     java.util.List<ClientSessionReport> selectTimeoutSessions(@Param("threshold") LocalDateTime threshold);
 

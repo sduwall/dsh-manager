@@ -14,7 +14,7 @@ spring:
   application:
     name: dsh-manager-backend
   profiles:
-    active: dev
+    active: local
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss

@@ -19,6 +19,9 @@
             user_ip            = VALUES(user_ip),
             client_version     = VALUES(client_version),
             status             = 'ONLINE',
+            online_duration    = VALUES(online_duration),
+            close_time         = NULL,
+            exception_info     = NULL,
             last_heartbeat_time = VALUES(last_heartbeat_time),
             report_time        = VALUES(report_time),
             update_time        = NOW()
@@ -69,6 +72,15 @@
                last_heartbeat_time, report_time, create_time, update_time
         FROM tbl_client_session_report
         WHERE client_id = #{clientId} AND login_time = #{loginTime}
+    </select>
+
+    <!-- LOGIN 收敛：同一 clientId 下其他 loginTime 的 ONLINE 会话（重复登录残留） -->
+    <select id="selectOtherOnlineSessions" resultType="com.dsh.manager.domain.entity.ClientSessionReport">
+        SELECT id, client_id, api_key, user_id, user_name, department, tenant_id, user_ip, client_version,
+               login_time, close_time, online_duration, exception_info, status,
+               last_heartbeat_time, report_time, create_time, update_time
+        FROM tbl_client_session_report
+        WHERE client_id = #{clientId} AND status = 'ONLINE' AND login_time &lt;&gt; #{loginTime}
     </select>
 
     <!-- 超时检测：查询 ONLINE 且 last_heartbeat_time < threshold -->

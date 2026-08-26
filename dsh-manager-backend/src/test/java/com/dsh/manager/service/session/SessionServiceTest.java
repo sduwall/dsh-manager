@@ -115,4 +115,11 @@ class SessionServiceTest {
         List<ClientSessionReport> list = service.findTimeoutSessions(LocalDateTime.now());
         assertThat(list).hasSize(1);
     }
+
+    @Test
+    void findOtherOnlineSessions_委托mapper() {
+        LocalDateTime loginTime = LocalDateTime.of(2026, 8, 20, 9, 0, 0);
+        when(mapper.selectOtherOnlineSessions("client-001", loginTime)).thenReturn(List.of(persisted(1L)));
+        assertThat(service.findOtherOnlineSessions("client-001", loginTime)).hasSize(1);
+    }
 }

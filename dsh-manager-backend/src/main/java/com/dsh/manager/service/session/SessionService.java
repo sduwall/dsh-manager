@@ -98,6 +98,15 @@ public class SessionService {
         return sessionMapper.selectByClientLogin(clientId, loginTime);
     }
 
+    /**
+     * 查询同一 clientId 下其他 loginTime 的 ONLINE 会话。
+     *
+     * <p>用于 LOGIN 收敛：客户端换 loginTime 重复登录时，旧会话仍为 ONLINE 会造成重复在线。
+     */
+    public List<ClientSessionReport> findOtherOnlineSessions(String clientId, LocalDateTime loginTime) {
+        return sessionMapper.selectOtherOnlineSessions(clientId, loginTime);
+    }
+
     /** 超时检测：查询 status=ONLINE 且 last_heartbeat_time < threshold 的会话（命中 idx_status_heartbeat）。 */
     public List<ClientSessionReport> findTimeoutSessions(LocalDateTime threshold) {
         return sessionMapper.selectTimeoutSessions(threshold);

@@ -37,6 +37,8 @@ class LoginReportHandlerTest {
     private SessionCacheService sessionCacheService;
     @Mock
     private OnlineZSetService onlineZSetService;
+    @Mock
+    private com.dsh.manager.service.session.OnlineDurationResolver onlineDurationResolver;
 
     @InjectMocks
     private LoginReportHandler handler;
@@ -86,6 +88,58 @@ class LoginReportHandlerTest {
         verify(reportLogService).insertLog(any(), any(), org.mockito.ArgumentMatchers.eq(ReportType.LOGIN));
         verify(sessionCacheService).putSession(session);
         verify(onlineZSetService).addOnline("client-001", session.getLoginTime(), session.getLastHeartbeatTime());
+    }
+
+    @Test
+    void handle_同客户端换登录时间重复登录_收敛旧在线会话() {
+        ClientSessionReport session = new ClientSessionReport();
+        session.setId(2L);
+        session.setClientId("client-001");
+        session.setLoginTime(req().getLoginTime());
+        session.setLastHeartbeatTime(req().getReportTime());
+        when(sessionService.upsertOnLogin(any())).thenReturn(session);
+
+        ClientSessionReport stale = new ClientSessionReport();
+        stale.setId(1L);
+        stale.setClientId("client-001");
+        stale.setLoginTime(LocalDateTime.of(2026, 8, 20, 8, 0, 0));
+        stale.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 8, 30, 0));
+        when(sessionService.findOtherOnlineSessions("client-001", session.getLoginTime()))
+                .thenReturn(java.util.List.of(stale));
+        when(sessionService.markTimeout(stale)).thenReturn(1);
+        when(onlineDurationResolver.resolveOnTimeout(stale, stale.getLastHeartbeatTime())).thenReturn(1800L);
+
+        handler.handle(req());
+
+        verify(sessionService).markTimeout(stale);
+        verify(reportLogService).insertTimeoutLog("client-001", stale.getLoginTime(), 1L,
+                stale.getLastHeartbeatTime(), 1800L);
+        verify(onlineZSetService).removeOnline("client-001", stale.getLoginTime());
+        verify(sessionCacheService).evictSession("client-001", stale.getLoginTime());
+    }
+
+    @Test
+    void handle_旧会话已被抢先关闭_只清理缓存不写明细() {
+        ClientSessionReport session = new ClientSessionReport();
+        session.setId(2L);
+        session.setClientId("client-001");
+        session.setLoginTime(req().getLoginTime());
+        session.setLastHeartbeatTime(req().getReportTime());
+        when(sessionService.upsertOnLogin(any())).thenReturn(session);
+
+        ClientSessionReport stale = new ClientSessionReport();
+        stale.setId(1L);
+        stale.setClientId("client-001");
+        stale.setLoginTime(LocalDateTime.of(2026, 8, 20, 8, 0, 0));
+        when(sessionService.findOtherOnlineSessions("client-001", session.getLoginTime()))
+                .thenReturn(java.util.List.of(stale));
+        when(sessionService.markTimeout(stale)).thenReturn(0);
+
+        handler.handle(req());
+
+        verify(reportLogService, never()).insertTimeoutLog(any(), any(), any(), any(), any());
+        verify(onlineZSetService).removeOnline("client-001", stale.getLoginTime());
+        verify(sessionCacheService).evictSession("client-001", stale.getLoginTime());
     }
 
     private ReportRequest req() {
