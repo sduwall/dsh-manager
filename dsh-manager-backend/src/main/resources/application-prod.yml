@@ -12,8 +12,8 @@ spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     # 本地默认连接；上线时修改为生产库
-    url: jdbc:mysql://128.194.226.64:13306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
-    username: "dsh_manager"
+    url: jdbc:mysql://128.194.226.64:13306/dvop_dsh_manager?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: "dvop_dsh_manager"
     password: "Dvop_dsh_manager_2026#"
     hikari:
       maximum-pool-size: 50
