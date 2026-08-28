@@ -27,6 +27,10 @@ public class ApiResult<T> {
         return new ApiResult<>(ErrorCode.SUCCESS.getCode(), ErrorCode.SUCCESS.getMessage(), null);
     }
 
+    public static <T> ApiResult<T> success(int code, String message, T data) {
+        return new ApiResult<>(code, message, data);
+    }
+
     public static <T> ApiResult<T> success(T data) {
         return new ApiResult<>(ErrorCode.SUCCESS.getCode(), ErrorCode.SUCCESS.getMessage(), data);
     }

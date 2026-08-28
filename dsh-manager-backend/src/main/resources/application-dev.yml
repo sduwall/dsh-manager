@@ -58,6 +58,20 @@ redis:
   session-cache-ttl: 30m
   key-prefix: "dsh_client:"
 
+third-party:
+  gateway:
+    ip: gateway.devops.com
+    port: 8080
+    tenancy-id: MT001
+    app-id: db9a1c10749b4cba955c419488849100e
+    appsecret: 2e05a4f77f68467ab85f384aa277d15f
+    cmptcode: xzpt
+  devp:
+    sso:
+      ip: 128.192.92.99
+      port: 8080
+      app-id: MTI5MjAyNjA4MjcxNjQ0NjQ0Mjg1MDkzNTM4
+      secret: 6e3840da74c1440aa9432312cb5d90d5
 # ===== 日志 =====
 logging:
   file:

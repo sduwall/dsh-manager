@@ -26,7 +26,9 @@ public enum ErrorCode {
     AUTH_FAILED(40101, "鉴权失败"),
     SESSION_NOT_FOUND(40401, "会话不存在"),
     MODEL_NOT_FOUND(40402, "模型不存在"),
-    INTERNAL_ERROR(50001, "服务内部错误");
+    INTERNAL_ERROR(50001, "服务内部错误"),
+
+    TOKEN_EXPIRE(40102, "token 过期");
 
     private final int code;
     private final String message;
