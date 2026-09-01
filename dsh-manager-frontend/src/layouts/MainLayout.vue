@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { Monitor, PieChart, Warning, SwitchButton, Refresh, Cpu } from '@element-plus/icons-vue'
+import { Monitor, PieChart, Warning, SwitchButton, Refresh, Cpu, DataLine, UserFilled } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
@@ -11,6 +11,11 @@ const activeMenu = () => route.path
 function logout() {
   authStore.logout()
   void router.push('/login')
+}
+
+function refreshPage() {
+  // 头部刷新：触发整页重新查询，留作各页面 onMounted 自行加载的辅助开关
+  window.dispatchEvent(new CustomEvent('workbuddy:refresh-page'))
 }
 </script>
 
@@ -32,6 +37,10 @@ function logout() {
           <el-icon><Warning /></el-icon>
           <span>异常追踪</span>
         </el-menu-item>
+        <el-menu-item index="/capability">
+          <el-icon><DataLine /></el-icon>
+          <span>插件与技能分析</span>
+        </el-menu-item>
         <el-menu-item index="/models">
           <el-icon><Cpu /></el-icon>
           <span>模型管理</span>
@@ -43,7 +52,13 @@ function logout() {
       <el-header class="app-header">
         <span class="app-header-title">{{ route.meta.title ?? '客户端管控台' }}</span>
         <div class="app-header-actions">
-          <el-button size="small" :icon="Refresh" text>刷新</el-button>
+          <el-button size="small" :icon="Refresh" text @click="refreshPage">刷新</el-button>
+          <div class="app-admin">
+            <el-avatar :size="28" class="app-admin-avatar">
+              <el-icon><UserFilled /></el-icon>
+            </el-avatar>
+            <span class="app-admin-name">管理员</span>
+          </div>
           <el-button size="small" :icon="SwitchButton" text @click="logout">退出登录</el-button>
         </div>
       </el-header>
@@ -64,10 +79,24 @@ function logout() {
 .app-header {
   display: flex; align-items: center; justify-content: space-between;
   border-bottom: 1px solid #e8e8e8; background: #fff;
+  padding: 0 20px;
+  height: 56px;
 }
 .app-header-actions {
-  display: flex; align-items: center; gap: 4px;
+  display: flex; align-items: center; gap: 8px;
 }
+.app-admin {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 6px;
+  border-radius: 16px;
+  background: #f5f7fa;
+  cursor: default;
+}
+.app-admin-avatar {
+  background: linear-gradient(135deg, #2f6cff, #5aa1ff);
+  color: #fff;
+}
+.app-admin-name { color: #1f2a44; font-size: 13px; line-height: 1; }
 .app-header-title { font-size: 15px; font-weight: 600; color: #303133; }
 .app-main { background: #f5f7fa; overflow-y: auto; }
 </style>

@@ -38,6 +38,18 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '异常追踪' },
       },
       {
+        path: 'capability',
+        name: 'capability-analysis',
+        component: () => import('@/views/CapabilityAnalysis.vue'),
+        meta: { title: '插件与技能分析' },
+      },
+      {
+        path: 'capability/detail',
+        name: 'capability-detail',
+        component: () => import('@/views/CapabilityDetail.vue'),
+        meta: { title: '插件/技能使用明细' },
+      },
+      {
         path: 'models',
         name: 'models',
         component: () => import('@/views/ModelManage.vue'),
