@@ -19,7 +19,6 @@ import java.util.List;
  */
 @Slf4j
 @Component
-@Primary
 @ConditionalOnPropertyExists
 public class RedisRateCounter implements RateCounter {
 

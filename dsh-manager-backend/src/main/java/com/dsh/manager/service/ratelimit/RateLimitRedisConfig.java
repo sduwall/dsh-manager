@@ -18,10 +18,12 @@ public class RateLimitRedisConfig {
     @Bean
     public RedisMessageListenerContainer rateLimitListenerContainer(RedisConnectionFactory connectionFactory,
                                                                      RateLimitRefreshListener listener,
+                                                                     RateLimitSettingRefreshListener settingListener,
                                                                      RateLimitProperties properties) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(connectionFactory);
         container.addMessageListener(listener, new ChannelTopic(properties.getRedisChannel()));
+        container.addMessageListener(settingListener, new ChannelTopic(properties.getSettingChannel()));
         return container;
     }
 }

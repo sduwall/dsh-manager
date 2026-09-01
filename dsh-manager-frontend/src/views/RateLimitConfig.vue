@@ -7,11 +7,53 @@ import {
   updateRateLimitRule,
   deleteRateLimitRule,
   refreshRateLimitCache,
+  getRateLimitSetting,
+  saveRateLimitSetting,
 } from '@/api/rateLimit'
-import type { ApiRateLimitRule, ApiRateLimitRuleSavePayload, RateLimitScope } from '@/types/api'
+import type {
+  ApiRateLimitRule,
+  ApiRateLimitRuleSavePayload,
+  RateLimitScope,
+  RateLimitFallback,
+  ApiRateLimitSetting,
+} from '@/types/api'
 
 const rules = ref<ApiRateLimitRule[]>([])
 const loading = ref(false)
+
+// ---- 全局兜底设置（fallback / node-count）----
+const setting = ref<ApiRateLimitSetting | null>(null)
+const settingSaving = ref(false)
+const settingForm = reactive<{ fallback: RateLimitFallback; nodeCount: number }>({
+  fallback: 'DB',
+  nodeCount: 1,
+})
+
+async function loadSetting() {
+  try {
+    const s = await getRateLimitSetting()
+    setting.value = s
+    settingForm.fallback = s.fallback
+    settingForm.nodeCount = s.nodeCount
+  } catch {
+    // 读取失败不阻塞规则页
+  }
+}
+
+async function onSaveSetting() {
+  if (settingForm.nodeCount < 1) return ElMessage.warning('集群机器数至少 1')
+  settingSaving.value = true
+  try {
+    const s = await saveRateLimitSetting({
+      fallback: settingForm.fallback,
+      nodeCount: settingForm.nodeCount,
+    })
+    setting.value = s
+    ElMessage.success('兜底设置已保存，集群即时生效')
+  } finally {
+    settingSaving.value = false
+  }
+}
 
 const scopeOptions: { value: RateLimitScope; label: string }[] = [
   { value: 'IP', label: '按客户端 IP' },
@@ -113,7 +155,10 @@ async function onDelete(row: ApiRateLimitRule) {
   await loadRules()
 }
 
-onMounted(loadRules)
+onMounted(() => {
+  loadRules()
+  loadSetting()
+})
 </script>
 
 <template>
@@ -128,6 +173,37 @@ onMounted(loadRules)
         <el-button type="primary" :icon="'Plus'" @click="openCreate">新增规则</el-button>
       </div>
     </div>
+
+    <el-card class="rl-setting-card" shadow="never">
+      <template #header>
+        <span class="rl-setting-title">全局兜底设置（Redis 不可用时的限流计数器）</span>
+      </template>
+      <el-form label-width="110px" inline class="rl-setting-form">
+        <el-form-item label="兜底类型" required>
+          <el-select v-model="settingForm.fallback" style="width: 220px">
+            <el-option label="数据库计数 (DB)" value="DB" />
+            <el-option label="本地内存 (LOCAL)" value="LOCAL" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="集群机器数" required>
+          <el-input-number
+            v-model="settingForm.nodeCount"
+            :min="1"
+            :max="1000"
+            :disabled="settingForm.fallback !== 'LOCAL'"
+          />
+          <span class="rl-unit">台</span>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="settingSaving" @click="onSaveSetting">保存设置</el-button>
+        </el-form-item>
+      </el-form>
+      <div class="rl-tip">
+        当 Redis 关闭时，限流计数器按此处选择：<b>DB</b> = 数据库集中计数（集群一致）；
+        <b>LOCAL</b> = 进程内内存（零延迟，单机限额 = 总量 ÷ 机器数）。修改后集群各实例即时生效，无需重启。
+        选 LOCAL 时请填写真实后端节点数，否则单机限额偏高。
+      </div>
+    </el-card>
 
     <el-table :data="rules" v-loading="loading" border stripe class="rl-table">
       <el-table-column prop="name" label="规则名称" min-width="140" />
@@ -215,4 +291,7 @@ onMounted(loadRules)
 .rl-sep { margin: 0 4px; color: #c0c4cc; }
 .rl-tip { font-size: 12px; color: #909399; margin-top: 4px; }
 .rl-unit { margin-left: 8px; color: #909399; font-size: 13px; }
+.rl-setting-card { margin-bottom: 16px; background: #fff; border-radius: 8px; }
+.rl-setting-title { font-size: 14px; font-weight: 600; color: #303133; }
+.rl-setting-form { margin-bottom: 4px; }
 </style>

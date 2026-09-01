@@ -377,3 +377,25 @@ export interface ApiRateLimitRuleSavePayload {
   windowSeconds: number
   enabled?: boolean
 }
+
+/* ==================== 设置模块：限流兜底设置 ==================== */
+
+/** 兜底计数器类型：DB（数据库集中计数）/ LOCAL（进程内内存，按机器数分摊） */
+export type RateLimitFallback = 'DB' | 'LOCAL'
+
+/** 限流兜底设置（全局单行，Redis 不可用时的兜底策略） */
+export interface ApiRateLimitSetting {
+  id: number
+  /** 兜底计数器类型：DB / LOCAL */
+  fallback: RateLimitFallback
+  /** 本地兜底(LOCAL)时的集群机器个数 */
+  nodeCount: number
+  createTime?: string
+  updateTime?: string
+}
+
+/** 限流兜底设置保存（实时修改并落库） */
+export interface ApiRateLimitSettingSavePayload {
+  fallback: RateLimitFallback
+  nodeCount: number
+}

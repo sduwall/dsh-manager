@@ -60,6 +60,16 @@ dsh:
     key-prefix: "dsh:ratelimit:"
     # Redis 广播频道：管理端改规则后通知各实例即时重载（redis.enabled=false 时依赖 15s 定时兜底）
     redis-channel: "dsh:ratelimit:refresh"
+    # Redis 广播频道：管理端改兜底设置(fallback/node-count)后通知各实例即时重载
+    setting-channel: "dsh:ratelimit:setting:refresh"
+    # Redis 不可用时的兜底计数器类型「初始默认值」(DB | LOCAL)，本地首次建表种子值
+    # 运行时真实值由 tbl_api_rate_limit_setting 单行驱动、可经前端实时修改落库：
+    #   DB   = 数据库集中计数（集群一致，但每请求一次 DB）
+    #   LOCAL = 进程内内存（零延迟，单机限额=ceil(总量/node-count)）
+    fallback: DB
+    # 本地兜底(LOCAL)时的集群机器个数「初始默认值」：运行时取 tbl_api_rate_limit_setting.dsh_node_count
+    # 单机限额 = ceil(规则总量 / node-count)，使集群整体≈规则总量；须 >= 1，填实际后端节点数
+    node-count: 1
 
 # ===== 访问日志（AccessLogInterceptor）=====
 access:
