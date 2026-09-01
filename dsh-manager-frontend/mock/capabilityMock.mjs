@@ -193,7 +193,7 @@ function makeDistributionDist() {
 function makeDistributionTrend(type, q) {
   const seed = hashParams({ type, mode: 'distribution_trend', ...q })
   const rand = mulberry32(seed)
-  const days = q.rangeDays === '90' ? 90 : q.rangeDays === '30' ? 30 : 30
+  const days = q.rangeDays === '90' ? 90 : q.rangeDays === '30' ? 30 : 7
   const items = []
   let userPrev = (type === 'PLUGIN' ? 22 : 18) + Math.floor(rand() * 4)
   for (let i = days - 1; i >= 0; i--) {
