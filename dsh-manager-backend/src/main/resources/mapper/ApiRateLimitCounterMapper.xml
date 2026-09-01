@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.ApiRateLimitCounterMapper">
+
+    <!-- 原子自增当前窗口计数：命中主键则 cnt=cnt+1，否则插入 1 -->
+    <insert id="increment">
+        INSERT INTO tbl_api_rate_limit_counter (scope_key, bucket_start, window_seconds, cnt)
+        VALUES (#{scopeKey}, #{bucketStart}, #{windowSeconds}, 1)
+        ON DUPLICATE KEY UPDATE cnt = cnt + 1
+    </insert>
+
+    <!-- 读取当前窗口计数 -->
+    <select id="selectCount" resultType="int">
+        SELECT cnt FROM tbl_api_rate_limit_counter
+        WHERE scope_key = #{scopeKey} AND bucket_start = #{bucketStart}
+    </select>
+
+    <!-- 清理已完全过期的窗口（epoch 秒维度判定） -->
+    <delete id="deleteExpired">
+        DELETE FROM tbl_api_rate_limit_counter
+        WHERE bucket_start + window_seconds &lt; #{threshold}
+    </delete>
+</mapper>

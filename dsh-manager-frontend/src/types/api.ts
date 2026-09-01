@@ -217,3 +217,163 @@ export interface ModelInfo {
   createTime?: string
   updateTime?: string
 }
+
+/* ==================== 设置模块：版本情况 ==================== */
+
+/** 版本更新内容分节 key：新增功能 / 修复 / 其他变动 */
+export type ReleaseSectionKey = 'FEATURE' | 'FIX' | 'OTHER'
+
+/** 版本状态：草稿 / 已发布 / 已下线 */
+export type ReleaseStatus = 'DRAFT' | 'PUBLISHED' | 'OFFLINE'
+
+/**
+ * 版本更新内容分节
+ *  - items 保留 Markdown 行内语法（加粗、行内代码、链接），由前端渲染为格式化内容
+ *  - 服务端同时返回 contentHtml（已净化），供无 Markdown 能力的客户端直接使用
+ */
+export interface ReleaseSection {
+  key: ReleaseSectionKey
+  label: string
+  items: string[]
+}
+
+export interface ReleaseNote {
+  id: number
+  version: string
+  title?: string
+  /** 发布日期 yyyy-MM-dd */
+  releaseDate?: string
+  publishTime?: string
+  status: ReleaseStatus
+  statusLabel?: string
+  /** 是否为最新版本（服务端查询时计算，不落库） */
+  latest: boolean
+  /** 是否为近期新版本（发布时间在 NEW 标记天数内） */
+  newFlag: boolean
+  /** 更新内容 Markdown 原文 */
+  contentMd?: string
+  /** 结构化分节 */
+  sections: ReleaseSection[]
+  /** 服务端渲染 + 净化的 HTML（渲染兜底） */
+  contentHtml?: string
+  createBy?: string
+  updateBy?: string
+  createTime?: string
+  updateTime?: string
+}
+
+export interface ReleaseQueryParams {
+  page?: number
+  size?: number
+  keyword?: string
+  status?: ReleaseStatus
+  /** 管理端查看草稿/已下线版本时传 true */
+  includeDraft?: boolean
+}
+
+export interface ReleaseSavePayload {
+  version: string
+  title?: string
+  /** yyyy-MM-dd */
+  releaseDate?: string
+  contentMd: string
+  /** true 立即发布，false 存草稿 */
+  publishNow?: boolean
+}
+
+/* ==================== 设置模块：意见反馈 ==================== */
+
+/** 反馈问题类型（低分场景归类） */
+export type FeedbackIssueType = 'CRASH' | 'PERF_SLOW' | 'FUNCTION_ERROR' | 'DATA_ERROR' | 'UI_UX' | 'OTHER'
+
+export interface FeedbackPayload {
+  /** 评分 1~5（必填） */
+  rating: number
+  content?: string
+  issueTypes?: FeedbackIssueType[]
+  contact?: string
+  clientVersion?: string
+  source?: 'WEB' | 'CLIENT'
+  /** 环境信息（UA/分辨率/页面地址），由前端采集 */
+  envInfo?: string
+  /** 幂等键，一次弹窗生命周期内固定 */
+  fingerprint?: string
+  /** 用户ID（选填，由客户端登录态携带） */
+  userId?: string
+  /** 用户名（选填） */
+  userName?: string
+  /** 部门（选填） */
+  department?: string
+  /** 租户ID（选填） */
+  tenantId?: string
+}
+
+export interface FeedbackSubmitResult {
+  id: number
+  /** true 表示命中幂等键，返回的是原记录 */
+  duplicated: boolean
+  createTime?: string
+}
+
+export interface FeedbackItem {
+  id: number
+  rating: number
+  ratingLabel?: string
+  content?: string
+  issueTypes?: string[]
+  issueTypeLabels?: string
+  contact?: string
+  clientVersion?: string
+  source?: string
+  envInfo?: string
+  ip?: string
+  userId?: string
+  userName?: string
+  department?: string
+  tenantId?: string
+  status?: string
+  createTime?: string
+}
+
+export interface FeedbackQueryParams {
+  page?: number
+  size?: number
+  rating?: number
+  status?: string
+  source?: string
+  keyword?: string
+  startTime?: string
+  endTime?: string
+}
+
+/** 限流维度：IP / TOKEN / CLIENT / GLOBAL / API（API 按接口独立限额） */
+export type RateLimitScope = 'IP' | 'TOKEN' | 'CLIENT' | 'GLOBAL' | 'API'
+
+/** 限流规则（全局 API 限流） */
+export interface ApiRateLimitRule {
+  id: number
+  name: string
+  /** Ant 风格路径匹配，如 /api/v1/client/feedback/submit 或 /api/v1/client/** */
+  pathPattern: string
+  scope: RateLimitScope
+  /** 窗口内允许的最大请求数 */
+  limitCount: number
+  /** 限流窗口（秒） */
+  windowSeconds: number
+  /** 1=启用 0=停用 */
+  enabled: number
+  createBy?: string
+  updateBy?: string
+  createTime?: string
+  updateTime?: string
+}
+
+/** 限流规则保存（新增/编辑） */
+export interface ApiRateLimitRuleSavePayload {
+  name: string
+  pathPattern: string
+  scope: RateLimitScope
+  limitCount: number
+  windowSeconds: number
+  enabled?: boolean
+}

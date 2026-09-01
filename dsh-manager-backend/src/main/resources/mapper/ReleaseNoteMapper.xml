@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.ReleaseNoteMapper">
+
+    <sql id="baseColumns">
+        id, dsh_version AS version, dsh_title AS title, release_date,
+        dsh_content_md AS content_md, dsh_status AS status, publish_time,
+        is_enabled, create_by, update_by, create_time, update_time
+    </sql>
+
+    <!-- 新增版本，回填自增主键 -->
+    <insert id="insertRelease" useGeneratedKeys="true" keyProperty="e.id">
+        INSERT INTO tbl_release_note
+            (dsh_version, dsh_title, release_date, dsh_content_md, dsh_status, publish_time,
+             is_enabled, create_by, update_by, create_time, update_time)
+        VALUES
+            (#{e.version}, #{e.title}, #{e.releaseDate}, #{e.contentMd}, #{e.status}, #{e.publishTime},
+             1, #{e.createBy}, #{e.updateBy}, NOW(), NOW())
+    </insert>
+
+    <!-- 更新版本内容（含版本号，限定未删除） -->
+    <update id="updateRelease">
+        UPDATE tbl_release_note
+        SET dsh_version   = #{e.version},
+            dsh_title     = #{e.title},
+            release_date  = #{e.releaseDate},
+            dsh_content_md = #{e.contentMd},
+            update_by    = #{e.updateBy},
+            update_time  = NOW()
+        WHERE id = #{e.id} AND is_enabled = 1
+    </update>
+
+    <!-- 更新状态：发布时写 publish_time=NOW()，下线时保留原 publish_time -->
+    <update id="updateStatus">
+        UPDATE tbl_release_note
+        SET dsh_status  = #{status},
+            publish_time = IF(#{status} = 'PUBLISHED', NOW(), publish_time),
+            update_by   = #{updateBy},
+            update_time = NOW()
+        WHERE id = #{id} AND is_enabled = 1
+    </update>
+
+    <!-- 逻辑删除：置 is_enabled=0（限定当前为 1，防重复删除） -->
+    <update id="logicDeleteById">
+        UPDATE tbl_release_note
+        SET is_enabled  = 0,
+            update_by   = #{updateBy},
+            update_time = NOW()
+        WHERE id = #{id} AND is_enabled = 1
+    </update>
+
+    <!-- 按主键查询（仅未删除） -->
+    <select id="selectEnabledById" resultType="com.dsh.manager.domain.entity.ReleaseNote">
+        SELECT <include refid="baseColumns"/>
+        FROM tbl_release_note
+        WHERE id = #{id} AND is_enabled = 1
+    </select>
+
+    <!-- 版本号重复计数（编辑时排除自身） -->
+    <select id="countByVersion" resultType="long">
+        SELECT COUNT(*) FROM tbl_release_note
+        WHERE is_enabled = 1 AND dsh_version = #{version}
+        <if test="excludeId != null">AND id != #{excludeId}</if>
+    </select>
+
+    <sql id="releaseFilter">
+        is_enabled = 1
+        <choose>
+            <!-- 默认只返回已发布版本（面向展示端） -->
+            <when test="c.includeDraft != null and c.includeDraft == true">
+                <if test="c.status != null and c.status != ''">
+                    AND dsh_status = #{c.status}
+                </if>
+            </when>
+            <otherwise>
+                AND status = 'PUBLISHED'
+            </otherwise>
+        </choose>
+        <if test="c.keyword != null and c.keyword != ''">
+            AND (dsh_version LIKE CONCAT('%', #{c.keyword}, '%') OR dsh_title LIKE CONCAT('%', #{c.keyword}, '%'))
+        </if>
+    </sql>
+
+    <!-- 版本列表（上限保护，内存按 semver 排序后再分页） -->
+    <select id="selectForList" resultType="com.dsh.manager.domain.entity.ReleaseNote">
+        SELECT <include refid="baseColumns"/>
+        FROM tbl_release_note
+        WHERE <include refid="releaseFilter"/>
+        ORDER BY publish_time DESC, id DESC
+        LIMIT #{limit}
+    </select>
+</mapper>

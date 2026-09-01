@@ -1,12 +1,32 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Monitor, PieChart, Warning, SwitchButton, Refresh, Cpu, DataLine, UserFilled } from '@element-plus/icons-vue'
+import {
+  Monitor,
+  PieChart,
+  Warning,
+  SwitchButton,
+  Refresh,
+  Cpu,
+  DataLine,
+  UserFilled,
+  Setting,
+  Timer,
+} from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const activeMenu = () => route.path
+
+// 新版本红点：最新版本与本地已读版本不一致时，在「设置」菜单项上显示红点
+const { hasUpdate, loadLatest } = useReleaseUpdate()
+
+onMounted(() => {
+  void loadLatest()
+})
 
 function logout() {
   authStore.logout()
@@ -44,6 +64,15 @@ function refreshPage() {
         <el-menu-item index="/models">
           <el-icon><Cpu /></el-icon>
           <span>模型管理</span>
+        </el-menu-item>
+        <el-menu-item index="/settings">
+          <el-icon><Setting /></el-icon>
+          <span>设置</span>
+          <span v-if="hasUpdate" class="menu-dot" aria-label="有新版本" />
+        </el-menu-item>
+        <el-menu-item index="/rate-limit-config">
+          <el-icon><Timer /></el-icon>
+          <span>限流配置</span>
         </el-menu-item>
       </el-menu>
     </el-aside>
@@ -97,6 +126,18 @@ function refreshPage() {
   color: #fff;
 }
 .app-admin-name { color: #1f2a44; font-size: 13px; line-height: 1; }
+/* 设置菜单红点：有新版本时提示 */
+.menu-dot {
+  position: absolute;
+  top: 50%;
+  right: 18px;
+  width: 8px;
+  height: 8px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: #f56c6c;
+  box-shadow: 0 0 0 2px rgba(245, 108, 108, 0.18);
+}
 .app-header-title { font-size: 15px; font-weight: 600; color: #303133; }
 .app-main { background: #f5f7fa; overflow-y: auto; }
 </style>

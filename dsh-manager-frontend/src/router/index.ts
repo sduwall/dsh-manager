@@ -55,6 +55,18 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ModelManage.vue'),
         meta: { title: '模型管理' },
       },
+      {
+        path: 'settings',
+        name: 'settings',
+        component: () => import('@/views/Settings.vue'),
+        meta: { title: '设置' },
+      },
+      {
+        path: 'rate-limit-config',
+        name: 'rate-limit-config',
+        component: () => import('@/views/RateLimitConfig.vue'),
+        meta: { title: '限流配置' },
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/online' },
