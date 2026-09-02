@@ -1,0 +1,49 @@
+package com.dsh.manager.domain.dto;
+
+import lombok.Data;
+
+/**
+ * 客户端上传「安装/卸载事件」。
+ *
+ * <p>每次安装或卸载上报一条；必带 {@code clientId} 与 {@code clientIp}，
+ * 其余身份信息选填。{@code capKind} 标识本次操作的对象是插件还是技能。
+ */
+@Data
+public class CapabilityInstallUpload {
+
+    /** 插件/技能编码（与目录一致；不存在时自动注册） */
+    private String capCode;
+
+    /** 插件/技能名称（注册时写入，可选） */
+    private String capName;
+
+    /** PLUGIN / SKILL */
+    private String capKind;
+
+    /** 1-安装 0-卸载，默认安装 */
+    private Integer installAction = 1;
+
+    /** 1-成功 0-失败，默认成功 */
+    private Integer installStatus = 1;
+
+    /** 安装时间（yyyy-MM-dd HH:mm:ss，可选，默认当前） */
+    private String installTime;
+
+    /** 卸载时间（可选） */
+    private String uninstallTime;
+
+    /** 租户（选填） */
+    private String tenant;
+
+    /** 云桌面账号（选填） */
+    private String userId;
+
+    /** 云桌面账号名（选填） */
+    private String userName;
+
+    /** 客户端/机器标识（必填） */
+    private String clientId;
+
+    /** 客户端 IP（必填） */
+    private String clientIp;
+}

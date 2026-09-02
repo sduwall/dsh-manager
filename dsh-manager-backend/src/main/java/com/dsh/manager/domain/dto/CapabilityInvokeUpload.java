@@ -1,0 +1,48 @@
+package com.dsh.manager.domain.dto;
+
+import lombok.Data;
+
+/**
+ * 客户端上传「调用事件」。
+ *
+ * <p>每次调用（成功/失败）上报一条；必带 {@code clientId} 与 {@code clientIp}。
+ */
+@Data
+public class CapabilityInvokeUpload {
+
+    /** 插件/技能编码（与目录一致；不存在时自动注册） */
+    private String capCode;
+
+    /** 插件/技能名称（注册时写入，可选） */
+    private String capName;
+
+    /** PLUGIN / SKILL */
+    private String capKind;
+
+    /** 1-成功 0-失败，默认成功 */
+    private Integer invokeStatus = 1;
+
+    /** 调用耗时（毫秒，可选） */
+    private Integer durationMs;
+
+    /** 响应码（可选，如 200 / 500） */
+    private String responseCode;
+
+    /** 调用时间（yyyy-MM-dd HH:mm:ss，可选，默认当前） */
+    private String invokeTime;
+
+    /** 租户（选填） */
+    private String tenant;
+
+    /** 云桌面账号（选填） */
+    private String userId;
+
+    /** 云桌面账号名（选填） */
+    private String userName;
+
+    /** 客户端/机器标识（必填） */
+    private String clientId;
+
+    /** 客户端 IP（必填） */
+    private String clientIp;
+}

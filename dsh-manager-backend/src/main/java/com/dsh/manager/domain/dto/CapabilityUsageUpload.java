@@ -1,0 +1,42 @@
+package com.dsh.manager.domain.dto;
+
+import lombok.Data;
+
+import java.util.List;
+
+/**
+ * 客户端上传「当前在用 / 当前调用」快照。
+ *
+ * <p>客户端上报其当前装了/在用的 plugin·skill 清单（{@code items}），
+ * 以及当前正在调用的清单（由不同接口区分）。必带 {@code clientId} 与 {@code clientIp}。
+ */
+@Data
+public class CapabilityUsageUpload {
+
+    /** 客户端/机器标识（必填） */
+    private String clientId;
+
+    /** 客户端 IP（必填） */
+    private String clientIp;
+
+    /** 租户（选填） */
+    private String tenant;
+
+    /** 云桌面账号（选填） */
+    private String userId;
+
+    /** 云桌面账号名（选填） */
+    private String userName;
+
+    /** 当前在用 / 当前调用的能力清单（编码 + 类型） */
+    private List<CapUsageItem> items;
+
+    /** 单个能力项（编码 + 类型） */
+    @Data
+    public static class CapUsageItem {
+        /** 插件/技能编码 */
+        private String capCode;
+        /** PLUGIN / SKILL */
+        private String capKind;
+    }
+}
