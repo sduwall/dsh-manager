@@ -8,7 +8,9 @@ import type {
   FeedbackItem,
   FeedbackPayload,
   FeedbackQueryParams,
+  FeedbackStatus,
   FeedbackSubmitResult,
+  FeedbackSummary,
   PageResult,
 } from '@/types/api'
 
@@ -20,4 +22,19 @@ export function submitFeedback(payload: FeedbackPayload): Promise<FeedbackSubmit
 /** 反馈列表（管理端分页查询） */
 export function listFeedbacks(params: FeedbackQueryParams): Promise<PageResult<FeedbackItem>> {
   return post<PageResult<FeedbackItem>>('/v1/client/feedback/list', params)
+}
+
+/** 反馈详情 */
+export function getFeedback(id: number): Promise<FeedbackItem> {
+  return post<FeedbackItem>(`/v1/client/feedback/detail/${id}`)
+}
+
+/** 反馈统计概览（统计范围与列表筛选条件一致） */
+export function getFeedbackSummary(params: FeedbackQueryParams): Promise<FeedbackSummary> {
+  return post<FeedbackSummary>('/v1/client/feedback/summary', params)
+}
+
+/** 处理状态流转 */
+export function updateFeedbackStatus(id: number, status: FeedbackStatus): Promise<FeedbackItem> {
+  return post<FeedbackItem>(`/v1/client/feedback/status/${id}`, { status })
 }

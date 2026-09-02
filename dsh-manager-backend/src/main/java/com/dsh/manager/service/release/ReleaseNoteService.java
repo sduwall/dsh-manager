@@ -1,6 +1,7 @@
 package com.dsh.manager.service.release;
 
 import com.dsh.manager.common.MarkdownRenderUtil;
+import com.dsh.manager.common.LenientLocalDateTimeParser;
 import com.dsh.manager.common.VersionCompareUtil;
 import com.dsh.manager.config.ReleaseProperties;
 import com.dsh.manager.config.SecurityAuthProperties;
@@ -68,8 +69,10 @@ public class ReleaseNoteService {
      */
     public PageResult<ReleaseNoteVO> list(ReleaseQueryCondition cond) {
         cond.validate();
+        LocalDateTime start = parseTime(cond.getStartTime(), "startTime");
+        LocalDateTime end = parseTime(cond.getEndTime(), "endTime");
         List<ReleaseNote> all = new ArrayList<>(
-                releaseNoteMapper.selectForList(cond, releaseProperties.getMaxListSize()));
+                releaseNoteMapper.selectForList(cond, start, end, releaseProperties.getMaxListSize()));
         all.sort(VERSION_DESC);
 
         Long latestId = resolveLatestId();
@@ -222,7 +225,7 @@ public class ReleaseNoteService {
         ReleaseQueryCondition cond = new ReleaseQueryCondition();
         cond.setIncludeDraft(false);
         List<ReleaseNote> published = new ArrayList<>(
-                releaseNoteMapper.selectForList(cond, releaseProperties.getMaxListSize()));
+                releaseNoteMapper.selectForList(cond, null, null, releaseProperties.getMaxListSize()));
         published.sort(VERSION_DESC);
         return published;
     }
@@ -264,6 +267,18 @@ public class ReleaseNoteService {
         vo.setCreateTime(entity.getCreateTime());
         vo.setUpdateTime(entity.getUpdateTime());
         return vo;
+    }
+
+    /** 发布时间范围解析（宽松格式：yyyy-MM-dd HH:mm:ss 或 yyyy-MM-dd）。 */
+    private LocalDateTime parseTime(String text, String field) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return LenientLocalDateTimeParser.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new ParamValidateException(field + " 时间格式非法: " + text);
+        }
     }
 
     private LocalDate parseReleaseDate(String text, LocalDate fallback) {

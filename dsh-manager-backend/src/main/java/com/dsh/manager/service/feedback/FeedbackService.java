@@ -9,9 +9,13 @@ import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.entity.Feedback;
 import com.dsh.manager.domain.enums.FeedbackIssueType;
 import com.dsh.manager.domain.enums.FeedbackSource;
+import com.dsh.manager.domain.enums.FeedbackStatus;
 import com.dsh.manager.domain.enums.RatingLevel;
 import com.dsh.manager.domain.vo.FeedbackSubmitVO;
+import com.dsh.manager.domain.vo.FeedbackSummaryVO;
 import com.dsh.manager.domain.vo.FeedbackVO;
+import com.dsh.manager.exception.BizException;
+import com.dsh.manager.exception.ErrorCode;
 import com.dsh.manager.exception.ParamValidateException;
 import com.dsh.manager.repository.FeedbackMapper;
 import lombok.RequiredArgsConstructor;
@@ -140,6 +144,60 @@ public class FeedbackService {
     }
 
     /**
+     * 反馈详情。
+     *
+     * @param id 反馈 ID
+     * @return 详情
+     */
+    public FeedbackVO detail(Long id) {
+        return toVO(requireExists(id));
+    }
+
+    /**
+     * 统计概览（统计范围与列表筛选条件一致，筛选后概览随之变化）。
+     *
+     * @param cond 查询条件（分页参数不参与统计）
+     * @return 概览数据
+     */
+    public FeedbackSummaryVO summary(FeedbackQueryCondition cond) {
+        LocalDateTime start = parseTime(cond.getStartTime(), "startTime");
+        LocalDateTime end = parseTime(cond.getEndTime(), "endTime");
+        FeedbackSummaryVO vo = feedbackMapper.summaryFeedback(cond, start, end);
+        return vo == null ? new FeedbackSummaryVO() : vo;
+    }
+
+    /**
+     * 处理状态流转（PENDING → PROCESSING → DONE，允许任意状态间调整）。
+     *
+     * @param id     反馈 ID
+     * @param status 目标状态
+     * @return 更新后的详情
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public FeedbackVO updateStatus(Long id, String status) {
+        FeedbackStatus target = FeedbackStatus.fromCode(status);
+        if (target == null) {
+            throw new ParamValidateException("未知的处理状态: " + status);
+        }
+        Feedback existing = requireExists(id);
+        if (!target.name().equals(existing.getStatus())) {
+            feedbackMapper.updateFeedbackStatus(id, target.name(), currentOperator());
+            log.info("[Feedback] 状态流转 id={}, {} -> {}, operator={}",
+                    id, existing.getStatus(), target.name(), currentOperator());
+        }
+        return detail(id);
+    }
+
+    /** 校验反馈存在。 */
+    private Feedback requireExists(Long id) {
+        Feedback entity = id == null ? null : feedbackMapper.selectFeedbackById(id);
+        if (entity == null) {
+            throw new BizException(ErrorCode.FEEDBACK_NOT_FOUND, "反馈不存在: id=" + id);
+        }
+        return entity;
+    }
+
+    /**
      * 幂等键解析结果。
      *
      * @param fingerprint 最终使用的幂等键
@@ -199,7 +257,10 @@ public class FeedbackService {
         vo.setDepartment(entity.getDepartment());
         vo.setTenantId(entity.getTenantId());
         vo.setStatus(entity.getStatus());
+        FeedbackStatus status = FeedbackStatus.fromCode(entity.getStatus());
+        vo.setStatusLabel(status == null ? entity.getStatus() : status.getLabel());
         vo.setCreateTime(entity.getCreateTime());
+        vo.setUpdateTime(entity.getUpdateTime());
         return vo;
     }
 

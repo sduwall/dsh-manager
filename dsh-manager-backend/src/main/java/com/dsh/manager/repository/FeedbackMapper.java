@@ -3,6 +3,7 @@ package com.dsh.manager.repository;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.dsh.manager.domain.dto.FeedbackQueryCondition;
 import com.dsh.manager.domain.entity.Feedback;
+import com.dsh.manager.domain.vo.FeedbackSummaryVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -38,4 +39,13 @@ public interface FeedbackMapper extends BaseMapper<Feedback> {
     long countFeedback(@Param("c") FeedbackQueryCondition cond,
                @Param("startTime") LocalDateTime startTime,
                @Param("endTime") LocalDateTime endTime);
+
+    /** 统计概览（统计范围与列表筛选一致）。 */
+    FeedbackSummaryVO summaryFeedback(@Param("c") FeedbackQueryCondition cond,
+                                      @Param("startTime") LocalDateTime startTime,
+                                      @Param("endTime") LocalDateTime endTime);
+
+    /** 更新处理状态。 */
+    int updateFeedbackStatus(@Param("id") Long id, @Param("status") String status,
+                             @Param("updateBy") String updateBy);
 }

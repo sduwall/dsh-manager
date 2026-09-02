@@ -218,7 +218,7 @@ export interface ModelInfo {
   updateTime?: string
 }
 
-/* ==================== 设置模块：版本情况 ==================== */
+/* ==================== 发版轨迹 ==================== */
 
 /** 版本更新内容分节 key：新增功能 / 修复 / 其他变动 */
 export type ReleaseSectionKey = 'FEATURE' | 'FIX' | 'OTHER'
@@ -269,6 +269,10 @@ export interface ReleaseQueryParams {
   status?: ReleaseStatus
   /** 管理端查看草稿/已下线版本时传 true */
   includeDraft?: boolean
+  /** 发布时间起 yyyy-MM-dd HH:mm:ss */
+  startTime?: string
+  /** 发布时间止 yyyy-MM-dd HH:mm:ss */
+  endTime?: string
 }
 
 export interface ReleaseSavePayload {
@@ -281,10 +285,13 @@ export interface ReleaseSavePayload {
   publishNow?: boolean
 }
 
-/* ==================== 设置模块：意见反馈 ==================== */
+/* ==================== 用户反馈 ==================== */
 
 /** 反馈问题类型（低分场景归类） */
 export type FeedbackIssueType = 'CRASH' | 'PERF_SLOW' | 'FUNCTION_ERROR' | 'DATA_ERROR' | 'UI_UX' | 'OTHER'
+
+/** 反馈处理状态：待处理 / 处理中 / 已处理 */
+export type FeedbackStatus = 'PENDING' | 'PROCESSING' | 'DONE'
 
 export interface FeedbackPayload {
   /** 评分 1~5（必填） */
@@ -332,7 +339,9 @@ export interface FeedbackItem {
   department?: string
   tenantId?: string
   status?: string
+  statusLabel?: string
   createTime?: string
+  updateTime?: string
 }
 
 export interface FeedbackQueryParams {
@@ -341,9 +350,24 @@ export interface FeedbackQueryParams {
   rating?: number
   status?: string
   source?: string
+  /** 问题类型筛选（单选） */
+  issueType?: string
+  /** 关键词：意见内容 / 联系方式 / 用户名 */
   keyword?: string
   startTime?: string
   endTime?: string
+}
+
+/** 反馈统计概览（统计范围与列表筛选一致） */
+export interface FeedbackSummary {
+  total: number
+  /** 平均评分（保留 1 位小数） */
+  avgRating: number
+  pendingCount: number
+  processingCount: number
+  doneCount: number
+  /** 低分数量（评分 ≤ 2） */
+  lowRatingCount: number
 }
 
 /** 限流维度：IP / TOKEN / CLIENT / GLOBAL / API（API 按接口独立限额） */

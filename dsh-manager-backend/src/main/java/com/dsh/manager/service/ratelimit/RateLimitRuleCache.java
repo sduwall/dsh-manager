@@ -23,7 +23,8 @@ import java.util.stream.Collectors;
  * <p>刷新时机：
  * <ul>
  *   <li>启动加载（{@link PostConstruct}）；</li>
- *   <li>定时兜底（{@code @Scheduled} 15s，保证集群最终一致，即使广播丢失）；</li>
+ *   <li>定时兜底（{@code @Scheduled} 周期由 {@code dsh.rate-limit.refresh-interval} 配置，
+ *       默认 2m，保证集群最终一致，即使广播丢失）；</li>
  *   <li>管理端写操作后即时刷新本地 + {@link #broadcastRefresh()} 广播通知其他实例。</li>
  * </ul>
  *
@@ -54,7 +55,7 @@ public class RateLimitRuleCache {
     }
 
     /** 从 DB 重新加载 enabled 规则（异常时保留旧值）。 */
-    @Scheduled(fixedDelay = 15_000L)
+    @Scheduled(fixedDelayString = "#{@rateLimitProperties.refreshInterval.toMillis()}")
     public void refresh() {
         try {
             List<ApiRateLimitRule> enabled = new ArrayList<>(mapper.selectList(

@@ -55,10 +55,16 @@ dsh:
     # 幂等窗口（分钟）：同一 fingerprint 在该窗口内重复提交直接返回原记录
     idempotent-window-minutes: 30
   rate-limit:
-    # 全局 API 限流：计数键前缀；规则存于 tbl_api_rate_limit（手动建表，见 sql/20260901/api_rate_limit.sql）
+    # 全局 API 限流：计数键前缀；规则存于 tbl_api_rate_limit（手动建表，见 sql/20260901/tables.sql）
     # 默认无任何规则 = 全局不限流；管理端改规则即时刷新集群缓存，无需重启
     key-prefix: "dsh:ratelimit:"
-    # Redis 广播频道：管理端改规则后通知各实例即时重载（redis.enabled=false 时依赖 15s 定时兜底）
+    # 缓存兜底刷新间隔（支持 ms/s/m 后缀）：各实例定时从 DB 重载限流规则与兜底设置
+    # Redis 广播为主通道（毫秒级），本轮询保证最终一致；redis.enabled=false 时集群仅靠它对齐
+    # 调小传播更快但 DB 查询更频繁，调大则集群对齐延迟更长
+    refresh-interval: 2m
+    # DB 兜底计数器过期数据清理间隔（fallback=DB 时生效，支持 ms/s/m 后缀）
+    counter-cleanup-interval: 5m
+    # Redis 广播频道：管理端改规则后通知各实例即时重载（redis.enabled=false 时依赖 refresh-interval 定时兜底）
     redis-channel: "dsh:ratelimit:refresh"
     # Redis 广播频道：管理端改兜底设置(fallback/node-count)后通知各实例即时重载
     setting-channel: "dsh:ratelimit:setting:refresh"

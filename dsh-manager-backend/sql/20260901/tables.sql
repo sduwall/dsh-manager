@@ -3,17 +3,22 @@
 -- 版本：20260901（承接 20260820 基线）
 -- 数据库：MySQL 8.0（InnoDB / utf8mb4）
 -- 说明：
---   1) 本脚本为**增量**脚本，仅在已执行 20260820 基线的库上执行，
---      新建 tbl_release_note（版本发布说明）与 tbl_feedback（意见反馈）。
---   2) 使用 CREATE TABLE IF NOT EXISTS，可重复执行；样例数据（V6）按
---      dsh_version 判重，重复执行不产生重复记录。
---   3) 生产环境若不需要样例版本数据，跳过文件末尾的初始化语句即可。
+--   1) 本脚本为**增量**脚本，仅在已执行 20260820 基线的库上执行，新建：
+--      tbl_release_note（版本发布说明）、tbl_feedback（意见反馈）、
+--      tbl_api_rate_limit（限流规则）、tbl_api_rate_limit_setting（限流兜底设置）、
+--      tbl_api_rate_limit_counter（限流计数，Redis 不可用时的 DB 降级）。
+--   2) 全脚本幂等，可重复执行：建表用 CREATE TABLE IF NOT EXISTS，
+--      样例数据按 dsh_version 判重，单行设置用 ON DUPLICATE KEY。
+--   3) 生产环境若不需要样例版本数据，跳过第 6 节的初始化语句即可。
 --   4) 集群部署说明：
 --      - "最新/NEW" 标记不落库，由查询时计算，避免多实例写标记不一致；
 --      - dsh_version 唯一索引 uk_dsh_version 保证并发发布同一版本号的幂等；
---      - fingerprint 唯一索引保证反馈重复提交的幂等。
---   5) 保留字规避：status/version/title/content_md（release_note）与
---      status/content/contact/source/ip（feedback）命中内网保留字，统一加
+--      - fingerprint 唯一索引保证反馈重复提交的幂等；
+--      - 限流计数首选 Redis（原子固定窗口），redis.enabled=false 时退回
+--        tbl_api_rate_limit_counter（同样集群一致，无需 Redis）。
+--   5) 保留字规避：status/version/title/content_md（release_note）、
+--      status/content/contact/source/ip（feedback）、
+--      name/scope/limit/window（api_rate_limit）命中内网保留字，统一加
 --      dsh_ 前缀。与 Flyway V4/V5/V6 保持一致。
 -- =====================================================================
 
@@ -72,7 +77,64 @@ CREATE TABLE IF NOT EXISTS tbl_feedback (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='意见反馈表(设置-意见反馈)';
 
 -- ---------------------------------------------------------------------
--- 3. 可选：版本说明样例数据（v0.3.10，占位，生产无真实内容时可跳过）
+-- 3. 全局 API 限流规则表 tbl_api_rate_limit（设置 - 限流配置）
+--    本表为「限流规则」的唯一真实源；后端启动加载到内存缓存，管理端增删改后
+--    即时刷新缓存（无需重启）。默认无任何规则 = 全局不限流，仅当请求路径命中
+--    dsh_enabled=1 的规则时才限流。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tbl_api_rate_limit (
+    id                 BIGINT       NOT NULL AUTO_INCREMENT        COMMENT '主键ID',
+    dsh_name           VARCHAR(64)  NOT NULL                       COMMENT '规则名称(如 反馈提交限流)',
+    dsh_path_pattern   VARCHAR(128) NOT NULL                       COMMENT 'Ant 风格路径匹配(如 /api/v1/client/feedback/submit 或 /api/v1/client/**)',
+    dsh_scope          VARCHAR(16)  NOT NULL DEFAULT 'IP'          COMMENT '限流维度: IP/TOKEN/CLIENT/GLOBAL/API',
+    dsh_limit_count    INT          NOT NULL                       COMMENT '窗口内允许的最大请求数',
+    dsh_window_seconds INT          NOT NULL                       COMMENT '限流窗口(秒)',
+    dsh_enabled        TINYINT(1)   NOT NULL DEFAULT 1             COMMENT '是否启用: 1=启用, 0=停用',
+    create_by          VARCHAR(64)  DEFAULT NULL                  COMMENT '创建人',
+    update_by          VARCHAR(64)  DEFAULT NULL                  COMMENT '更新人',
+    create_time        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
+    update_time        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_dsh_path_pattern (dsh_path_pattern),
+    KEY idx_dsh_enabled (dsh_enabled)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全局 API 限流规则表';
+
+-- ---------------------------------------------------------------------
+-- 4. 限流兜底设置表 tbl_api_rate_limit_setting（单行 id=1）
+--    Redis 不可用时的兜底计数器类型(dsh_fallback)与集群机器数(dsh_node_count)，
+--    由管理端实时修改落库，各实例经内存缓存 + Redis 广播 + 15s 轮询感知。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tbl_api_rate_limit_setting (
+    id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '单行配置固定主键',
+    dsh_fallback   VARCHAR(16)  NOT NULL DEFAULT 'DB'   COMMENT '兜底计数器类型: DB / LOCAL',
+    dsh_node_count INT          NOT NULL DEFAULT 1      COMMENT '本地兜底(LOCAL)时的集群机器个数',
+    create_time    DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
+    update_time    DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全局限流兜底设置(单行)';
+
+-- 初始化单行：如已存在(id=1)则跳过，避免报错
+INSERT INTO tbl_api_rate_limit_setting (id, dsh_fallback, dsh_node_count)
+VALUES (1, 'DB', 1)
+ON DUPLICATE KEY UPDATE dsh_fallback = dsh_fallback;
+
+-- ---------------------------------------------------------------------
+-- 5. 限流计数表 tbl_api_rate_limit_counter（redis.enabled=false 时使用）
+--    固定窗口计数；主键 (scope_key, bucket_start) 保证同一窗口的
+--    INSERT ... ON DUPLICATE KEY UPDATE cnt=cnt+1 原子自增（InnoDB 行锁）。
+--    window_seconds 仅用于清理判定（窗口完全过期 + 60s 余量后删除）。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tbl_api_rate_limit_counter (
+    scope_key      VARCHAR(512) NOT NULL                COMMENT '限流计数键(规则ID+维度值+API路径)',
+    bucket_start   BIGINT       NOT NULL                COMMENT '固定窗口起始(epoch秒, 已按窗口对齐)',
+    window_seconds INT          NOT NULL                COMMENT '窗口秒数(用于清理判定)',
+    cnt            INT          NOT NULL DEFAULT 0      COMMENT '窗口内计数',
+    PRIMARY KEY (scope_key, bucket_start),
+    KEY idx_bucket_start (bucket_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='API 限流计数表(DB 降级实现, redis.enabled=false 时使用)';
+
+-- ---------------------------------------------------------------------
+-- 6. 可选：版本说明样例数据（v0.3.10，占位，生产无真实内容时可跳过）
 -- ---------------------------------------------------------------------
 INSERT INTO tbl_release_note
     (dsh_version, dsh_title, release_date, dsh_content_md, dsh_status, publish_time, is_enabled, create_by, update_by, create_time, update_time)

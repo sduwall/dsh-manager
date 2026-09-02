@@ -43,8 +43,9 @@ public class DbRateCounter implements RateCounter {
     /**
      * 定时清理已完全过期的窗口计数（窗口右边界 + 60s 余量之前的数据）。
      * 仅当本 Bean 被创建（即 Redis 关闭）时才运行，避免无谓的定时任务。
+     * 清理周期由 {@code dsh.rate-limit.counter-cleanup-interval} 配置（默认 5m）。
      */
-    @Scheduled(fixedDelay = 5 * 60_000L)
+    @Scheduled(fixedDelayString = "#{@rateLimitProperties.counterCleanupInterval.toMillis()}")
     public void cleanup() {
         try {
             long threshold = System.currentTimeMillis() / 1000L - 60L;

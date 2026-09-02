@@ -198,4 +198,5 @@ src/main/java/com/dsh/manager/
 - [实施计划](requirements/20260820_plan.md)
 - [任务分解](requirements/20260820_tasks.md)
 - [查询/统计接口契约](requirements/20260820_api.md)
+- [反馈与版本发布接口契约](requirements/20260901_settings_feedback_release.md)（前端交互见前端模块内同名文档）
 - [生产上线建表脚本](sql/20260820/tables.sql)

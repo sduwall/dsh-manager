@@ -4,6 +4,8 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Duration;
+
 /**
  * 全局限流配置（{@code dsh.rate-limit.*}）。
  */
@@ -20,6 +22,21 @@ public class RateLimitProperties {
 
     /** 限流计数键前缀。 */
     private String keyPrefix = "dsh:ratelimit:";
+
+    /**
+     * 缓存兜底刷新间隔：各实例定时从 DB 重载限流规则与兜底设置的周期。
+     *
+     * <p>Redis 广播是主通道（毫秒级），本轮询仅用于保证最终一致（广播丢失或
+     * {@code redis.enabled=false} 无广播时靠它对齐）。调小传播更快但 DB 查询更频繁，
+     * 调大则集群对齐延迟更长。支持 {@code ms/s/m} 后缀，默认 2m。
+     */
+    private Duration refreshInterval = Duration.ofMinutes(2);
+
+    /**
+     * DB 兜底计数器过期数据清理间隔（{@code fallback=DB} 时生效）。
+     * 支持 {@code ms/s/m} 后缀，默认 5m。
+     */
+    private Duration counterCleanupInterval = Duration.ofMinutes(5);
 
     /**
      * Redis 不可用时的兜底计数器类型<b>初始默认值</b>（首次建表种子值）。

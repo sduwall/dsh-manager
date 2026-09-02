@@ -73,11 +73,18 @@
                 </if>
             </when>
             <otherwise>
-                AND status = 'PUBLISHED'
+                AND dsh_status = 'PUBLISHED'
             </otherwise>
         </choose>
         <if test="c.keyword != null and c.keyword != ''">
             AND (dsh_version LIKE CONCAT('%', #{c.keyword}, '%') OR dsh_title LIKE CONCAT('%', #{c.keyword}, '%'))
+        </if>
+        <!-- 发布时间范围：草稿无 publish_time，指定范围时自然被排除 -->
+        <if test="startTime != null">
+            AND publish_time &gt;= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND publish_time &lt;= #{endTime}
         </if>
     </sql>
 

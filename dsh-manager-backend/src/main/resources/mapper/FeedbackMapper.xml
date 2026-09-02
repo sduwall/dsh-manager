@@ -37,6 +37,15 @@
         LIMIT 1
     </select>
 
+    <!-- 更新处理状态（PENDING / PROCESSING / DONE） -->
+    <update id="updateFeedbackStatus">
+        UPDATE tbl_feedback
+        SET dsh_status  = #{status},
+            update_by   = #{updateBy},
+            update_time = NOW()
+        WHERE id = #{id}
+    </update>
+
     <sql id="feedbackFilter">
         1 = 1
         <if test="c.rating != null">
@@ -48,8 +57,13 @@
         <if test="c.source != null and c.source != ''">
             AND dsh_source = #{c.source}
         </if>
+        <if test="c.issueType != null and c.issueType != ''">
+            AND FIND_IN_SET(#{c.issueType}, issue_types)
+        </if>
         <if test="c.keyword != null and c.keyword != ''">
-            AND dsh_content LIKE CONCAT('%', #{c.keyword}, '%')
+            AND (dsh_content LIKE CONCAT('%', #{c.keyword}, '%')
+                 OR dsh_contact LIKE CONCAT('%', #{c.keyword}, '%')
+                 OR user_name LIKE CONCAT('%', #{c.keyword}, '%'))
         </if>
         <if test="startTime != null">
             AND create_time &gt;= #{startTime}
@@ -58,6 +72,7 @@
             AND create_time &lt;= #{endTime}
         </if>
     </sql>
+
 
     <!-- 反馈列表分页 -->
     <select id="selectFeedbackPage" resultType="com.dsh.manager.domain.entity.Feedback">
@@ -71,6 +86,19 @@
     <!-- 反馈列表计数 -->
     <select id="countFeedback" resultType="long">
         SELECT COUNT(*) FROM tbl_feedback
+        WHERE <include refid="feedbackFilter"/>
+    </select>
+
+    <!-- 统计概览（与列表筛选条件一致，单条 SQL 聚合，避免多次往返） -->
+    <select id="summaryFeedback" resultType="com.dsh.manager.domain.vo.FeedbackSummaryVO">
+        SELECT
+            COUNT(*)                                                    AS total,
+            IFNULL(ROUND(AVG(rating), 1), 0)                            AS avg_rating,
+            SUM(CASE WHEN dsh_status = 'PENDING'    THEN 1 ELSE 0 END)  AS pending_count,
+            SUM(CASE WHEN dsh_status = 'PROCESSING' THEN 1 ELSE 0 END)  AS processing_count,
+            SUM(CASE WHEN dsh_status = 'DONE'       THEN 1 ELSE 0 END)  AS done_count,
+            SUM(CASE WHEN rating &lt;= 2            THEN 1 ELSE 0 END)  AS low_rating_count
+        FROM tbl_feedback
         WHERE <include refid="feedbackFilter"/>
     </select>
 </mapper>

@@ -3,9 +3,9 @@
  *
  * 设计说明：管控台为共享 Token 鉴权、无单点用户身份，前端又是集群多节点部署，
  * 因此"某用户是否已读最新版本"这种**视图态**只能由浏览器本地承载（localStorage），
- * 服务端不维护该状态（详见 requirements/20260901_settings_feedback_release.md §7.1）。
+ * 服务端不维护该状态（详见 requirements/20260901_settings_feedback_release.md §6）。
  *
- * 模块级 ref = 单例，MainLayout（红点）与 Settings（已读标记）共享同一份状态。
+ * 模块级 ref = 单例，MainLayout（红点）与 ReleaseTrack（已读标记）共享同一份状态。
  */
 import { computed, ref } from 'vue'
 import { getLatestRelease } from '@/api/release'

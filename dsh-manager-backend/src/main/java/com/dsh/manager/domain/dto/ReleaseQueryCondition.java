@@ -22,6 +22,12 @@ public class ReleaseQueryCondition extends PageQuery {
     /** 是否包含草稿与已下线版本，默认 false */
     private Boolean includeDraft;
 
+    /** 发布时间起（yyyy-MM-dd HH:mm:ss 或 yyyy-MM-dd） */
+    private String startTime;
+
+    /** 发布时间止（yyyy-MM-dd HH:mm:ss 或 yyyy-MM-dd） */
+    private String endTime;
+
     /** 是否包含草稿/下线版本。 */
     public boolean includeDraft() {
         return includeDraft != null && includeDraft;

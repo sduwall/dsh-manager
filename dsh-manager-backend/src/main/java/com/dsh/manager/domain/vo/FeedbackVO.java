@@ -59,6 +59,13 @@ public class FeedbackVO {
     /** 处理状态 */
     private String status;
 
+    /** 处理状态文案（待处理/处理中/已处理） */
+    private String statusLabel;
+
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     private LocalDateTime createTime;
+
+    /** 最近更新时间（状态流转后刷新） */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+    private LocalDateTime updateTime;
 }

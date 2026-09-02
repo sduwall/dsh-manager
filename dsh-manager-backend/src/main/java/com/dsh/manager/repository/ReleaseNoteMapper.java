@@ -6,6 +6,7 @@ import com.dsh.manager.domain.entity.ReleaseNote;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -37,5 +38,8 @@ public interface ReleaseNoteMapper extends BaseMapper<ReleaseNote> {
     long countByVersion(@Param("version") String version, @Param("excludeId") Long excludeId);
 
     /** 版本列表（带筛选，最多 limit 条，排序在内存按 semver 进行）。 */
-    List<ReleaseNote> selectForList(@Param("c") ReleaseQueryCondition cond, @Param("limit") int limit);
+    List<ReleaseNote> selectForList(@Param("c") ReleaseQueryCondition cond,
+                                    @Param("startTime") LocalDateTime startTime,
+                                    @Param("endTime") LocalDateTime endTime,
+                                    @Param("limit") int limit);
 }

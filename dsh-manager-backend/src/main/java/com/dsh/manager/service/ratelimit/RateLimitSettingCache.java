@@ -21,8 +21,9 @@ import jakarta.annotation.PostConstruct;
  *   <li><b>写极少</b>：仅管理员在前端改兜底设置才写一行，属低频管理操作；</li>
  *   <li><b>传播即时且不打 DB</b>：管理端写后 {@link #broadcastRefresh()} 经 Redis 频道广播，
  *       其余实例 {@link RateLimitSettingRefreshListener} 收到即重载；</li>
- *   <li><b>兜底最终一致</b>：{@code @Scheduled} 15s 轮询单行（{@code SELECT ... WHERE id=1}），
- *       即使 Redis 关闭（无广播）也能在 15s 内自动对齐，且不增加任何请求路径开销。</li>
+ *   <li><b>兜底最终一致</b>：{@code @Scheduled} 轮询单行（{@code SELECT ... WHERE id=1}），
+ *       周期由 {@code dsh.rate-limit.refresh-interval} 配置（默认 2m），
+ *       即使 Redis 关闭（无广播）也能在一个周期内自动对齐，且不增加任何请求路径开销。</li>
  * </ul>
  */
 @Slf4j
@@ -73,7 +74,7 @@ public class RateLimitSettingCache {
     }
 
     /** 从 DB 重新加载设置行（异常时保留旧值）。 */
-    @Scheduled(fixedDelay = 15_000L)
+    @Scheduled(fixedDelayString = "#{@rateLimitProperties.refreshInterval.toMillis()}")
     public void refresh() {
         try {
             GlobalRateLimitSetting s = mapper.selectById(SETTING_ID);

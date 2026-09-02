@@ -56,11 +56,25 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '模型管理' },
       },
       {
-        path: 'settings',
-        name: 'settings',
-        component: () => import('@/views/Settings.vue'),
-        meta: { title: '设置' },
+        path: 'feedback',
+        name: 'feedback',
+        component: () => import('@/views/FeedbackList.vue'),
+        meta: { title: '用户反馈' },
       },
+      {
+        path: 'feedback/:id',
+        name: 'feedback-detail',
+        component: () => import('@/views/FeedbackDetail.vue'),
+        meta: { title: '反馈详情' },
+      },
+      {
+        path: 'releases',
+        name: 'releases',
+        component: () => import('@/views/ReleaseTrack.vue'),
+        meta: { title: '发版轨迹' },
+      },
+      // 旧「设置」入口已拆分为用户反馈 / 发版轨迹两个菜单，保留重定向避免旧书签 404
+      { path: 'settings', redirect: '/releases' },
       {
         path: 'rate-limit-config',
         name: 'rate-limit-config',

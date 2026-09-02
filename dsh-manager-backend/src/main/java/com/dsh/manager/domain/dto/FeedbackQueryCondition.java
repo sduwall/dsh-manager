@@ -19,7 +19,10 @@ public class FeedbackQueryCondition extends PageQuery {
     /** 来源（WEB / CLIENT） */
     private String source;
 
-    /** 关键词（意见建议内容模糊匹配） */
+    /** 问题类型（CRASH / PERF_SLOW / FUNCTION_ERROR / DATA_ERROR / UI_UX / OTHER） */
+    private String issueType;
+
+    /** 关键词（意见内容 / 联系方式 / 用户名 模糊匹配） */
     private String keyword;
 
     /** 起始时间（yyyy-MM-dd HH:mm:ss 或 yyyy-MM-dd） */

@@ -10,7 +10,8 @@ import {
   Cpu,
   DataLine,
   UserFilled,
-  Setting,
+  ChatDotRound,
+  Promotion,
   Timer,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
@@ -21,7 +22,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 const activeMenu = () => route.path
 
-// 新版本红点：最新版本与本地已读版本不一致时，在「设置」菜单项上显示红点
+// 新版本红点：最新版本与本地已读版本不一致时，在「发版轨迹」菜单项上显示红点
 const { hasUpdate, loadLatest } = useReleaseUpdate()
 
 onMounted(() => {
@@ -65,9 +66,13 @@ function refreshPage() {
           <el-icon><Cpu /></el-icon>
           <span>模型管理</span>
         </el-menu-item>
-        <el-menu-item index="/settings">
-          <el-icon><Setting /></el-icon>
-          <span>设置</span>
+        <el-menu-item index="/feedback">
+          <el-icon><ChatDotRound /></el-icon>
+          <span>用户反馈</span>
+        </el-menu-item>
+        <el-menu-item index="/releases">
+          <el-icon><Promotion /></el-icon>
+          <span>发版轨迹</span>
           <span v-if="hasUpdate" class="menu-dot" aria-label="有新版本" />
         </el-menu-item>
         <el-menu-item index="/rate-limit-config">
@@ -126,7 +131,7 @@ function refreshPage() {
   color: #fff;
 }
 .app-admin-name { color: #1f2a44; font-size: 13px; line-height: 1; }
-/* 设置菜单红点：有新版本时提示 */
+/* 发版轨迹菜单红点：有新版本时提示 */
 .menu-dot {
   position: absolute;
   top: 50%;
