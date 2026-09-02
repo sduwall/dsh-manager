@@ -2,11 +2,18 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.dsh.manager.repository.TrackEventMapper">
 
+    <!-- 明细表列清单：dsh_type/dsh_event/dsh_context 为保留字规避列，统一起别名回属性名 -->
+    <sql id="baseColumns">
+        id, message_id, dsh_type AS type, dsh_event AS event, app_id, user_id, user_name,
+        tenant_id, tenant_name, client_id, client_ip, anonymous_id, event_time,
+        dsh_context AS context, properties, create_time
+    </sql>
+
     <!-- 批量写入：uk_msg_id 冲突（客户端重发）自动忽略，实现幂等 -->
     <insert id="batchInsertIgnore">
         INSERT IGNORE INTO tbl_track_events
-            (message_id, type, event, app_id, user_id, user_name, tenant_id, tenant_name,
-             client_id, client_ip, anonymous_id, event_time, context, properties, create_time)
+            (message_id, dsh_type, dsh_event, app_id, user_id, user_name, tenant_id, tenant_name,
+             client_id, client_ip, anonymous_id, event_time, dsh_context, properties, create_time)
         VALUES
         <foreach collection="list" item="e" separator=",">
             (#{e.messageId}, #{e.type}, #{e.event}, #{e.appId}, #{e.userId}, #{e.userName},
@@ -17,12 +24,11 @@
 
     <!-- 按位点增量拉取：主键区间 + LIMIT，恒定内存，绝不全表扫描 -->
     <select id="selectAfterId" resultType="com.dsh.manager.domain.entity.TrackEvent">
-        SELECT id, message_id, type, event, app_id, user_id, user_name, tenant_id, tenant_name,
-               client_id, client_ip, anonymous_id, event_time, context, properties, create_time
+        SELECT <include refid="baseColumns"/>
         FROM tbl_track_events
         WHERE id &gt; #{lastReadId}
         <if test="events != null and events.size > 0">
-            AND event IN
+            AND dsh_event IN
             <foreach collection="events" item="ev" open="(" separator="," close=")">#{ev}</foreach>
         </if>
         ORDER BY id

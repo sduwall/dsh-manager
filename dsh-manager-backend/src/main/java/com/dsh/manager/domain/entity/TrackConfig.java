@@ -1,6 +1,7 @@
 package com.dsh.manager.domain.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -24,7 +25,8 @@ public class TrackConfig {
     /** 应用标识，SDK 按 appId 拉取 */
     private String appId;
 
-    /** 事件名，与上报 event 字段一致 */
+    /** 事件名，与上报 event 字段一致（event 为内部保留字，列名加 dsh_ 前缀） */
+    @TableField("dsh_event")
     private String event;
 
     /** 事件中文说明 */

@@ -22,7 +22,7 @@
 CREATE TABLE IF NOT EXISTS `tbl_track_config` (
     `id`               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `app_id`           VARCHAR(64)  NOT NULL COMMENT '应用标识，SDK 按 appId 拉取配置',
-    `event`            VARCHAR(128) NOT NULL COMMENT '事件名，与上报 event 字段一致',
+    `dsh_event`        VARCHAR(128) NOT NULL COMMENT '事件名，与上报 event 字段一致（event 为内部保留字，列名加 dsh_ 前缀）',
     `event_desc`       VARCHAR(255) DEFAULT NULL COMMENT '事件中文说明，仅后台展示',
     `enabled`          TINYINT      NOT NULL DEFAULT 1 COMMENT '事件开关：1-采集 0-关闭（SDK 本地判断，关闭直接丢弃）',
     `sample_rate`      DECIMAL(5,4) NOT NULL DEFAULT 1.0000 COMMENT '采样率 [0,1]，SDK 本地随机采样，1=全采',
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS `tbl_track_config` (
     `create_time`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_app_event` (`app_id`, `event`)
+    UNIQUE KEY `uk_app_event` (`app_id`, `dsh_event`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '埋点配置元数据（事件开关/采样率/维度白名单）';
 
 -- -----------------------------------------------------------------------------
@@ -41,8 +41,8 @@ CREATE TABLE IF NOT EXISTS `tbl_track_config` (
 CREATE TABLE IF NOT EXISTS `tbl_track_events` (
     `id`           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键，消费位点依据',
     `message_id`   VARCHAR(64)  NOT NULL COMMENT '客户端 UUID，幂等键',
-    `type`         VARCHAR(32)  NOT NULL DEFAULT 'track' COMMENT 'Segment 类型：track/page/identify/screen',
-    `event`        VARCHAR(128) NOT NULL COMMENT '事件名',
+    `dsh_type`     VARCHAR(32)  NOT NULL DEFAULT 'track' COMMENT 'Segment 类型：track/page/identify/screen（type 为内部保留字）',
+    `dsh_event`    VARCHAR(128) NOT NULL COMMENT '事件名（event 为内部保留字）',
     `app_id`       VARCHAR(64)  DEFAULT NULL COMMENT '应用标识',
     `user_id`      VARCHAR(64)  DEFAULT NULL COMMENT '登录用户 id',
     `user_name`    VARCHAR(128) DEFAULT NULL COMMENT '用户名称',
@@ -52,12 +52,12 @@ CREATE TABLE IF NOT EXISTS `tbl_track_events` (
     `client_ip`    VARCHAR(64)  NOT NULL COMMENT '客户端 IP（必填）',
     `anonymous_id` VARCHAR(64)  DEFAULT NULL COMMENT '匿名标识，未登录时使用',
     `event_time`   DATETIME     NOT NULL COMMENT '事件发生时间（客户端 timestamp）',
-    `context`      JSON         DEFAULT NULL COMMENT '公共上下文：设备/页面/版本等',
+    `dsh_context`  JSON         DEFAULT NULL COMMENT '公共上下文：设备/页面/版本等（context 为内部保留字）',
     `properties`   JSON         DEFAULT NULL COMMENT '业务自定义维度，新增维度直接追加字段，接口不变',
     `create_time`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '服务端落库时间，清理任务依据',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_msg_id` (`message_id`),
-    KEY `idx_event_ct` (`event`, `create_time`),
+    KEY `idx_event_ct` (`dsh_event`, `create_time`),
     KEY `idx_create_time` (`create_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '原始埋点明细（保留 90 天，禁止看板直接聚合查询）';
 
@@ -81,7 +81,7 @@ VALUES ('capability_dashboard', 0, '技能/插件埋点解析入库任务（写�
        ('feedback_collect', 0, '用户反馈埋点解析入库任务（写回 tbl_feedback）')
 ON DUPLICATE KEY UPDATE `remark` = VALUES(`remark`);
 
-INSERT INTO `tbl_track_config` (`app_id`, `event`, `event_desc`, `enabled`, `sample_rate`, `allow_dimensions`)
+INSERT INTO `tbl_track_config` (`app_id`, `dsh_event`, `event_desc`, `enabled`, `sample_rate`, `allow_dimensions`)
 VALUES
     ('dsh-client', 'capability_install', '技能/插件安装卸载', 1, 1.0000,
      JSON_ARRAY('capCode', 'capName', 'capKind', 'capVersion', 'installAction', 'installStatus')),
