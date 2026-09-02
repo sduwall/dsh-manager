@@ -239,6 +239,38 @@ class CapabilityModuleIT {
     }
 
     @Test
+    void 上传安装事件_SKILL_注册并成功() throws Exception {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("capCode", "cap-x-skill-upload-01");
+        m.put("capKind", "SKILL");
+        m.put("capName", "上传测试技能");
+        m.put("capVersion", "1.2.3");
+        m.put("installAction", 1);
+        m.put("installStatus", 1);
+        m.put("clientId", "client-skill-1");
+        m.put("clientIp", "10.20.0.10");
+        JsonNode r = body(postJson("/api/v1/capability/upload/install", m));
+        assertThat(r.path("code").asInt()).isEqualTo(0);
+        // 上传后该技能应在技能目录中可见（type=SKILL by-name 命中，验证路由到 tbl_skill_*）
+        JsonNode info = body(call("/api/v1/capability/detail/by-name", "type", "SKILL", "name", "上传测试技能")).path("data");
+        assertThat(info.path("name").asText()).isEqualTo("上传测试技能");
+        assertThat(info.path("type").asText()).isEqualTo("SKILL");
+    }
+
+    @Test
+    void 上传调用事件_SKILL_成功() throws Exception {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("capCode", "cap-x-skill-upload-01");
+        m.put("capKind", "SKILL");
+        m.put("invokeStatus", 1);
+        m.put("durationMs", 77);
+        m.put("clientId", "client-skill-1");
+        m.put("clientIp", "10.20.0.10");
+        JsonNode r = body(postJson("/api/v1/capability/upload/invoke", m));
+        assertThat(r.path("code").asInt()).isEqualTo(0);
+    }
+
+    @Test
     void 上传_缺clientId_返回1002() throws Exception {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("capCode", "cap-x-upload-02");

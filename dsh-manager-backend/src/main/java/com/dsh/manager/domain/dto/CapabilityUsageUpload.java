@@ -38,5 +38,7 @@ public class CapabilityUsageUpload {
         private String capCode;
         /** PLUGIN / SKILL */
         private String capKind;
+        /** 版本号（上报时快照，可选） */
+        private String capVersion;
     }
 }

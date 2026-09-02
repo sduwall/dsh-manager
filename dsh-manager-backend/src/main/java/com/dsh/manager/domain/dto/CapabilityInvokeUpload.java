@@ -19,6 +19,9 @@ public class CapabilityInvokeUpload {
     /** PLUGIN / SKILL */
     private String capKind;
 
+    /** 版本号（上报时快照，可选） */
+    private String capVersion;
+
     /** 1-成功 0-失败，默认成功 */
     private Integer invokeStatus = 1;
 

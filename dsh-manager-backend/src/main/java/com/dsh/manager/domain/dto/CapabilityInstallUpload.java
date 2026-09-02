@@ -20,6 +20,9 @@ public class CapabilityInstallUpload {
     /** PLUGIN / SKILL */
     private String capKind;
 
+    /** 版本号（上报时快照，可选；未传则信息表保留默认/已有值） */
+    private String capVersion;
+
     /** 1-安装 0-卸载，默认安装 */
     private Integer installAction = 1;
 

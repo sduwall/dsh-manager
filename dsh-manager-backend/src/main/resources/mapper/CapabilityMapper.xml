@@ -2,9 +2,15 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.dsh.manager.repository.CapabilityMapper">
 
-    <!-- 类型字符串转 kind：SKILL->2 其余->1 -->
-    <sql id="kindOf">
-        CASE #{type} WHEN 'SKILL' THEN 2 ELSE 1 END
+    <!-- 按 type(PLUGIN/SKILL) 选择分表名：分析查询统一通过 type 路由 -->
+    <sql id="infoTbl">
+        <choose><when test="type == 'SKILL'">tbl_skill_info</when><otherwise>tbl_plugin_info</otherwise></choose>
+    </sql>
+    <sql id="installTbl">
+        <choose><when test="type == 'SKILL'">tbl_skill_install_log</when><otherwise>tbl_plugin_install_log</otherwise></choose>
+    </sql>
+    <sql id="invokeTbl">
+        <choose><when test="type == 'SKILL'">tbl_skill_invoke_log</when><otherwise>tbl_plugin_invoke_log</otherwise></choose>
     </sql>
 
     <!-- 安装日志租户口径：空 tenantId = 全部（含全局共享 ''）；指定租户 = 全局共享 + 该租户 -->
@@ -22,8 +28,8 @@
     <!-- 能力项数量（目录维度，全局，不按租户隔离） -->
     <select id="countItems" resultType="int">
         SELECT COUNT(*)
-        FROM capability_info i
-        WHERE i.cap_kind = <include refid="kindOf"/> AND i.cap_enabled = 1
+        FROM <include refid="infoTbl"/> i
+        WHERE i.cap_enabled = 1
     </select>
 
     <!-- 当前/上一周期 安装·调用·用户 聚合 -->
@@ -32,25 +38,25 @@
             COALESCE(SUM(CASE WHEN DATE(l.install_time) BETWEEN #{start} AND #{end}       THEN 1 ELSE 0 END), 0) AS installCur,
             COALESCE(SUM(CASE WHEN DATE(l.install_time) BETWEEN #{prevStart} AND #{prevEnd} THEN 1 ELSE 0 END), 0) AS installPrev,
             (SELECT COALESCE(SUM(CASE WHEN DATE(v.invoke_time) BETWEEN #{start} AND #{end} THEN 1 ELSE 0 END), 0)
-             FROM capability_invoked_log v
-             WHERE v.invoke_status = 1 AND v.cap_kind = <include refid="kindOf"/>
+             FROM <include refid="invokeTbl"/> v
+             WHERE v.invoke_status = 1
                <include refid="tenantV"/>) AS invokeCur,
             (SELECT COALESCE(SUM(CASE WHEN DATE(v.invoke_time) BETWEEN #{prevStart} AND #{prevEnd} THEN 1 ELSE 0 END), 0)
-             FROM capability_invoked_log v
-             WHERE v.invoke_status = 1 AND v.cap_kind = <include refid="kindOf"/>
+             FROM <include refid="invokeTbl"/> v
+             WHERE v.invoke_status = 1
                <include refid="tenantV"/>) AS invokePrev,
             (SELECT COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END)
-             FROM capability_invoked_log v
-             WHERE v.invoke_status = 1 AND v.cap_kind = <include refid="kindOf"/>
+             FROM <include refid="invokeTbl"/> v
+             WHERE v.invoke_status = 1
                AND DATE(v.invoke_time) BETWEEN #{start} AND #{end}
                <include refid="tenantV"/>) AS userCur,
             (SELECT COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END)
-             FROM capability_invoked_log v
-             WHERE v.invoke_status = 1 AND v.cap_kind = <include refid="kindOf"/>
+             FROM <include refid="invokeTbl"/> v
+             WHERE v.invoke_status = 1
                AND DATE(v.invoke_time) BETWEEN #{prevStart} AND #{prevEnd}
                <include refid="tenantV"/>) AS userPrev
-        FROM capability_install_log l
-        WHERE l.ins_op = 1 AND l.cap_kind = <include refid="kindOf"/>
+        FROM <include refid="installTbl"/> l
+        WHERE l.ins_op = 1
           <include refid="tenantL"/>
     </select>
 
@@ -61,13 +67,13 @@
             COUNT(DISTINCT CASE WHEN evt_date BETWEEN #{prevStart} AND #{prevEnd} THEN cap_code END) AS activePrev
         FROM (
             SELECT cap_code, DATE(install_time) AS evt_date
-            FROM capability_install_log
-            WHERE ins_op = 1 AND cap_kind = <include refid="kindOf"/>
+            FROM <include refid="installTbl"/> l
+            WHERE l.ins_op = 1
               <include refid="tenantL"/>
             UNION ALL
             SELECT cap_code, DATE(invoke_time) AS evt_date
-            FROM capability_invoked_log
-            WHERE invoke_status = 1 AND cap_kind = <include refid="kindOf"/>
+            FROM <include refid="invokeTbl"/> v
+            WHERE v.invoke_status = 1
               <include refid="tenantV"/>
         ) e
     </select>
@@ -78,14 +84,14 @@
             (SELECT CASE WHEN SUM(CASE WHEN ins_op = 1 THEN 1 ELSE 0 END) = 0 THEN NULL
                         ELSE ROUND(SUM(CASE WHEN ins_op = 1 AND install_status = 1 THEN 1 ELSE 0 END) * 100.0
                                  / SUM(CASE WHEN ins_op = 1 THEN 1 ELSE 0 END), 1) END
-             FROM capability_install_log
-             WHERE cap_kind = <include refid="kindOf"/> AND DATE(install_time) BETWEEN #{start} AND #{end}
+             FROM <include refid="installTbl"/> l
+             WHERE DATE(l.install_time) BETWEEN #{start} AND #{end}
                <include refid="tenantL"/>) AS cur,
             (SELECT CASE WHEN SUM(CASE WHEN ins_op = 1 THEN 1 ELSE 0 END) = 0 THEN NULL
                         ELSE ROUND(SUM(CASE WHEN ins_op = 1 AND install_status = 1 THEN 1 ELSE 0 END) * 100.0
                                  / SUM(CASE WHEN ins_op = 1 THEN 1 ELSE 0 END), 1) END
-             FROM capability_install_log
-             WHERE cap_kind = <include refid="kindOf"/> AND DATE(install_time) BETWEEN #{prevStart} AND #{prevEnd}
+             FROM <include refid="installTbl"/> l
+             WHERE DATE(l.install_time) BETWEEN #{prevStart} AND #{prevEnd}
                <include refid="tenantL"/>) AS prev
         FROM DUAL
     </select>
@@ -98,16 +104,16 @@
                COALESCE(SUM(d.user_count), 0)    AS userCount
         FROM (
             SELECT DATE(l.install_time) AS stat_date, COUNT(*) AS install_count, 0 AS invoke_count, 0 AS user_count
-            FROM capability_install_log l
-            WHERE l.ins_op = 1 AND l.cap_kind = <include refid="kindOf"/>
+            FROM <include refid="installTbl"/> l
+            WHERE l.ins_op = 1
               <include refid="tenantL"/>
               AND DATE(l.install_time) BETWEEN #{start} AND #{end}
             GROUP BY DATE(l.install_time)
             UNION ALL
             SELECT DATE(v.invoke_time) AS stat_date, 0 AS install_count, COUNT(*) AS invoke_count,
                    COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END) AS user_count
-            FROM capability_invoked_log v
-            WHERE v.invoke_status = 1 AND v.cap_kind = <include refid="kindOf"/>
+            FROM <include refid="invokeTbl"/> v
+            WHERE v.invoke_status = 1
               <include refid="tenantV"/>
               AND DATE(v.invoke_time) BETWEEN #{start} AND #{end}
             GROUP BY DATE(v.invoke_time)
@@ -119,12 +125,12 @@
     <!-- TOP N（按 metric 降序，全量累计） -->
     <select id="selectTop" resultType="com.dsh.manager.domain.vo.TopItemVO">
         SELECT i.cap_name AS name,
-               CASE i.cap_kind WHEN 1 THEN 'PLUGIN' ELSE 'SKILL' END AS type,
+               <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
                COUNT(*) AS invokeCount,
                COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END) AS userCount
-        FROM capability_invoked_log v
-        JOIN capability_info i ON i.cap_code = v.cap_code
-        WHERE v.invoke_status = 1 AND i.cap_kind = <include refid="kindOf"/>
+        FROM <include refid="invokeTbl"/> v
+        JOIN <include refid="infoTbl"/> i ON i.cap_code = v.cap_code
+        WHERE v.invoke_status = 1
           <include refid="tenantV"/>
           <if test="name != null and name != ''">
             AND i.cap_name LIKE CONCAT('%', #{name}, '%')
@@ -142,27 +148,27 @@
     <!-- 明细分页（全量累计） -->
     <select id="selectDetailPage" resultType="com.dsh.manager.domain.vo.CapabilityDetailRowVO">
         SELECT i.cap_name AS name,
-               CASE i.cap_kind WHEN 1 THEN 'PLUGIN' ELSE 'SKILL' END AS type,
+               <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
                COALESCE(inv.cnt, 0) AS invokeCount,
                COALESCE(inv.users, 0) AS userCount,
                CASE WHEN ins.cnt &gt; 0 THEN ROUND(COALESCE(inv.users, 0) * 100.0 / NULLIF(ins.cnt, 0), 1) ELSE 0 END AS useRatio
-        FROM capability_info i
+        FROM <include refid="infoTbl"/> i
         LEFT JOIN (
             SELECT v.cap_code, COUNT(*) AS cnt,
                    COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END) AS users
-            FROM capability_invoked_log v
+            FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_status = 1
               <include refid="tenantV"/>
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
             SELECT l.cap_code, COUNT(*) AS cnt
-            FROM capability_install_log l
+            FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
               <include refid="tenantL"/>
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
-        WHERE i.cap_kind = <include refid="kindOf"/> AND i.cap_enabled = 1
+        WHERE i.cap_enabled = 1
           <if test="name != null and name != ''">
             AND i.cap_name LIKE CONCAT('%', #{name}, '%')
           </if>
@@ -181,8 +187,8 @@
     <!-- 明细计数 -->
     <select id="countDetail" resultType="long">
         SELECT COUNT(*)
-        FROM capability_info i
-        WHERE i.cap_kind = <include refid="kindOf"/> AND i.cap_enabled = 1
+        FROM <include refid="infoTbl"/> i
+        WHERE i.cap_enabled = 1
           <if test="name != null and name != ''">
             AND i.cap_name LIKE CONCAT('%', #{name}, '%')
           </if>
@@ -192,28 +198,28 @@
     <select id="selectItemByName" resultType="com.dsh.manager.domain.vo.CapabilityItemBaseVO">
         SELECT i.id AS id,
                i.cap_name AS name,
-               CASE i.cap_kind WHEN 1 THEN 'PLUGIN' ELSE 'SKILL' END AS type,
+               <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
                COALESCE(inv.cnt, 0) AS invokeCount,
                COALESCE(inv.users, 0) AS userCount,
                CASE WHEN ins.cnt &gt; 0 THEN ROUND(COALESCE(inv.users, 0) * 100.0 / NULLIF(ins.cnt, 0), 1) ELSE 0 END AS useRatio,
                i.cap_description AS description,
                GREATEST(COALESCE(inv.last_t, '1970-01-01 00:00:00'), COALESCE(ins.last_t, '1970-01-01 00:00:00')) AS recentActiveTime
-        FROM capability_info i
+        FROM <include refid="infoTbl"/> i
         LEFT JOIN (
             SELECT v.cap_code, COUNT(*) AS cnt,
                    COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END) AS users,
                    MAX(v.invoke_time) AS last_t
-            FROM capability_invoked_log v
+            FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_status = 1
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
             SELECT l.cap_code, COUNT(*) AS cnt, MAX(l.install_time) AS last_t
-            FROM capability_install_log l
+            FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
-        WHERE i.cap_kind = <include refid="kindOf"/> AND i.cap_enabled = 1 AND i.cap_name = #{name}
+        WHERE i.cap_enabled = 1 AND i.cap_name = #{name}
         LIMIT 1
     </select>
 
@@ -225,15 +231,15 @@
                COALESCE(SUM(d.user_count), 0)    AS userCount
         FROM (
             SELECT DATE(l.install_time) AS stat_date, COUNT(*) AS install_count, 0 AS invoke_count, 0 AS user_count
-            FROM capability_install_log l
-            JOIN capability_info i ON i.cap_code = l.cap_code
+            FROM <include refid="installTbl"/> l
+            JOIN <include refid="infoTbl"/> i ON i.cap_code = l.cap_code
             WHERE i.id = #{itemId} AND l.ins_op = 1 AND DATE(l.install_time) BETWEEN #{start} AND #{end}
             GROUP BY DATE(l.install_time)
             UNION ALL
             SELECT DATE(v.invoke_time) AS stat_date, 0 AS install_count, COUNT(*) AS invoke_count,
                    COUNT(DISTINCT CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END) AS user_count
-            FROM capability_invoked_log v
-            JOIN capability_info i ON i.cap_code = v.cap_code
+            FROM <include refid="invokeTbl"/> v
+            JOIN <include refid="infoTbl"/> i ON i.cap_code = v.cap_code
             WHERE i.id = #{itemId} AND v.invoke_status = 1 AND DATE(v.invoke_time) BETWEEN #{start} AND #{end}
             GROUP BY DATE(v.invoke_time)
         ) d
@@ -257,9 +263,8 @@
         FROM bucket_def b
         LEFT JOIN (
             SELECT i.cap_code, COUNT(*) AS installed
-            FROM capability_info i
-            LEFT JOIN capability_install_log l ON l.cap_code = i.cap_code AND l.ins_op = 1 AND l.install_status = 1
-            WHERE i.cap_kind = <include refid="kindOf"/>
+            FROM <include refid="infoTbl"/> i
+            LEFT JOIN <include refid="installTbl"/> l ON l.cap_code = i.cap_code AND l.ins_op = 1 AND l.install_status = 1
             GROUP BY i.cap_code
         ) t ON t.installed BETWEEN b.b_min AND b.b_max
         GROUP BY b.b_label, b.b_min
@@ -268,22 +273,31 @@
 
     <!-- ===================== 上传写入（客户端事件） ===================== -->
 
-    <!-- 目录自动注册（不存在则插入，存在则更新名称/类型） -->
+    <!-- 目录自动注册（不存在则插入，存在则更新名称/版本/类型） -->
     <insert id="upsertCapabilityInfo">
-        INSERT INTO capability_info (cap_code, cap_name, cap_kind, cap_enabled, create_time, update_time)
-        VALUES (#{capCode}, COALESCE(#{capName}, #{capCode}), CASE #{capKind} WHEN 'SKILL' THEN 2 ELSE 1 END, 1, NOW(), NOW())
+        INSERT INTO
+            <choose>
+                <when test="capKind == 'SKILL'">tbl_skill_info</when>
+                <otherwise>tbl_plugin_info</otherwise>
+            </choose>
+            (cap_code, cap_name, cap_version, cap_enabled, create_time, update_time)
+        VALUES (#{capCode}, COALESCE(#{capName}, #{capCode}), COALESCE(#{capVersion}, '1.0.0'), 1, NOW(), NOW())
         ON DUPLICATE KEY UPDATE
             cap_name = COALESCE(VALUES(cap_name), cap_name),
-            cap_kind = VALUES(cap_kind),
+            cap_version = COALESCE(VALUES(cap_version), cap_version),
             update_time = NOW()
     </insert>
 
     <!-- 安装/卸载事件 -->
     <insert id="insertInstallLog">
-        INSERT INTO capability_install_log
-            (cap_code, cap_kind, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
+        INSERT INTO
+            <choose>
+                <when test="d.capKind == 'SKILL'">tbl_skill_install_log</when>
+                <otherwise>tbl_plugin_install_log</otherwise>
+            </choose>
+            (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
         VALUES (#{d.capCode},
-            CASE #{d.capKind} WHEN 'SKILL' THEN 2 ELSE 1 END,
+            #{d.capVersion},
             #{d.tenant}, #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.installAction}, 1),
             COALESCE(#{d.installStatus}, 1),
@@ -295,10 +309,14 @@
 
     <!-- 调用事件 -->
     <insert id="insertInvokeLog">
-        INSERT INTO capability_invoked_log
-            (cap_code, cap_kind, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
+        INSERT INTO
+            <choose>
+                <when test="d.capKind == 'SKILL'">tbl_skill_invoke_log</when>
+                <otherwise>tbl_plugin_invoke_log</otherwise>
+            </choose>
+            (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
         VALUES (#{d.capCode},
-            CASE #{d.capKind} WHEN 'SKILL' THEN 2 ELSE 1 END,
+            #{d.capVersion},
             #{d.tenant}, #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.invokeStatus}, 1),
             #{d.durationMs}, #{d.responseCode},
@@ -308,16 +326,20 @@
 
     <!-- 客户端当前在用/调用快照 upsert（仅更新对应 flag，保留另一 flag） -->
     <insert id="upsertClientUsage">
-        INSERT INTO capability_client_usage
-            (cap_code, cap_kind, tenant, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
+        INSERT INTO
+            <choose>
+                <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose>
+            (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
         VALUES (#{capCode},
-            CASE #{capKind} WHEN 'SKILL' THEN 2 ELSE 1 END,
+            #{capVersion},
             #{d.tenant}, #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             CASE #{flag} WHEN 'used' THEN 1 ELSE 0 END,
             CASE #{flag} WHEN 'called' THEN 1 ELSE 0 END,
             NOW(), NOW(), NOW())
         ON DUPLICATE KEY UPDATE
-            cap_kind = CASE #{capKind} WHEN 'SKILL' THEN 2 ELSE 1 END,
+            cap_version = COALESCE(VALUES(cap_version), cap_version),
             tenant = VALUES(tenant),
             user_id = VALUES(user_id),
             user_name = VALUES(user_name),
@@ -328,9 +350,13 @@
             update_time = NOW()
     </insert>
 
-    <!-- 重置某客户端非清单内的 flag（used/called），清单内由 upsertClientUsage 置 1 -->
+    <!-- 重置某客户端非清单内的 flag（used/called），清单内由 upsertClientUsage 置 1；按 kind 分别清空两表 -->
     <update id="resetClientUsageFlag">
-        UPDATE capability_client_usage
+        UPDATE
+            <choose>
+                <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose>
         SET <choose>
                 <when test="flag == 'used'">is_used = 0</when>
                 <otherwise>is_called = 0</otherwise>

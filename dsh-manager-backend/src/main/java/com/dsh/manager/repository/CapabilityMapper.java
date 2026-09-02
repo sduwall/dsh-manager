@@ -87,6 +87,7 @@ public interface CapabilityMapper {
 
     /** 单条能力项每日聚合（by-name 右侧趋势）。 */
     List<CapabilityDailyAggVO> selectItemDaily(@Param("itemId") Long itemId,
+                                               @Param("type") String type,
                                                @Param("start") LocalDate start,
                                                @Param("end") LocalDate end);
 
@@ -95,10 +96,11 @@ public interface CapabilityMapper {
 
     // ===================== 上传写入（客户端事件） =====================
 
-    /** 目录自动注册（不存在则插入，存在则更新名称/类型）。 */
+    /** 目录自动注册（不存在则插入，存在则更新名称/版本/类型）。 */
     void upsertCapabilityInfo(@Param("capCode") String capCode,
                               @Param("capName") String capName,
-                              @Param("capKind") String capKind);
+                              @Param("capKind") String capKind,
+                              @Param("capVersion") String capVersion);
 
     /** 安装/卸载事件入库。 */
     void insertInstallLog(@Param("d") CapabilityInstallUpload d);
@@ -110,10 +112,12 @@ public interface CapabilityMapper {
     void upsertClientUsage(@Param("d") CapabilityUsageUpload d,
                            @Param("capCode") String capCode,
                            @Param("capKind") String capKind,
-                           @Param("flag") String flag);
+                           @Param("flag") String flag,
+                           @Param("capVersion") String capVersion);
 
-    /** 重置某客户端非清单内的 flag（used/called）。 */
+    /** 重置某客户端非清单内的 flag（used/called），按 kind 清空对应分表。 */
     void resetClientUsageFlag(@Param("clientId") String clientId,
                               @Param("capCodes") List<String> capCodes,
-                              @Param("flag") String flag);
+                              @Param("flag") String flag,
+                              @Param("kind") String kind);
 }

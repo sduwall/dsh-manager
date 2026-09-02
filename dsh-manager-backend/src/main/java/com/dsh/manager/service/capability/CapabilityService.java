@@ -22,8 +22,9 @@ import java.util.List;
 /**
  * 能力生态分析（插件 / 技能）服务。
  *
- * <p>所有数据均来自 {@code tbl_capability_item} 与 {@code tbl_capability_daily_stat} 的真实聚合，
+ * <p>所有数据均来自事件日志表（tbl_plugin_ 与 tbl_skill_ 系列表）的真实聚合，
  * 替代前端 dev mock；趋势/环比/分布由查询时计算，不落库派生标记。
+ * 插件与技能分别建表（tbl_plugin_info / tbl_skill_info 等），按 type 路由，避免单表数据量过大。
  *
  * <p>日期区间：{@code rangeDays}(7/30/90) 或 {@code startTime/endTime} 二选一；
  * 上一周期取与当前周期等长、紧邻其前的窗口，用于周/期环比。
@@ -231,7 +232,7 @@ public class CapabilityService {
             return null;
         }
         Range r = resolveRange(f);
-        List<CapabilityDailyAggVO> aggs = mapper.selectItemDaily(base.getId(), r.start, r.end);
+        List<CapabilityDailyAggVO> aggs = mapper.selectItemDaily(base.getId(), type, r.start, r.end);
 
         CapabilityDetailInfoVO info = new CapabilityDetailInfoVO();
         info.setName(base.getName());
@@ -271,7 +272,7 @@ public class CapabilityService {
         if (err != null) {
             return ApiResult.fail(1002, err);
         }
-        ensureCapability(d.getCapCode(), d.getCapName(), d.getCapKind());
+        ensureCapability(d.getCapCode(), d.getCapName(), d.getCapKind(), d.getCapVersion());
         mapper.insertInstallLog(d);
         return ApiResult.success();
     }
@@ -282,13 +283,16 @@ public class CapabilityService {
         if (err != null) {
             return ApiResult.fail(1002, err);
         }
-        ensureCapability(d.getCapCode(), d.getCapName(), d.getCapKind());
+        ensureCapability(d.getCapCode(), d.getCapName(), d.getCapKind(), d.getCapVersion());
         mapper.insertInvokeLog(d);
         return ApiResult.success();
     }
 
     /**
      * 上传客户端当前「在用 / 调用」快照。
+     *
+     * <p>按 capKind 把清单拆分为插件/技能两组，分别 upsert 与重置对应分表
+     * （tbl_plugin_client_usage / tbl_skill_client_usage），保证快照精确。
      *
      * @param called true=调用快照(upload/called)，false=在用快照(upload/used)
      */
@@ -298,19 +302,26 @@ public class CapabilityService {
             return ApiResult.fail(1002, err);
         }
         String flag = called ? "called" : "used";
-        List<String> codes = new ArrayList<>();
+        List<String> pluginCodes = new ArrayList<>();
+        List<String> skillCodes = new ArrayList<>();
         if (d.getItems() != null) {
             for (CapUsageItem it : d.getItems()) {
                 if (it.getCapCode() == null || it.getCapCode().isBlank()) {
                     continue;
                 }
-                ensureCapability(it.getCapCode(), null, it.getCapKind());
-                codes.add(it.getCapCode());
-                mapper.upsertClientUsage(d, it.getCapCode(), it.getCapKind(), flag);
+                ensureCapability(it.getCapCode(), null, it.getCapKind(), it.getCapVersion());
+                mapper.upsertClientUsage(d, it.getCapCode(), it.getCapKind(), flag, it.getCapVersion());
+                if ("SKILL".equalsIgnoreCase(it.getCapKind())) {
+                    skillCodes.add(it.getCapCode());
+                } else {
+                    pluginCodes.add(it.getCapCode());
+                }
             }
         }
-        // 清单外的该客户端能力：对应 flag 归零（清单内已由 upsert 置 1）
-        mapper.resetClientUsageFlag(d.getClientId(), codes.isEmpty() ? null : codes, flag);
+        // 清单外的该客户端能力：对应 flag 归零（清单内已由 upsert 置 1）。
+        // 快照代表客户端当前完整集合，故插件/技能两表各自独立重置。
+        mapper.resetClientUsageFlag(d.getClientId(), pluginCodes.isEmpty() ? null : pluginCodes, flag, "PLUGIN");
+        mapper.resetClientUsageFlag(d.getClientId(), skillCodes.isEmpty() ? null : skillCodes, flag, "SKILL");
         return ApiResult.success();
     }
 
@@ -324,11 +335,11 @@ public class CapabilityService {
         return null;
     }
 
-    /** 目录自动注册（不存在则插入，存在则更新名称/类型）。 */
-    private void ensureCapability(String capCode, String capName, String capKind) {
+    /** 目录自动注册（不存在则插入，存在则更新名称/版本/类型）。 */
+    private void ensureCapability(String capCode, String capName, String capKind, String capVersion) {
         if (capCode == null || capCode.isBlank()) {
             return;
         }
-        mapper.upsertCapabilityInfo(capCode, capName, capKind);
+        mapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
     }
 }
