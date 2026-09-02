@@ -2,8 +2,11 @@
  * 能力生态分析（插件 / 技能）· 后端接口契约
  * ------------------------------------------------------------------
  * 路径前缀：/api/v1/capability
- * 下列接口由前端 axios + /api 代理调用。开发期由 vite 中间件 mock
- * 返回符合契约的 JSON；后端实现完成后只需关闭 mock，走真实接口即可。
+ * 下列接口由前端 axios + /api 代理转发到真实后端（本地 dev 由 vite server.proxy 转发，
+ * 后端地址可用 VITE_PROXY_TARGET 覆盖）。
+ *
+ * 注：后端未就绪期曾用 vite 中间件 mock 数据，现已整体下线（2026-09-02），
+ * 契约以 CapabilityController 实际返回为准。
  *
  * 契约同步来源：requirements/20260901_capability_analysis.md
  */

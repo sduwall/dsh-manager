@@ -7,7 +7,8 @@
 | 创建日期 | 2026-09-01 |
 | 状态 | 待评审 |
 | 关联模块 | `dsh-manager-frontend/src/views/CapabilityAnalysis.vue`、`CapabilityDetail.vue` |
-| 关联前端 Mock | `dsh-manager-frontend/mock/capabilityMock.mjs` |
+| 关联后端 | `dsh-manager-backend/.../controller/capability/CapabilityController.java`（`/api/v1/capability/**`） |
+| 关联前端 Mock | 已下线（2026-09-02 移除，接口全部走真实后端） |
 
 > 本文件描述「AI助手管控端 - 能力生态分析」统领视图与明细视图的需求及前后端接口契约，方便后端按相同契约实现。
 
@@ -271,21 +272,24 @@
 
 ---
 
-## 9. 前端 Mock 策略
+## 9. 前端 Mock 策略（已下线）
 
-为支持后端未就绪时前端独立交付，Vite dev server 启动时注册中间件：
+> **2026-09-02 更新**：后端接口已全部实现（8 张 `tbl_plugin_*` / `tbl_skill_*` 分表），
+> mock 中间件与 `mock/capabilityMock.mjs` 已删除，插件/技能分析全部走真实后端。
+> 历史 mock 数据可从 git 记录找回（`git show HEAD~1:dsh-manager-frontend/mock/capabilityMock.mjs`）。
 
-- 路径：`dsh-manager-frontend/mock/capabilityMock.mjs`
-- 注入位置：`vite.config.ts` 的 `configureServer` → `server.middlewares.use(...)`，优先级高于 `server.proxy`
-- 控制开关：`process.env.VITE_DISABLE_CAPABILITY_MOCK`，设置为 `1` 即关闭 mock（同时请求走真实代理）
+早期为支持后端未就绪时前端独立交付，Vite dev server 曾注册 mock 中间件（优先级高于 `server.proxy`），
+由 `process.env.VITE_DISABLE_CAPABILITY_MOCK=1` 关闭。现该机制已整体移除。
 
-关闭方式：
+当前联调方式：所有 `/api` 请求经 `server.proxy` 转发到真实后端，后端地址可由环境变量覆盖：
 
 ```bash
-VITE_DISABLE_CAPABILITY_MOCK=1 npm run dev
+# 默认 http://localhost:8080；后端端口不同时覆盖
+VITE_PROXY_TARGET=http://localhost:8080 npm run dev
 ```
 
-实现完成后端接口后，仅需保留该环境变量为默认开启 mock，直到联调日一并关闭。
+注：本机 Spring 端口可能被沙箱注入的 `SERVER__PORT` 改写，且 Java 只监听 IPv6，
+必要时写 `VITE_PROXY_TARGET=http://[::1]:<port>`。
 
 ---
 
