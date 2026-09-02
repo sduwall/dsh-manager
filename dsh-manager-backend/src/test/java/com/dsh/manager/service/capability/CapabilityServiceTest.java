@@ -1,5 +1,6 @@
 package com.dsh.manager.service.capability;
 
+import com.dsh.manager.config.TrackProperties;
 import com.dsh.manager.domain.dto.CapabilityFilter;
 import com.dsh.manager.domain.vo.CapabilityActiveAggVO;
 import com.dsh.manager.domain.vo.CapabilityDailyAggVO;
@@ -9,6 +10,7 @@ import com.dsh.manager.domain.vo.CapabilityPeriodAggVO;
 import com.dsh.manager.domain.vo.CapabilityUseRatioAggVO;
 import com.dsh.manager.domain.vo.InstallTrendResultVO;
 import com.dsh.manager.repository.CapabilityMapper;
+import com.dsh.manager.repository.CapabilityTrackMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,11 +36,15 @@ class CapabilityServiceTest {
     @Mock
     private CapabilityMapper mapper;
 
+    @Mock
+    private CapabilityTrackMapper trackMapper;
+
     private CapabilityService service;
 
     @BeforeEach
     void setUp() {
-        service = new CapabilityService(mapper);
+        // 单测固定走 LEGACY 数据源（dashboard-source 默认值）
+        service = new CapabilityService(mapper, trackMapper, new TrackProperties());
     }
 
     private static CapabilityDailyAggVO agg(long install, long invoke, int user) {

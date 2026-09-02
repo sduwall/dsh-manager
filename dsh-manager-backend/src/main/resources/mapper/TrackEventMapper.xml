@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.TrackEventMapper">
+
+    <!-- 批量写入：uk_msg_id 冲突（客户端重发）自动忽略，实现幂等 -->
+    <insert id="batchInsertIgnore">
+        INSERT IGNORE INTO tbl_track_events
+            (message_id, type, event, app_id, user_id, user_name, tenant_id, tenant_name,
+             client_id, client_ip, anonymous_id, event_time, context, properties, create_time)
+        VALUES
+        <foreach collection="list" item="e" separator=",">
+            (#{e.messageId}, #{e.type}, #{e.event}, #{e.appId}, #{e.userId}, #{e.userName},
+             #{e.tenantId}, #{e.tenantName}, #{e.clientId}, #{e.clientIp}, #{e.anonymousId},
+             #{e.eventTime}, #{e.context}, #{e.properties}, NOW())
+        </foreach>
+    </insert>
+
+    <!-- 按位点增量拉取：主键区间 + LIMIT，恒定内存，绝不全表扫描 -->
+    <select id="selectAfterId" resultType="com.dsh.manager.domain.entity.TrackEvent">
+        SELECT id, message_id, type, event, app_id, user_id, user_name, tenant_id, tenant_name,
+               client_id, client_ip, anonymous_id, event_time, context, properties, create_time
+        FROM tbl_track_events
+        WHERE id &gt; #{lastReadId}
+        <if test="events != null and events.size > 0">
+            AND event IN
+            <foreach collection="events" item="ev" open="(" separator="," close=")">#{ev}</foreach>
+        </if>
+        ORDER BY id
+        LIMIT #{size}
+    </select>
+
+    <!-- 分批删除过期明细（走 idx_create_time，避免大事务） -->
+    <delete id="deleteBefore">
+        DELETE FROM tbl_track_events
+        WHERE create_time &lt; #{threshold}
+        LIMIT #{size}
+    </delete>
+
+</mapper>

@@ -423,3 +423,37 @@ export interface ApiRateLimitSettingSavePayload {
   fallback: RateLimitFallback
   nodeCount: number
 }
+
+/* ==================== 埋点模块：埋点配置 ==================== */
+
+/** 埋点配置（tbl_track_config，SDK 低频拉取后本地缓存） */
+export interface TrackConfigItem {
+  id: number
+  /** 应用标识，SDK 按 appId 拉取 */
+  appId: string
+  /** 事件名，与上报 event 字段一致 */
+  event: string
+  /** 事件中文说明 */
+  eventDesc?: string
+  /** 1=采集 0=关闭 */
+  enabled: number
+  /** 采样率 [0,1]，1=全采 */
+  sampleRate: number
+  /** 允许采集的维度白名单（JSON 数组文本），null=不限制 */
+  allowDimensions?: string | null
+  remark?: string
+  createTime?: string
+  updateTime?: string
+}
+
+/** 埋点配置保存（新增/编辑） */
+export interface TrackConfigSavePayload {
+  appId: string
+  event: string
+  eventDesc?: string
+  enabled?: boolean
+  sampleRate: number
+  /** 空数组表示不限制维度 */
+  allowDimensions?: string[]
+  remark?: string
+}

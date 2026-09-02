@@ -13,6 +13,7 @@ import {
   ChatDotRound,
   Promotion,
   Timer,
+  Aim,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
@@ -78,6 +79,10 @@ function refreshPage() {
         <el-menu-item index="/rate-limit-config">
           <el-icon><Timer /></el-icon>
           <span>限流配置</span>
+        </el-menu-item>
+        <el-menu-item index="/track-config">
+          <el-icon><Aim /></el-icon>
+          <span>埋点配置</span>
         </el-menu-item>
       </el-menu>
     </el-aside>
