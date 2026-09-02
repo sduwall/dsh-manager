@@ -108,6 +108,8 @@ async function fetchAll(opts?: { type?: 'PLUGIN' | 'SKILL' }) {
     // 防止上一次取消某个系列后下次切换类型还残留旧状态。
     invokeSeriesVisible.invokeCount = true
     invokeSeriesVisible.userCount = true
+    // 安装趋势：默认显示「安装数量」柱子
+    installSeriesVisible.value = true
     // 安装分布：默认显示「安装人数」柱（与参考图默认一致）
     distributionInstallVisible.value = true
     await nextTick()
@@ -224,15 +226,24 @@ function renderTopChart(items: { name: string; invokeCount: number; userCount: n
   }))
 }
 
-/** 安装趋势（仅柱状单系列，去掉增长率折线） */
+/** 安装趋势最近一次数据（用于切换 series 显隐时重画不重新拉接口） */
+const lastInstallTrendItems = ref<{ date: string; installCount?: number }[]>([])
+/** 安装趋势：自定义图例 series 显隐状态（中部"安装数量"按钮控制，点一次空，再点恢复） */
+const installSeriesVisible = ref(true)
+
+/** 安装趋势（柱状单系列，去掉增长率折线） */
 function renderInstallTrendChart(items: { date: string; installCount?: number }[]) {
+  lastInstallTrendItems.value = items
   if (!installTrendChart && installTrendChartRef.value) {
     installTrendChart = echarts.init(installTrendChartRef.value)
   }
   if (!installTrendChart) return
   const dates = items.map((it) => it.date.slice(5))
+  // 显隐切换：data: [] 是 ECharts 唯一能真隐藏 series 的方式（series.show:false 在 bar 上也不生效，跟之前修复的 line 同理）
+  const dataArr = installSeriesVisible.value ? items.map((it) => it.installCount ?? 0) : []
   installTrendChart.setOption({
     tooltip: { trigger: 'axis' },
+    legend: { show: false },
     // grid.left 加宽，用于容纳左侧 Y 轴的"数量"名称
     grid: { left: 64, right: 24, top: 24, bottom: 30 },
     xAxis: {
@@ -262,11 +273,23 @@ function renderInstallTrendChart(items: { date: string; installCount?: number }[
       {
         name: '安装数量',
         type: 'bar',
-        data: items.map((it) => it.installCount ?? 0),
+        data: dataArr,
         barWidth: 22,
         itemStyle: { color: chartTheme.value.primary, borderRadius: [4, 4, 0, 0] },
       },
     ],
+  })
+}
+
+/** 安装趋势：点击中部"安装数量"按钮，patch series.data 切换柱子显隐 */
+function toggleInstallSeries() {
+  installSeriesVisible.value = !installSeriesVisible.value
+  if (!installTrendChart || lastInstallTrendItems.value.length === 0) return
+  const dataArr = installSeriesVisible.value
+    ? lastInstallTrendItems.value.map((it) => it.installCount ?? 0)
+    : []
+  installTrendChart.setOption({
+    series: [{ name: '安装数量', data: dataArr }],
   })
 }
 
@@ -283,13 +306,26 @@ function renderInvokeTrendChart(items: { date: string; invokeCount?: number; use
   renderInvokeTrendChartWithVisibility(items)
 }
 
-/** 使用趋势：点击自定义图例切换系列显隐 */
+/** 使用趋势：点击自定义图例切换系列显隐（patch series.data 为空数组，确保 line + areaStyle 真的隐藏）
+ *  之前用 `series.show` 在 line + area 组合下 ECharts 没真隐藏（getOption 写入成功但视觉残留），
+ *  改用 `data:[]` 强制清空：data 为 [] 时 series 完全不画。 */
 function toggleInvokeSeries(key: 'invokeCount' | 'userCount') {
   invokeSeriesVisible[key] = !invokeSeriesVisible[key]
-  // 直接用最近一次数据重渲，并传入完整 series + visibility。
-  // 用 notMerge 强制覆盖，避免 merge 模式下旧 series 中残留的 show 把切换结果吞掉。
-  if (lastInvokeTrendItems.value.length === 0) return
-  renderInvokeTrendChartWithVisibility(lastInvokeTrendItems.value)
+  if (!invokeTrendChart || !lastInvokeTrendItems.value.length) return
+  const items = lastInvokeTrendItems.value
+  invokeTrendChart.setOption({
+    series: [
+      {
+        name: '调用次数',
+        // data 为空数组时 series 不渲染，等价"隐藏"
+        data: invokeSeriesVisible.invokeCount ? items.map((it) => it.invokeCount ?? 0) : [],
+      },
+      {
+        name: '用户数',
+        data: invokeSeriesVisible.userCount ? items.map((it) => it.userCount ?? 0) : [],
+      },
+    ],
+  })
 }
 
 /** 使用趋势：根据 visibility 渲染完整 series（与 renderInvokeTrendChart 等价结构，但接受显隐控制） */
@@ -374,6 +410,15 @@ function renderInvokeTrendChartWithVisibility(
             borderColor: chartTheme.value.accent,
             borderWidth: 2,
           },
+          // 用户数曲线下方也加渐变阴影，跟调用次数视觉对称。
+          // accent 是用户数系列对应的深蓝色；用 accent+88(53%透明) 起步比调用次数的 primary2+aa(67%)更浅，
+          // 避免双层阴影叠加后整体偏深、压住底层图。
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: chartTheme.value.accent + '55' },
+              { offset: 1, color: chartTheme.value.accent + '00' },
+            ]),
+          },
           data: items.map((it) => it.userCount ?? 0),
         },
       ],
@@ -442,7 +487,6 @@ function renderDistributionChart(
             {
               name: seriesName,
               type: 'line',
-              show: distributionInstallVisible.value,
               smooth: true,
               symbol: 'circle',
               symbolSize: 6,
@@ -489,7 +533,6 @@ function renderDistributionChart(
             {
               name: seriesName,
               type: 'bar',
-              show: distributionInstallVisible.value,
               barWidth: 22,
               data,
               itemStyle: {
@@ -507,11 +550,35 @@ function renderDistributionChart(
   )
 }
 
-/** 安装分布：点击中部"安装人数"按钮，切换 series 显隐 */
+/** 安装分布：点击中部"安装人数"按钮，patch series.data 为空数组（show:false 在 bar 上同样不可靠）
+ *  data=[] 是 ECharts 唯一真的能彻底隐藏柱子的方式。 */
 function toggleDistributionInstall() {
   distributionInstallVisible.value = !distributionInstallVisible.value
-  if (lastDistributionBuckets.value.length === 0) return
-  renderDistributionChart(lastDistributionBuckets.value, distributionMetric.value)
+  if (!distributionChart || !lastDistributionBuckets.value.length) return
+  // 当前显示的 series 名：bar 用 installCount，line 用 userCount
+  const isTrend = distributionMetric.value === 'INSTALL_TREND'
+  const seriesName = isTrend ? '安装用户数' : '安装人数'
+  const buckets = lastDistributionBuckets.value
+  // 完整数据：按 series 的真实语义给出，非当前 metric 的数据列用空数组避免误渲染
+  if (isTrend) {
+    distributionChart.setOption({
+      series: [
+        {
+          name: seriesName,
+          data: distributionInstallVisible.value ? buckets.map((b) => b.userCount) : [],
+        },
+      ],
+    })
+  } else {
+    distributionChart.setOption({
+      series: [
+        {
+          name: seriesName,
+          data: distributionInstallVisible.value ? buckets.map((b) => b.installCount ?? 0) : [],
+        },
+      ],
+    })
+  }
 }
 
 /** TOP10 指标切换 */
@@ -755,6 +822,21 @@ function refreshHandler() {
         <header class="chart-header">
           <span class="chart-title">{{ typeLabel }}安装趋势</span>
         </header>
+        <!-- 自定义图例：中部"安装数量"按钮，点击切换柱子显隐 -->
+        <div class="install-legend" role="group" aria-label="安装趋势图例">
+          <button
+            type="button"
+            class="legend-item"
+            :class="{ off: !installSeriesVisible }"
+            :aria-pressed="installSeriesVisible"
+            @click="toggleInstallSeries"
+          >
+            <svg viewBox="0 0 16 12" width="16" height="12" aria-hidden="true">
+              <rect x="1" y="2" width="14" height="8" rx="2" :fill="chartTheme.primary" />
+            </svg>
+            <span>安装数量</span>
+          </button>
+        </div>
         <div ref="installTrendChartRef" class="chart-body" />
       </article>
 
@@ -1013,6 +1095,15 @@ function refreshHandler() {
 
 /* 安装分布：使用同一个 legend-item 视觉，但分布图图例位置略不同 */
 .distribution-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 0 0 6px;
+}
+
+/* 安装趋势：复用 legend-item 视觉，"安装数量"按钮控制柱状图 series 显隐 */
+.install-legend {
   display: flex;
   align-items: center;
   justify-content: center;
