@@ -56,6 +56,7 @@ CREATE TABLE tbl_skill_info (
 -- 3) 插件安装事件日志：每次安装/卸载上报一条
 CREATE TABLE tbl_plugin_install_log (
   id            BIGINT      NOT NULL AUTO_INCREMENT,
+  message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
   tenant        VARCHAR(64) DEFAULT '',
@@ -69,6 +70,7 @@ CREATE TABLE tbl_plugin_install_log (
   uninstall_time DATETIME    DEFAULT NULL,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uk_msg_id (message_id),
   KEY idx_cap_code   (cap_code),
   KEY idx_tenant     (tenant),
   KEY idx_client_id  (client_id),
@@ -79,6 +81,7 @@ CREATE TABLE tbl_plugin_install_log (
 -- 4) 插件调用事件日志：每次调用上报一条
 CREATE TABLE tbl_plugin_invoke_log (
   id            BIGINT      NOT NULL AUTO_INCREMENT,
+  message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
   tenant        VARCHAR(64) DEFAULT '',
@@ -92,6 +95,7 @@ CREATE TABLE tbl_plugin_invoke_log (
   invoke_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uk_msg_id (message_id),
   KEY idx_cap_code   (cap_code),
   KEY idx_tenant     (tenant),
   KEY idx_client_id  (client_id),
@@ -102,6 +106,7 @@ CREATE TABLE tbl_plugin_invoke_log (
 -- 5) 技能安装事件日志：每次安装/卸载上报一条
 CREATE TABLE tbl_skill_install_log (
   id            BIGINT      NOT NULL AUTO_INCREMENT,
+  message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
   tenant        VARCHAR(64) DEFAULT '',
@@ -115,6 +120,7 @@ CREATE TABLE tbl_skill_install_log (
   uninstall_time DATETIME    DEFAULT NULL,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uk_msg_id (message_id),
   KEY idx_cap_code   (cap_code),
   KEY idx_tenant     (tenant),
   KEY idx_client_id  (client_id),
@@ -125,6 +131,7 @@ CREATE TABLE tbl_skill_install_log (
 -- 6) 技能调用事件日志：每次调用上报一条
 CREATE TABLE tbl_skill_invoke_log (
   id            BIGINT      NOT NULL AUTO_INCREMENT,
+  message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
   tenant        VARCHAR(64) DEFAULT '',
@@ -138,6 +145,7 @@ CREATE TABLE tbl_skill_invoke_log (
   invoke_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uk_msg_id (message_id),
   KEY idx_cap_code   (cap_code),
   KEY idx_tenant     (tenant),
   KEY idx_client_id  (client_id),

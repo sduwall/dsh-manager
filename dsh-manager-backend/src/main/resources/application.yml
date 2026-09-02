@@ -90,10 +90,6 @@ dsh:
     clean-batch-size: 1000
     # GET /v1/track/config 服务端本地缓存 TTL（支持 ms/s/m 后缀），配置低频变更
     config-cache-ttl: 5m
-    # 看板数据源开关，可随时切换且无需改动上报链路：
-    #   LEGACY = 读原始 4 张日志表（tbl_plugin_*/tbl_skill_*，现状口径）
-    #   TRACK  = 读埋点预聚合表（tbl_cap_dashboard / tbl_cap_user_dashboard）
-    dashboard-source: LEGACY
 
 # ===== 访问日志（AccessLogInterceptor）=====
 access:

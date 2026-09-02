@@ -1,7 +1,7 @@
 -- =============================================================================
 -- 埋点系统建表脚本（Segment 协议 · 纯 MySQL 实现）
 --
--- 用途：客户端/浏览器 SDK 统一埋点上报链路 + 各业务独立预聚合展示表
+-- 用途：客户端/浏览器 SDK 统一埋点上报链路（消费后写回各业务原有表，不新建展示表）
 -- 库版本：MySQL 8.0 / InnoDB / utf8mb4
 -- 幂等：全脚本使用 CREATE TABLE IF NOT EXISTS + INSERT ... ON DUPLICATE KEY，可重复执行
 -- 执行：mysql -h<host> -P<port> -u<user> -p <db> < track_tables.sql
@@ -9,9 +9,10 @@
 -- 架构约束（务必遵守）：
 --   1. SDK 先拉 /v1/track/config，本地判断 enabled + 采样，不满足直接丢弃，不上报；
 --   2. 满足则 POST /v1/track（batch <= 20 条），接口直写 tbl_track_events，返回 202；
---   3. 各业务独立消费任务按 id 增量消费 tbl_track_events（每次 limit 20），
---      聚合后 upsert 到各自 tbl_xxx_dashboard 业务展示表，位点存 tbl_track_consumer_offset；
---   4. 看板只读业务展示表，禁止直接对 tbl_track_events 做 JSON 聚合、禁止全表扫描；
+--   3. 各业务独立消费任务按 id 增量消费 tbl_track_events（每次 limit 20），解析 properties 后
+--      写回该业务原有表（技能/插件写 tbl_skill_*/tbl_plugin_* 日志表），位点存 tbl_track_consumer_offset；
+--      不为埋点单独新建展示表，复用业务已有表结构与看板查询；
+--   4. 看板只读业务原有表，禁止直接对 tbl_track_events 做 JSON 聚合、禁止全表扫描；
 --   5. tbl_track_events 仅保留 90 天，由定时任务按 create_time 分批删除。
 -- =============================================================================
 
@@ -73,56 +74,11 @@ CREATE TABLE IF NOT EXISTS `tbl_track_consumer_offset` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '埋点消费位点（断点续消费）';
 
 -- -----------------------------------------------------------------------------
--- 4. 业务展示表：技能/插件 按天预聚合（看板直接读，无 JSON 解析）
---    维度：统计日 + 能力类型 + 能力编码 + 租户
---    唯一索引 uk_dim 供消费任务 upsert 累加
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `tbl_cap_dashboard` (
-    `id`               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-    `stat_date`        DATE         NOT NULL COMMENT '统计日期（按事件发生时间归日）',
-    `cap_kind`         VARCHAR(16)  NOT NULL COMMENT '能力类型：PLUGIN / SKILL',
-    `cap_code`         VARCHAR(64)  NOT NULL COMMENT '能力编码',
-    `cap_name`         VARCHAR(128) DEFAULT NULL COMMENT '能力名称（最近一次上报快照）',
-    `tenant_id`        VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '租户 id，'''' 表示全局共享',
-    `tenant_name`      VARCHAR(128) DEFAULT NULL COMMENT '租户名称',
-    `install_count`    BIGINT       NOT NULL DEFAULT 0 COMMENT '安装次数',
-    `install_success`  BIGINT       NOT NULL DEFAULT 0 COMMENT '安装成功次数',
-    `uninstall_count`  BIGINT       NOT NULL DEFAULT 0 COMMENT '卸载次数',
-    `invoke_count`     BIGINT       NOT NULL DEFAULT 0 COMMENT '调用次数',
-    `invoke_success`   BIGINT       NOT NULL DEFAULT 0 COMMENT '调用成功次数',
-    `duration_sum_ms`  BIGINT       NOT NULL DEFAULT 0 COMMENT '调用耗时累计(ms)，用于算平均耗时',
-    `create_time`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-    `update_time`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_dim` (`stat_date`, `cap_kind`, `cap_code`, `tenant_id`),
-    KEY `idx_kind_date` (`cap_kind`, `stat_date`)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '业务展示表：技能/插件按天预聚合';
-
--- -----------------------------------------------------------------------------
--- 5. 业务展示表：技能/插件 按天去重用户明细
---    去重用户数无法靠 SUM 累加，故用「日 + 能力 + 租户 + 用户」明细行落地，
---    看板侧 COUNT(*) 即为当日去重用户数；行数 = 日活能力×日活用户，量级可控。
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `tbl_cap_user_dashboard` (
-    `id`           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-    `stat_date`    DATE         NOT NULL COMMENT '统计日期',
-    `cap_kind`     VARCHAR(16)  NOT NULL COMMENT '能力类型：PLUGIN / SKILL',
-    `cap_code`     VARCHAR(64)  NOT NULL COMMENT '能力编码',
-    `tenant_id`    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '租户 id',
-    `user_key`     VARCHAR(128) NOT NULL COMMENT '用户唯一键：user_id 非空取 user_id，否则取 client_id',
-    `invoke_count` BIGINT       NOT NULL DEFAULT 0 COMMENT '该用户当日调用次数',
-    `create_time`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-    `update_time`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_dim_user` (`stat_date`, `cap_kind`, `cap_code`, `tenant_id`, `user_key`),
-    KEY `idx_kind_date_user` (`cap_kind`, `stat_date`)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '业务展示表：技能/插件按天去重用户';
-
--- -----------------------------------------------------------------------------
--- 6. 初始化：技能/插件消费任务位点 + 默认埋点配置
+-- 4. 初始化：业务消费任务位点 + 默认埋点配置
 -- -----------------------------------------------------------------------------
 INSERT INTO `tbl_track_consumer_offset` (`consumer_name`, `last_read_id`, `remark`)
-VALUES ('capability_dashboard', 0, '技能/插件看板聚合消费任务')
+VALUES ('capability_dashboard', 0, '技能/插件埋点解析入库任务（写回 tbl_plugin_*/tbl_skill_*）'),
+       ('feedback_collect', 0, '用户反馈埋点解析入库任务（写回 tbl_feedback）')
 ON DUPLICATE KEY UPDATE `remark` = VALUES(`remark`);
 
 INSERT INTO `tbl_track_config` (`app_id`, `event`, `event_desc`, `enabled`, `sample_rate`, `allow_dimensions`)
@@ -130,5 +86,7 @@ VALUES
     ('dsh-client', 'capability_install', '技能/插件安装卸载', 1, 1.0000,
      JSON_ARRAY('capCode', 'capName', 'capKind', 'capVersion', 'installAction', 'installStatus')),
     ('dsh-client', 'capability_invoke', '技能/插件调用', 1, 1.0000,
-     JSON_ARRAY('capCode', 'capName', 'capKind', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode'))
+     JSON_ARRAY('capCode', 'capName', 'capKind', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode')),
+    ('dsh-client', 'feedback_submit', '用户反馈提交', 1, 1.0000,
+     JSON_ARRAY('rating', 'content', 'issueTypes', 'contact', 'clientVersion', 'envInfo', 'department'))
 ON DUPLICATE KEY UPDATE `event_desc` = VALUES(`event_desc`);

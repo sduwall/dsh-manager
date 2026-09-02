@@ -1,7 +1,6 @@
 package com.dsh.manager.service.capability;
 
 import com.dsh.manager.common.ApiResult;
-import com.dsh.manager.config.TrackProperties;
 import com.dsh.manager.domain.dto.CapabilityDetailQuery;
 import com.dsh.manager.domain.dto.CapabilityFilter;
 import com.dsh.manager.domain.dto.CapabilityInstallUpload;
@@ -11,7 +10,6 @@ import com.dsh.manager.domain.dto.CapabilityUsageUpload.CapUsageItem;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.vo.*;
 import com.dsh.manager.repository.CapabilityMapper;
-import com.dsh.manager.repository.CapabilityTrackMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -31,25 +29,15 @@ import java.util.List;
  * <p>日期区间：{@code rangeDays}(7/30/90) 或 {@code startTime/endTime} 二选一；
  * 上一周期取与当前周期等长、紧邻其前的窗口，用于周/期环比。
  *
- * <p>看板读侧支持双数据源，由 {@code dsh.track.dashboard-source} 控制、可随时切换：
- * <ul>
- *   <li>{@code LEGACY}（默认）：查原始 4 张日志表（tbl_plugin_/tbl_skill_ 系列）。</li>
- *   <li>{@code TRACK}：查埋点预聚合业务展示表（tbl_cap_dashboard 系列）。</li>
- * </ul>
- * 客户端上传接口（uploadInstall/uploadInvoke/uploadUsage）不受开关影响，始终写原有日志表。
+ * <p>数据来源统一为这几张日志表：客户端上传接口直接写入，埋点链路则由
+ * {@code CapabilityTrackConsumer} 解析 tbl_track_events 后写回同样的表，
+ * 不额外建预聚合展示表。
  */
 @Service
 @RequiredArgsConstructor
 public class CapabilityService {
 
     private final CapabilityMapper mapper;
-    private final CapabilityTrackMapper trackMapper;
-    private final TrackProperties trackProperties;
-
-    /** 当前看板读侧是否走埋点预聚合表。 */
-    private boolean useTrack() {
-        return trackProperties.isDashboardFromTrack();
-    }
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE; // yyyy-MM-dd
     private static final DateTimeFormatter MM_DD = DateTimeFormatter.ofPattern("MM-dd");
@@ -138,29 +126,24 @@ public class CapabilityService {
     public CapabilityOverviewVO overview(CapabilityFilter f) {
         String type = normalizeType(f.getType());
         Range r = resolveRange(f);
-        boolean track = useTrack();
 
         CapabilityOverviewVO vo = new CapabilityOverviewVO();
         vo.setType(type);
-        vo.setCount(track ? trackMapper.countItems(type, f.getTenantId())
-                : mapper.countItems(type, f.getTenantId()));
+        vo.setCount(mapper.countItems(type, f.getTenantId()));
 
-        CapabilityPeriodAggVO period = track
-                ? trackMapper.sumDailyRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd)
-                : mapper.sumDailyRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
+        CapabilityPeriodAggVO period =
+                mapper.sumDailyRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
         vo.setInstallCount(period.getInstallCur());
         vo.setInvokeCount(period.getInvokeCur());
 
-        CapabilityUseRatioAggVO ur = track
-                ? trackMapper.weightedUseRatioRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd)
-                : mapper.weightedUseRatioRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
+        CapabilityUseRatioAggVO ur =
+                mapper.weightedUseRatioRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
         double useRatioCur = ur.getCur() != null ? round1(ur.getCur()) : 0.0;
         double useRatioPrev = ur.getPrev() != null ? ur.getPrev() : 0.0;
         vo.setUseRatio(useRatioCur);
 
-        CapabilityActiveAggVO active = track
-                ? trackMapper.activeCountRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd)
-                : mapper.activeCountRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
+        CapabilityActiveAggVO active =
+                mapper.activeCountRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
         vo.setWeekRatio(pct(active.getActiveCur(), active.getActivePrev()));
         vo.setInstallWeekRatio(pct(period.getInstallCur(), period.getInstallPrev()));
         vo.setInvokeWeekRatio(pct(period.getInvokeCur(), period.getInvokePrev()));
@@ -172,9 +155,7 @@ public class CapabilityService {
     public TopResultVO top(CapabilityFilter f, String metric) {
         String type = normalizeType(f.getType());
         String m = "userCount".equals(metric) ? "userCount" : "invokeCount";
-        List<TopItemVO> rows = useTrack()
-                ? trackMapper.selectTop(type, f.getTenantId(), f.getName(), m, 10)
-                : mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10);
+        List<TopItemVO> rows = mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10);
         int rank = 1;
         for (TopItemVO r : rows) {
             r.setRank(rank++);
@@ -206,11 +187,9 @@ public class CapabilityService {
         return vo;
     }
 
-    /** 按数据源开关取每日聚合。 */
+    /** 取每日聚合。 */
     private List<CapabilityDailyAggVO> dailyTrend(String type, String tenantId, Range r) {
-        return useTrack()
-                ? trackMapper.selectDailyTrend(type, tenantId, r.start, r.end)
-                : mapper.selectDailyTrend(type, tenantId, r.start, r.end);
+        return mapper.selectDailyTrend(type, tenantId, r.start, r.end);
     }
 
     /** 本地安装分布（INSTALL_DIST 区间 / INSTALL_TREND 按日）。 */
@@ -232,7 +211,7 @@ public class CapabilityService {
             vo.setBuckets(buckets);
         } else {
             vo.setMetric("INSTALL_DIST");
-            vo.setBuckets(useTrack() ? trackMapper.selectInstallDist(type) : mapper.selectInstallDist(type));
+            vo.setBuckets(mapper.selectInstallDist(type));
         }
         return vo;
     }
@@ -246,13 +225,9 @@ public class CapabilityService {
         int page = q.page();
         int size = q.size();
         int offset = (page - 1) * size;
-        boolean track = useTrack();
-        List<CapabilityDetailRowVO> list = track
-                ? trackMapper.selectDetailPage(type, q.getTenantId(), q.getName(), sortBy, sortDir, offset, size)
-                : mapper.selectDetailPage(type, q.getTenantId(), q.getName(), sortBy, sortDir, offset, size);
-        long total = track
-                ? trackMapper.countDetail(type, q.getTenantId(), q.getName())
-                : mapper.countDetail(type, q.getTenantId(), q.getName());
+        List<CapabilityDetailRowVO> list =
+                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), sortBy, sortDir, offset, size);
+        long total = mapper.countDetail(type, q.getTenantId(), q.getName());
         return new PageResult<>(list, total, page, size);
     }
 
@@ -261,18 +236,12 @@ public class CapabilityService {
      */
     public CapabilityDetailInfoVO detailByName(CapabilityFilter f) {
         String type = normalizeType(f.getType());
-        boolean track = useTrack();
-        CapabilityItemBaseVO base = track
-                ? trackMapper.selectItemByName(type, f.getTenantId(), f.getName())
-                : mapper.selectItemByName(type, f.getTenantId(), f.getName());
+        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName());
         if (base == null) {
             return null;
         }
         Range r = resolveRange(f);
-        // 预聚合表无能力目录（id 为空），按名称定位；LEGACY 仍按能力项 id 查
-        List<CapabilityDailyAggVO> aggs = track
-                ? trackMapper.selectItemDaily(type, f.getTenantId(), base.getName(), r.start, r.end)
-                : mapper.selectItemDaily(base.getId(), type, r.start, r.end);
+        List<CapabilityDailyAggVO> aggs = mapper.selectItemDaily(base.getId(), type, r.start, r.end);
 
         CapabilityDetailInfoVO info = new CapabilityDetailInfoVO();
         info.setName(base.getName());

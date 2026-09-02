@@ -10,7 +10,7 @@ import java.time.Duration;
  * 埋点系统配置（对应 {@code dsh.track.*}）。
  *
  * <p>纯 MySQL 实现，无内存队列 / MQ：上报接口直写 {@code tbl_track_events}，
- * 各业务消费任务按自增 id 增量消费并预聚合到各自 {@code tbl_xxx_dashboard} 业务展示表。
+ * 各业务消费任务按自增 id 增量消费并解析后写回该业务原有表（不另建展示表）。
  */
 @Data
 @Configuration
@@ -34,12 +34,4 @@ public class TrackProperties {
 
     /** SDK 配置接口的服务端本地缓存 TTL（配置低频变更）。 */
     private Duration configCacheTtl = Duration.ofMinutes(5);
-
-    /** 看板数据源：LEGACY=原始日志表（tbl_plugin_/tbl_skill_），TRACK=埋点预聚合表（tbl_cap_）。 */
-    private String dashboardSource = "LEGACY";
-
-    /** 是否走埋点预聚合表提供看板数据。 */
-    public boolean isDashboardFromTrack() {
-        return "TRACK".equalsIgnoreCase(dashboardSource);
-    }
 }

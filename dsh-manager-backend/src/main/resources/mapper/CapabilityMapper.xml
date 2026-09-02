@@ -288,15 +288,16 @@
             update_time = NOW()
     </insert>
 
-    <!-- 安装/卸载事件 -->
+    <!-- 安装/卸载事件；message_id 唯一，埋点重放时静默跳过 -->
     <insert id="insertInstallLog">
-        INSERT INTO
+        INSERT IGNORE INTO
             <choose>
                 <when test="d.capKind == 'SKILL'">tbl_skill_install_log</when>
                 <otherwise>tbl_plugin_install_log</otherwise>
             </choose>
-            (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
-        VALUES (#{d.capCode},
+            (message_id, cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
+        VALUES (#{d.messageId},
+            #{d.capCode},
             #{d.capVersion},
             #{d.tenant}, #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.installAction}, 1),
@@ -307,15 +308,16 @@
             NOW())
     </insert>
 
-    <!-- 调用事件 -->
+    <!-- 调用事件；message_id 唯一，埋点重放时静默跳过 -->
     <insert id="insertInvokeLog">
-        INSERT INTO
+        INSERT IGNORE INTO
             <choose>
                 <when test="d.capKind == 'SKILL'">tbl_skill_invoke_log</when>
                 <otherwise>tbl_plugin_invoke_log</otherwise>
             </choose>
-            (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
-        VALUES (#{d.capCode},
+            (message_id, cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
+        VALUES (#{d.messageId},
+            #{d.capCode},
             #{d.capVersion},
             #{d.tenant}, #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.invokeStatus}, 1),

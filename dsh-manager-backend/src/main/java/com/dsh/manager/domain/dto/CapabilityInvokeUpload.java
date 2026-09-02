@@ -10,6 +10,9 @@ import lombok.Data;
 @Data
 public class CapabilityInvokeUpload {
 
+    /** 埋点 messageId（幂等键；埋点消费链路填充，直传接口留空） */
+    private String messageId;
+
     /** 插件/技能编码（与目录一致；不存在时自动注册） */
     private String capCode;
 

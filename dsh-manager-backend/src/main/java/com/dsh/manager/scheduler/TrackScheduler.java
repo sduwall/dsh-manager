@@ -1,6 +1,7 @@
 package com.dsh.manager.scheduler;
 
 import com.dsh.manager.service.track.CapabilityTrackConsumer;
+import com.dsh.manager.service.track.FeedbackTrackConsumer;
 import com.dsh.manager.service.track.TrackService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Component;
 public class TrackScheduler {
 
     private final CapabilityTrackConsumer capabilityTrackConsumer;
+    private final FeedbackTrackConsumer feedbackTrackConsumer;
     private final TrackService trackService;
 
     /**
@@ -35,6 +37,21 @@ public class TrackScheduler {
             capabilityTrackConsumer.consume();
         } catch (Exception e) {
             log.error("[Track] 技能/插件消费聚合异常 err={}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 用户反馈业务消费聚合，每 1 分钟一次。
+     *
+     * <p>解析结果写回既有 {@code tbl_feedback}，幂等由 fingerprint 唯一索引兜底。
+     */
+    @Scheduled(fixedDelay = 60_000L)
+    @SchedulerLock(name = "track-feedback-consume", lockAtMostFor = "10m")
+    public void consumeFeedback() {
+        try {
+            feedbackTrackConsumer.consume();
+        } catch (Exception e) {
+            log.error("[Track] 用户反馈消费聚合异常 err={}", e.getMessage(), e);
         }
     }
 

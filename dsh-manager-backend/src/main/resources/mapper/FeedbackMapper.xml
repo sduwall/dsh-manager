@@ -22,6 +22,19 @@
              #{e.createBy}, #{e.updateBy}, NOW(), NOW())
     </insert>
 
+    <!-- 幂等新增反馈（埋点消费链路）：fingerprint 唯一，埋点重放时静默跳过 -->
+    <insert id="insertFeedbackIgnore">
+        INSERT IGNORE INTO tbl_feedback
+            (rating, rating_label, dsh_content, issue_types, dsh_contact, client_version, dsh_source,
+             env_info, dsh_ip, dsh_status, fingerprint, user_id, user_name, department, tenant_id,
+             create_by, update_by, create_time, update_time)
+        VALUES
+            (#{e.rating}, #{e.ratingLabel}, #{e.content}, #{e.issueTypes}, #{e.contact},
+             #{e.clientVersion}, #{e.source}, #{e.envInfo}, #{e.ip}, #{e.status},
+             #{e.fingerprint}, #{e.userId}, #{e.userName}, #{e.department}, #{e.tenantId},
+             #{e.createBy}, #{e.updateBy}, NOW(), NOW())
+    </insert>
+
     <!-- 按主键查询 -->
     <select id="selectFeedbackById" resultType="com.dsh.manager.domain.entity.Feedback">
         SELECT <include refid="baseColumns"/>

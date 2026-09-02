@@ -22,6 +22,13 @@ public interface FeedbackMapper extends BaseMapper<Feedback> {
     /** 新增反馈，回填自增主键。 */
     int insertFeedback(@Param("e") Feedback entity);
 
+    /**
+     * 幂等新增反馈（埋点消费链路）：fingerprint 命中 uk_fingerprint 时静默跳过。
+     *
+     * @return 实际插入行数，0 表示重复埋点已被忽略
+     */
+    int insertFeedbackIgnore(@Param("e") Feedback entity);
+
     /** 按主键查询。 */
     Feedback selectFeedbackById(@Param("id") Long id);
 
