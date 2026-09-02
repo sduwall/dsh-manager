@@ -15,6 +15,7 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -42,10 +43,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+// 必须指定 BEFORE_TEST_CLASS：@Sql 默认是 BEFORE_TEST_METHOD（每个 @Test 前都重建表），
+// 会把前序用例写入的数据清掉，导致 @Order(3) 重复版本号（1.0.0 被清 → 再创建反而成功，
+// 40901 退化成 0）、@Order(9) 反馈列表（记录被清 → 查到 0 条）等依赖前序数据的用例失效。
 @Sql(scripts = {
         "classpath:db/V4__create_release_note.sql",
         "classpath:db/V5__create_feedback.sql"
-})
+}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class SettingsModuleIT {
 
     private static final String TOKEN = "dsh-manager-token-2026";
@@ -75,8 +79,17 @@ class SettingsModuleIT {
         return b.toString();
     }
 
+    /**
+     * 显式按 UTF-8 解码响应体。
+     *
+     * <p>MockHttpServletResponse 的 characterEncoding 默认是 ISO-8859-1（Servlet 规范默认值），
+     * 而 Jackson 写 JSON 时虽用 UTF-8 编码字节，但 Content-Type 是 {@code application/json}
+     * （不带 charset），不会回调 setCharacterEncoding，故 {@code getContentAsString()} 无参版
+     * 会按 ISO-8859-1 解码，中文变成 "æ°å¢åè½"。真实 HTTP 客户端按 RFC 8259（JSON 默认
+     * UTF-8）解析不受影响，因此这里是测试侧解码问题、不是生产缺陷。
+     */
     private JsonNode body(MvcResult m) throws Exception {
-        return objectMapper.readTree(m.getResponse().getContentAsString());
+        return objectMapper.readTree(m.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     /** 仅草稿时 latest 应为 null（latest 不落库，仅统计已发布版本）。 */

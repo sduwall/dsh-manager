@@ -88,7 +88,7 @@ class ReleaseNoteServiceTest {
         LocalDateTime now = LocalDateTime.now();
         ReleaseNote old = note(1L, "0.3.9", ReleaseStatus.PUBLISHED, now.minusDays(30));
         ReleaseNote newest = note(2L, "0.3.10", ReleaseStatus.PUBLISHED, now);
-        when(mapper.selectForList(any(), anyInt())).thenReturn(new ArrayList<>(List.of(old, newest)));
+        when(mapper.selectForList(any(), any(), any(), anyInt())).thenReturn(new ArrayList<>(List.of(old, newest)));
 
         PageResult<ReleaseNoteVO> result = service.list(new ReleaseQueryCondition());
 
@@ -109,9 +109,9 @@ class ReleaseNoteServiceTest {
         ReleaseQueryCondition cond = new ReleaseQueryCondition();
         cond.setIncludeDraft(true);
         // 匹配器需判空：打桩阶段 Mockito 会以 null 实参走一遍匹配器
-        when(mapper.selectForList(argThat((ReleaseQueryCondition c) -> c != null && c.includeDraft()), anyInt()))
+        when(mapper.selectForList(argThat((ReleaseQueryCondition c) -> c != null && c.includeDraft()), any(), any(), anyInt()))
                 .thenReturn(new ArrayList<>(List.of(draft, published)));
-        when(mapper.selectForList(argThat((ReleaseQueryCondition c) -> c != null && !c.includeDraft()), anyInt()))
+        when(mapper.selectForList(argThat((ReleaseQueryCondition c) -> c != null && !c.includeDraft()), any(), any(), anyInt()))
                 .thenReturn(new ArrayList<>(List.of(published)));
 
         PageResult<ReleaseNoteVO> result = service.list(cond);
@@ -125,7 +125,7 @@ class ReleaseNoteServiceTest {
     @Test
     void list_下发Markdown原文分节与安全HTML() {
         LocalDateTime now = LocalDateTime.now();
-        when(mapper.selectForList(any(), anyInt()))
+        when(mapper.selectForList(any(), any(), any(), anyInt()))
                 .thenReturn(new ArrayList<>(List.of(note(1L, "0.3.10", ReleaseStatus.PUBLISHED, now))));
 
         ReleaseNoteVO vo = service.list(new ReleaseQueryCondition()).getList().get(0);
@@ -139,7 +139,7 @@ class ReleaseNoteServiceTest {
 
     @Test
     void latest_无已发布版本_返回null() {
-        when(mapper.selectForList(any(), anyInt())).thenReturn(new ArrayList<>());
+        when(mapper.selectForList(any(), any(), any(), anyInt())).thenReturn(new ArrayList<>());
 
         assertThat(service.latest()).isNull();
     }
@@ -152,7 +152,7 @@ class ReleaseNoteServiceTest {
         when(latestCache.get()).thenReturn(cached);
 
         assertThat(service.latest().getVersion()).isEqualTo("0.3.10");
-        verify(mapper, never()).selectForList(any(), anyInt());
+        verify(mapper, never()).selectForList(any(), any(), any(), anyInt());
     }
 
     @Test
@@ -167,7 +167,7 @@ class ReleaseNoteServiceTest {
 
         ReleaseNote inserted = note(9L, "0.3.10", ReleaseStatus.PUBLISHED, now);
         when(mapper.selectEnabledById(9L)).thenReturn(inserted);
-        when(mapper.selectForList(any(), anyInt())).thenReturn(new ArrayList<>(List.of(inserted)));
+        when(mapper.selectForList(any(), any(), any(), anyInt())).thenReturn(new ArrayList<>(List.of(inserted)));
 
         ReleaseNoteVO vo = service.create(request("0.3.10", true));
 
@@ -188,7 +188,7 @@ class ReleaseNoteServiceTest {
             return 1;
         }).when(mapper).insertRelease(any());
         when(mapper.selectEnabledById(10L)).thenReturn(note(10L, "0.4.0", ReleaseStatus.DRAFT, null));
-        when(mapper.selectForList(any(), anyInt()))
+        when(mapper.selectForList(any(), any(), any(), anyInt()))
                 .thenReturn(new ArrayList<>(List.of(note(10L, "0.4.0", ReleaseStatus.DRAFT, null))));
 
         service.create(request("0.4.0", false));
@@ -220,7 +220,7 @@ class ReleaseNoteServiceTest {
         }).when(mapper).insertRelease(any());
         ReleaseNote inserted = note(11L, "版本一", ReleaseStatus.PUBLISHED, LocalDateTime.now());
         when(mapper.selectEnabledById(11L)).thenReturn(inserted);
-        when(mapper.selectForList(any(), anyInt())).thenReturn(new ArrayList<>(List.of(inserted)));
+        when(mapper.selectForList(any(), any(), any(), anyInt())).thenReturn(new ArrayList<>(List.of(inserted)));
 
         ReleaseNoteVO vo = service.create(request("版本一", true));
 
@@ -256,7 +256,7 @@ class ReleaseNoteServiceTest {
         LocalDateTime now = LocalDateTime.now();
         ReleaseNote published = note(1L, "0.3.10", ReleaseStatus.PUBLISHED, now);
         when(mapper.selectEnabledById(1L)).thenReturn(published);
-        when(mapper.selectForList(any(), anyInt())).thenReturn(new ArrayList<>(List.of(published)));
+        when(mapper.selectForList(any(), any(), any(), anyInt())).thenReturn(new ArrayList<>(List.of(published)));
 
         service.publish(1L);
 
@@ -268,7 +268,7 @@ class ReleaseNoteServiceTest {
     void offline_下线版本_状态置为OFFLINE() {
         LocalDateTime now = LocalDateTime.now();
         when(mapper.selectEnabledById(1L)).thenReturn(note(1L, "0.3.10", ReleaseStatus.PUBLISHED, now));
-        when(mapper.selectForList(any(), anyInt()))
+        when(mapper.selectForList(any(), any(), any(), anyInt()))
                 .thenReturn(new ArrayList<>(List.of(note(1L, "0.3.10", ReleaseStatus.OFFLINE, now))));
 
         service.offline(1L);
