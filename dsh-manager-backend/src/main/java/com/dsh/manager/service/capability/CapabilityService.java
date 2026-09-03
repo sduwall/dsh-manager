@@ -217,18 +217,20 @@ public class CapabilityService {
         return vo;
     }
 
-    /** 明细页（分页 + 排序）。 */
+    /** 明细页（分页 + 排序 + 时间窗口）。 */
     public PageResult<CapabilityDetailRowVO> detail(CapabilityDetailQuery q) {
         q.validate();
         String type = normalizeType(q.getType());
+        String startTime = q.getStartTime();
+        String endTime = q.getEndTime() + " 23:59:59";
         String sortBy = "useRatio".equals(q.getSortBy()) ? "useRatio" : "invokeCount";
         String sortDir = "asc".equalsIgnoreCase(q.getSortDir()) ? "asc" : "desc";
         int page = q.page();
         int size = q.size();
         int offset = (page - 1) * size;
         List<CapabilityDetailRowVO> list =
-                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), sortBy, sortDir, offset, size);
-        long total = mapper.countDetail(type, q.getTenantId(), q.getName());
+                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), startTime, endTime, sortBy, sortDir, offset, size);
+        long total = mapper.countDetail(type, q.getTenantId(), q.getName(), startTime, endTime);
         return new PageResult<>(list, total, page, size);
     }
 
@@ -237,7 +239,9 @@ public class CapabilityService {
      */
     public CapabilityDetailInfoVO detailByName(CapabilityFilter f) {
         String type = normalizeType(f.getType());
-        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName());
+        String startTime = f.getStartTime();
+        String endTime = f.getEndTime() + " 23:59:59";
+        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName(), startTime, endTime);
         if (base == null) {
             return null;
         }

@@ -145,9 +145,11 @@ export function getCapabilityDetail(params: CapabilityDetailQuery): Promise<Capa
  * 主-从布局右侧：获取单个插件/技能的完整明细（含每日趋势）
  *  - 后端实现要求：根据 type + name 返回对应数据，含近 N 日每日数据；
  *  - 用于明细页右侧详情面板。
+ *  - 与左侧 detail 接口共用同一时间窗口口径（rangeDays / startTime / endTime），
+ *    调整任一筛选条件后两侧数字应同时刷新为窗口内累计。
  */
 export function getCapabilityDetailByName(
-  params: Pick<CapabilityFilterParams, 'type' | 'name' | 'rangeDays' | 'tenantId'>,
+  params: Pick<CapabilityFilterParams, 'type' | 'name' | 'rangeDays' | 'startTime' | 'endTime' | 'tenantId'>,
 ): Promise<CapabilityDetailInfo> {
   return get<CapabilityDetailInfo>('/v1/capability/detail/by-name', { params })
 }

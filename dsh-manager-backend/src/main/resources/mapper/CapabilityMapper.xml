@@ -145,7 +145,7 @@
         LIMIT #{limit}
     </select>
 
-    <!-- 明细分页（全量累计） -->
+    <!-- 明细分页（窗口内累计：invoke_time / install_time 受 startTime/endTime 过滤） -->
     <select id="selectDetailPage" resultType="com.dsh.manager.domain.vo.CapabilityDetailRowVO">
         SELECT i.cap_name AS name,
                <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
@@ -159,6 +159,12 @@
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_status = 1
               <include refid="tenantV"/>
+              <if test="startTime != null and startTime != ''">
+                  and invoke_time &gt;= #{startTime}
+              </if>
+              <if test="endTime != null and endTime != ''">
+                  and invoke_time &lt;= #{endTime}
+              </if>
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
@@ -166,6 +172,12 @@
             FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
               <include refid="tenantL"/>
+              <if test="startTime != null and startTime != ''">
+                  and install_time &gt;= #{startTime}
+              </if>
+              <if test="endTime != null and endTime != ''">
+                  and install_time &lt;= #{endTime}
+              </if>
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
         WHERE i.cap_enabled = 1
@@ -194,7 +206,7 @@
           </if>
     </select>
 
-    <!-- 单条能力项基础信息（by-name，全量累计） -->
+    <!-- 单条能力项基础信息（by-name，窗口内累计：与 selectDetailPage 同一时间口径） -->
     <select id="selectItemByName" resultType="com.dsh.manager.domain.vo.CapabilityItemBaseVO">
         SELECT i.id AS id,
                i.cap_name AS name,
@@ -211,6 +223,12 @@
                    MAX(v.invoke_time) AS last_t
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_status = 1
+              <if test="startTime != null and startTime != ''">
+                  and invoke_time &gt;= #{startTime}
+              </if>
+              <if test="endTime != null and endTime != ''">
+                  and invoke_time &lt;= #{endTime}
+              </if>
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
@@ -220,6 +238,12 @@
                    MAX(l.install_time) AS last_t
             FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
+              <if test="startTime != null and startTime != ''">
+                  and install_time &gt;= #{startTime}
+              </if>
+              <if test="endTime != null and endTime != ''">
+                  and install_time &lt;= #{endTime}
+              </if>
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
         WHERE i.cap_enabled = 1 AND i.cap_name = #{name}

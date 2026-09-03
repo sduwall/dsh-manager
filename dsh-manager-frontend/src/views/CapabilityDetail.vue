@@ -99,6 +99,8 @@ async function fetchDetail(name: string) {
       type: activeType.value,
       name,
       rangeDays: filters.rangeDays ?? undefined,
+      startTime: filters.startTime || undefined,
+      endTime: filters.endTime || undefined,
       tenantId: filters.tenantId || undefined,
     })
     detailInfo.value = info

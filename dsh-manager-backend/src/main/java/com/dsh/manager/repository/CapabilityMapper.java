@@ -67,24 +67,30 @@ public interface CapabilityMapper {
                               @Param("metric") String metric,
                               @Param("limit") int limit);
 
-    /** 明细分页。 */
+    /** 明细分页（窗口内累计，按筛选 startTime/endTime 过滤）。 */
     List<CapabilityDetailRowVO> selectDetailPage(@Param("type") String type,
                                                  @Param("tenantId") String tenantId,
                                                  @Param("name") String name,
+                                                 @Param("startTime") String startTime,
+                                                 @Param("endTime") String endTime,
                                                  @Param("sortBy") String sortBy,
                                                  @Param("sortDir") String sortDir,
                                                  @Param("offset") int offset,
                                                  @Param("size") int size);
 
-    /** 明细计数。 */
+    /** 明细计数（窗口内一致，参数列与 selectDetailPage 对齐）。 */
     long countDetail(@Param("type") String type,
                      @Param("tenantId") String tenantId,
-                     @Param("name") String name);
+                     @Param("name") String name,
+                     @Param("startTime") String startTime,
+                     @Param("endTime") String endTime);
 
-    /** 单条能力项基础信息（by-name）。 */
+    /** 单条能力项基础信息（by-name，窗口内累计）。 */
     CapabilityItemBaseVO selectItemByName(@Param("type") String type,
                                            @Param("tenantId") String tenantId,
-                                           @Param("name") String name);
+                                           @Param("name") String name,
+                                           @Param("startTime") String startTime,
+                                           @Param("endTime") String endTime);
 
     /** 单条能力项每日聚合（by-name 右侧趋势）。 */
     List<CapabilityDailyAggVO> selectItemDaily(@Param("itemId") Long itemId,
