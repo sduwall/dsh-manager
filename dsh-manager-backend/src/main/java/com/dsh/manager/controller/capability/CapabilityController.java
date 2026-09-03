@@ -8,6 +8,7 @@ import com.dsh.manager.domain.vo.CapabilityDetailInfoVO;
 import com.dsh.manager.domain.vo.CapabilityDetailRowVO;
 import com.dsh.manager.domain.vo.CapabilityOverviewVO;
 import com.dsh.manager.domain.vo.CapabilityTenantResultVO;
+import com.dsh.manager.domain.vo.ClientUsageItemVO;
 import com.dsh.manager.domain.vo.DistributionResultVO;
 import com.dsh.manager.domain.vo.InstallTrendResultVO;
 import com.dsh.manager.domain.vo.InvokeTrendResultVO;
@@ -18,6 +19,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 【插件与技能分析】总览 / 趋势 / 分布 / 明细 接口。

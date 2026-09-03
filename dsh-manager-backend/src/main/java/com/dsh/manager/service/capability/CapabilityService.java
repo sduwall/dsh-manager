@@ -18,6 +18,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 能力生态分析（插件 / 技能）服务。
@@ -138,8 +139,8 @@ public class CapabilityService {
 
         CapabilityUseRatioAggVO ur =
                 mapper.weightedUseRatioRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
-        double useRatioCur = ur.getCur() != null ? round1(ur.getCur()) : 0.0;
-        double useRatioPrev = ur.getPrev() != null ? ur.getPrev() : 0.0;
+        double useRatioCur = Objects.nonNull(ur) && ur.getCur() != null ? round1(ur.getCur()) : 0.0;
+        double useRatioPrev = Objects.nonNull(ur) && ur.getPrev() != null ? ur.getPrev() : 0.0;
         vo.setUseRatio(useRatioCur);
 
         CapabilityActiveAggVO active =
@@ -332,6 +333,22 @@ public class CapabilityService {
         mapper.resetClientUsageFlag(d.getClientId(), pluginCodes.isEmpty() ? null : pluginCodes, flag, "PLUGIN");
         mapper.resetClientUsageFlag(d.getClientId(), skillCodes.isEmpty() ? null : skillCodes, flag, "SKILL");
         return ApiResult.success();
+    }
+
+    /**
+     * 查询某客户端当前在用 / 调用快照，回答「当前客户端正在使用哪些插件 / 技能」。
+     *
+     * <p>数据来自 {@code tbl_plugin_client_usage} / {@code tbl_skill_client_usage}，
+     * 由直传上传（/upload/used、/upload/called）与埋点消费（安装/卸载/调用事件）共同维护。
+     *
+     * @param onlyUsed true=仅返回当前在使用(is_used=1)；false=返回全部快照行（含仅调用过）
+     */
+    public ApiResult<List<ClientUsageItemVO>> clientUsage(String clientId, boolean onlyUsed) {
+        if (clientId == null || clientId.isBlank()) {
+            return ApiResult.fail(1002, "clientId 必填");
+        }
+        List<ClientUsageItemVO> list = mapper.selectClientUsage(clientId, onlyUsed);
+        return ApiResult.success(list);
     }
 
     private String validateClient(String clientId, String clientIp) {

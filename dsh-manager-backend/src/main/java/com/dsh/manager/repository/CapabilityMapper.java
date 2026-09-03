@@ -9,6 +9,7 @@ import com.dsh.manager.domain.vo.CapabilityDetailRowVO;
 import com.dsh.manager.domain.vo.CapabilityItemBaseVO;
 import com.dsh.manager.domain.vo.CapabilityPeriodAggVO;
 import com.dsh.manager.domain.vo.CapabilityUseRatioAggVO;
+import com.dsh.manager.domain.vo.ClientUsageItemVO;
 import com.dsh.manager.domain.vo.DistributionBucketVO;
 import com.dsh.manager.domain.vo.TopItemVO;
 import org.apache.ibatis.annotations.Mapper;
@@ -120,4 +121,20 @@ public interface CapabilityMapper {
                               @Param("capCodes") List<String> capCodes,
                               @Param("flag") String flag,
                               @Param("kind") String kind);
+
+    /** 埋点链路维护客户端在用 / 调用快照（显式 value，支持卸载置 0）。 */
+    void upsertClientUsageValue(@Param("capCode") String capCode,
+                               @Param("capKind") String capKind,
+                               @Param("clientId") String clientId,
+                               @Param("capVersion") String capVersion,
+                               @Param("tenant") String tenant,
+                               @Param("userId") String userId,
+                               @Param("userName") String userName,
+                               @Param("clientIp") String clientIp,
+                               @Param("flag") String flag,
+                               @Param("value") int value);
+
+    /** 按 clientId 查询当前客户端在用 / 调用快照（UNION 插件 + 技能）。 */
+    List<ClientUsageItemVO> selectClientUsage(@Param("clientId") String clientId,
+                                              @Param("onlyUsed") boolean onlyUsed);
 }

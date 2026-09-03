@@ -120,6 +120,10 @@ public class CapabilityTrackConsumer {
                 d.setUninstallTime(eventTime);
             }
             capabilityMapper.insertInstallLog(d);
+            // 同步维护「当前在用」快照：安装=置 1，卸载=置 0（installAction 缺省按安装）
+            capabilityMapper.upsertClientUsageValue(capCode, capKind, row.getClientId(), capVersion,
+                    row.getTenantId(), row.getUserId(), row.getUserName(), row.getClientIp(),
+                    "used", action == 0 ? 0 : 1);
         } else if (EVENT_INVOKE.equals(row.getEvent())) {
             CapabilityInvokeUpload d = new CapabilityInvokeUpload();
             d.setMessageId(row.getMessageId());
@@ -137,6 +141,10 @@ public class CapabilityTrackConsumer {
             d.setResponseCode(text(props, "responseCode"));
             d.setInvokeTime(eventTime);
             capabilityMapper.insertInvokeLog(d);
+            // 同步维护「当前调用」快照：调用即置 called=1
+            capabilityMapper.upsertClientUsageValue(capCode, capKind, row.getClientId(), capVersion,
+                    row.getTenantId(), row.getUserId(), row.getUserName(), row.getClientIp(),
+                    "called", 1);
         }
     }
 

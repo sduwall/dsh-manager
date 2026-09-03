@@ -59,6 +59,7 @@
 | POST | `/api/v1/capability/upload/invoke` | ✅ Bearer | 能力调用直传 | ★★（备选） |
 | POST | `/api/v1/capability/upload/used` | ✅ Bearer | 客户端在用能力清单快照 | ★★（备选） |
 | POST | `/api/v1/capability/upload/called` | ✅ Bearer | 客户端正在调用能力清单快照 | ★★（备选） |
+| GET  | `/api/v1/capability/client/usage` | ✅ Bearer | 查询某客户端当前在用/调用快照（回答「当前在用哪些」） | ★★★ |
 | POST | `/api/v1/admin/track-config/list` | ❌ 内部 | 后台：列埋点配置 | — |
 | POST | `/api/v1/admin/track-config/create` | ❌ 内部 | 后台：建埋点配置 | — |
 | POST | `/api/v1/admin/track-config/update/{id}` | ❌ 内部 | 后台：改埋点配置 | — |
@@ -453,8 +454,9 @@ POST /api/v1/capability/upload/used
 | 用户点 ★ + 输入文字 | `/api/v1/track`（event=`feedback_submit`） | `/api/v1/client/feedback/submit`（需立即见效时） |
 | 用户装了某个插件 | `/api/v1/track`（event=`capability_install`） | `/api/v1/capability/upload/install`（需立即见效时） |
 | 用户调用了一次插件 | `/api/v1/track`（event=`capability_invoke`） | `/api/v1/capability/upload/invoke`（需立即见效时） |
-| **客户端当前在用**的能力清单快照 | `/api/v1/capability/upload/used` | 无（埋点未支持） |
-| **客户端正在调用**的能力清单快照 | `/api/v1/capability/upload/called` | 无（埋点未支持） |
+| **客户端当前在用**的能力清单快照 | `/api/v1/capability/upload/used`（精确全量归零） | ✅ 埋点 `capability_install/invoke` 增量维护（卸载置 0） |
+| **客户端正在调用**的能力清单快照 | `/api/v1/capability/upload/called`（精确全量归零） | ✅ 埋点 `capability_invoke` 增量维护 |
+| **查询某客户端当前在用/调用** | `GET /api/v1/capability/client/usage` | 两条通道共用同一快照，统一查询 |
 | SDK 自动采集（启动耗时/按钮点击/异常等） | `/api/v1/track`（自定义 event 名） | 无 |
 
 **建议：**
