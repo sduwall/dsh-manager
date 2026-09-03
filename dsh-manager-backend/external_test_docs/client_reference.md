@@ -130,28 +130,29 @@ Content-Type: application/json
 
 #### 3.3.0 公共字段（所有事件通用）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `messageId` | ✅* | string | 全局唯一幂等键（建议 UUID v4），重发同值会被 `uk_msg_id` 静默跳过。**缺省时后端自动补 UUID v4** |
-| `capCode` | ✅* | string | 插件/技能编码；首次遇到自动注册到 `tbl_*_info`（仅能力类事件必填，反馈类/下载量不需要） |
-| `capKind` | ❌ | string | `PLUGIN` / `SKILL`，缺省由 `entry_key` 推断 |
-| `capName` | ❌ | string | 名称，注册时写入 |
-| `capVersion` | ❌ | string | 版本号 |
+| `messageId` | ✅* | string | **全局唯一幂等键**（建议 UUID v4）。服务端落 `tbl_track_events.message_id`，`user_feedback` 还落 `tbl_feedback.fingerprint`（UK）；重发同值会被 `uk_msg_id` 静默跳过。**缺省时后端自动补 UUID v4**。 |
+| `capCode` | 部分必填 | string | **能力编码**；首次遇到自动 upsert 到 `tbl_plugin_info`（PLUGIN）或 `tbl_skill_info`（SKILL）。**仅 6 个市场事件必填**：`plugin_market_install/uninstall/invoke`、`skillhub_skill_install/uninstall/invoke`——缺失整条丢弃。其他 5 类事件不要传：`local_*_upload` 用 `capName` 兜底建档，`*_install_detail` / `client_app_download` 不写目录表。 |
+| `capKind` | ❌ | string | **能力类型**（PLUGIN / SKILL），缺省由 `entry_key` 前缀推断（`_skill_` → SKILL；其余 → PLUGIN）。客户端一般不传；如未来多前缀事件需显式覆盖才传。 |
+| `capName` | ❌ | string | **能力名称**，注册时写入 `tbl_*_info.cap_name`。`local_*_upload` 中作为目录建档主标识（`capCode` 缺省时由 `capName` 兜底为 `cap_code`）。 |
+| `capVersion` | ❌ | string | **版本号**，写入 `tbl_*_info.cap_version` 与业务日志（`tbl_*_install_log.cap_version`、`tbl_*_invoke_log.cap_version`）。`client_app_download` 中用作"按版本号聚合下载量"。 |
 
-> `*messageId` 对 `user_feedback` / `client_app_download` 不强制（后端兜底），但建议客户端填，便于追溯。
-> `*capCode` 对 `user_feedback` 不要求；对 11 个能力类事件为必填，缺失则整条丢弃（不阻塞位点）。
+> `*messageId` 对 `user_feedback` / `client_app_download` 不强制（后端兜底补 UUID），但建议客户端主动填，便于追溯。
+> `capCode` 仅限 6 个市场事件必填，其他 5 类详见各事件章节。
 
 #### 3.3.1 `user_feedback` — 用户反馈（消费方 `FeedbackTrackConsumer`）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `rating` | ✅ | int 1~5 | 评分；非法直接丢弃，不阻塞位点推进 |
-| `content` | ❌ | string ≤500 | 反馈文字 |
-| `issueTypes` | ❌ | string[] | 问题类型 code（`PERF_SLOW` / `UI_UX` / `CRASH` 等），非法 code 跳过 |
-| `contact` | ❌ | string ≤64 | 联系方式 |
-| `clientVersion` | ❌ | string ≤64 | 客户端版本 |
-| `envInfo` | ❌ | string ≤1000 | UA / 分辨率等 |
-| `department` | ❌ | string ≤128 | 部门（与后端用户在反馈页填的一致） |
+| `messageId` | ✅* | string | 幂等键，落 `tbl_feedback.fingerprint`（UK 列）实现重放幂等。详见 §3.3.0。 |
+| `rating` | ✅ | int 1~5 | **用户评分**（1~5 星）。`FeedbackTrackConsumer` 校验合法后写入 `tbl_feedback.dsh_rating`，用于反馈列表展示与"差评率/平均分"聚合。非法值（<1 或 >5）整条丢弃，不阻塞消费者位点。 |
+| `content` | ❌ | string ≤500 | **反馈正文**。落 `tbl_feedback.dsh_content`，管理员在反馈列表可读、可搜索（前端搜索框按关键字命中）。 |
+| `issueTypes` | ❌ | string[] | **问题类型 code 列表**（如 `PERF_SLOW` / `UI_UX` / `CRASH`）。落 `tbl_feedback.dsh_issue_types`（JSON 数组），用于"按问题类型聚合"看板。非法 code 单项跳过、整条事件不丢弃。 |
+| `contact` | ❌ | string ≤64 | **联系方式**（邮箱 / 手机 / 工位号等任意）。落 `tbl_feedback.dsh_contact`，管理员跟进用。 |
+| `clientVersion` | ❌ | string ≤64 | **客户端版本号**。落 `tbl_feedback.dsh_client_version`，用于"每版反馈数 / 版本差异对比"聚合。 |
+| `envInfo` | ❌ | string ≤1000 | **客户端环境信息**（UA / 分辨率 / OS 等自由文本）。落 `tbl_feedback.dsh_env_info`，复现问题、定位兼容性 bug 用。 |
+| `department` | ❌ | string ≤128 | **用户所属部门**（与用户在反馈页填的一致）。落 `tbl_feedback.dsh_department`，用于按部门聚合"反馈量 / 处理 SLA"。 |
 
 **完整示例（一条五星带文字评论）：**
 ```jsonc
@@ -185,15 +186,15 @@ Content-Type: application/json
 
 #### 3.3.2 `plugin_market_install` / `plugin_market_uninstall` — 插件市场安装 / 卸载（PLUGIN）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `capCode` | ✅ | string | 插件编码；首次遇到自动注册到 `tbl_plugin_info` |
-| `capKind` | ❌ | string | 缺省 `PLUGIN`（也可显式写） |
-| `capName` | ❌ | string | 名称，注册时写入 |
-| `capVersion` | ❌ | string | 版本号 |
-| `installStatus` | ❌ | int 0/1 | 仅 `plugin_market_install`：1-成功 0-失败，默认 1；卸载事件无需传 |
+| `messageId` | ✅* | string | 幂等键，`uk_msg_id` 重放时跳过。详见 §3.3.0。 |
+| `capCode` | ✅ | string | **插件编码**。`upsertCapabilityInfo` 首次遇到自动注册到 `tbl_plugin_info`（按 `cap_code` UK 判重）；写入 `tbl_plugin_install_log.cap_code`。缺失整条丢弃。 |
+| `capName` | ❌ | string | **插件名称**。注册时写入 `tbl_plugin_info.cap_name`；日志表冗余落 `tbl_plugin_install_log.cap_name` 以便报表自描述。 |
+| `capVersion` | ❌ | string | **插件版本号**。注册时写入 `tbl_plugin_info.cap_version`；同时落 `tbl_plugin_install_log.cap_version` 用于"按版本聚合"分析。 |
+| `installStatus` | 仅 install | int 0/1 | **安装成败**。仅 `plugin_market_install` 必传（消费方 `COALESCE(installStatus, 1)` 兜底为 1）：1=成功 0=失败。落 `tbl_plugin_install_log.install_status`，用于"安装成功率"公式（=`install_status=1 / ins_op=1`，恒 0~100%）。卸载事件无需传（卸载时 `used` 快照直接置 0）。 |
 
-> 安装 / 卸载由 `entry_key` 后缀决定（`_uninstall` → 卸载，置 `used=0`）；`installAction` 字段无需传。
+> 安装 / 卸载由 `entry_key` 后缀决定（`_uninstall` → 卸载，置 `used=0`）；`installAction` 字段无需传。`capKind` 缺省为 `PLUGIN`（由 `_skill_` 前缀规则推断），客户端不传。
 
 **完整示例（成功安装 v0.1.5 插件）：**
 ```jsonc
@@ -225,15 +226,15 @@ Content-Type: application/json
 
 #### 3.3.3 `plugin_market_invoke` — 插件市场调用一次（PLUGIN）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `capCode` | ✅ | string | 同上 |
-| `capKind` | ❌ | string | 缺省 `PLUGIN` |
-| `capName` | ❌ | string | 同上 |
-| `capVersion` | ❌ | string | 同上 |
-| `invokeStatus` | ❌ | int 0/1 | 1-成功 0-失败，默认 1 |
-| `durationMs` | ❌ | int | 调用耗时（毫秒） |
-| `responseCode` | ❌ | string | 响应码（200 / 500 等） |
+| `messageId` | ✅* | string | 幂等键，`uk_msg_id` 重放时跳过。详见 §3.3.0。 |
+| `capCode` | ✅ | string | **插件编码**。`upsertCapabilityInfo` 注册到 `tbl_plugin_info`（按 `cap_code` UK 判重）；落 `tbl_plugin_invoke_log.cap_code`。缺失整条丢弃。 |
+| `capName` | ❌ | string | **插件名称**。注册时落 `tbl_plugin_info.cap_name`；日志表冗余落 `tbl_plugin_invoke_log.cap_name` 用于报表自描述。 |
+| `capVersion` | ❌ | string | **插件版本号**。落 `tbl_plugin_invoke_log.cap_version`，用于"按版本聚合调用量"。 |
+| `invokeStatus` | ❌ | int 0/1 | **调用成败**。1=成功 0=失败，默认 1。落 `tbl_plugin_invoke_log.invoke_status`，用于"调用成功率"分析。 |
+| `durationMs` | ❌ | int | **调用耗时（毫秒）**。落 `tbl_plugin_invoke_log.duration_ms`，用于"耗时分布 / P95"分析。 |
+| `responseCode` | ❌ | string | **响应码**（200 / 500 等）。落 `tbl_plugin_invoke_log.response_code`，用于异常归因。 |
 
 **完整示例（成功调用 200，238ms）：**
 ```jsonc
@@ -262,17 +263,17 @@ Content-Type: application/json
 }
 ```
 
-> 后端调 `insertInvokeLog` 写入 `tbl_plugin_invoke_log`，并同步维护 `tbl_plugin_client_usage`（调用即置 `called=1`）。
+> 后端调 `insertInvokeLog` 写入 `tbl_plugin_invoke_log`，并同步维护 `tbl_plugin_client_usage`（调用即置 `called=1`）。`capKind` 缺省 `PLUGIN`（由 `entry_key` 前缀推断），客户端不传。
 
 #### 3.3.4 `skillhub_skill_install` / `skillhub_skill_uninstall` — skillhub 技能安装 / 卸载（SKILL）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `capCode` | ✅ | string | 技能编码；首次遇到自动注册到 `tbl_skill_info` |
-| `capKind` | ❌ | string | 缺省 `SKILL`（由 `entry_key` 含 `_skill_` 推断） |
-| `capName` | ❌ | string | 名称，注册时写入 |
-| `capVersion` | ❌ | string | 版本号 |
-| `installStatus` | ❌ | int 0/1 | 仅 `skillhub_skill_install`：1-成功 0-失败，默认 1；卸载事件无需传 |
+| `messageId` | ✅* | string | 幂等键，`uk_msg_id` 重放时跳过。详见 §3.3.0。 |
+| `capCode` | ✅ | string | **技能编码**。`upsertCapabilityInfo` 注册到 `tbl_skill_info`（按 `cap_code` UK 判重）；落 `tbl_skill_install_log.cap_code`。缺失整条丢弃。 |
+| `capName` | ❌ | string | **技能名称**。注册时落 `tbl_skill_info.cap_name`；日志表冗余落 `tbl_skill_install_log.cap_name`。 |
+| `capVersion` | ❌ | string | **技能版本号**。落 `tbl_skill_install_log.cap_version`，用于"按版本聚合"。 |
+| `installStatus` | 仅 install | int 0/1 | **安装成败**。仅 `skillhub_skill_install` 必传（`COALESCE(installStatus,1)` 兜底为 1）：1=成功 0=失败。落 `tbl_skill_install_log.install_status`，用于"技能安装成功率"（=`install_status=1 / ins_op=1`）。卸载事件无需传（卸载时 `used` 快照置 0）。 |
 
 **完整示例（技能安装）：**
 ```jsonc
@@ -300,19 +301,21 @@ Content-Type: application/json
 }
 ```
 
-> 后端写入 `tbl_skill_install_log`，并同步 `tbl_skill_client_usage`（`used`）。
+> 后端写入 `tbl_skill_install_log`，并同步 `tbl_skill_client_usage`（`used`）。`capKind` 缺省 `SKILL`（由 `_skill_` 前缀推断），客户端不传。
 
 #### 3.3.5 `skillhub_skill_invoke` — skillhub 技能调用一次（SKILL）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `capCode` | ✅ | string | 同上 |
-| `capKind` | ❌ | string | 缺省 `SKILL` |
-| `capName` | ❌ | string | 同上 |
-| `capVersion` | ❌ | string | 同上 |
-| `invokeStatus` | ❌ | int 0/1 | 1-成功 0-失败，默认 1 |
-| `durationMs` | ❌ | int | 调用耗时（毫秒） |
-| `responseCode` | ❌ | string | 响应码 |
+| `messageId` | ✅* | string | 幂等键，`uk_msg_id` 重放时跳过。详见 §3.3.0。 |
+| `capCode` | ✅ | string | **技能编码**。`upsertCapabilityInfo` 注册到 `tbl_skill_info`；落 `tbl_skill_invoke_log.cap_code`。缺失整条丢弃。 |
+| `capName` | ❌ | string | **技能名称**。落 `tbl_skill_info.cap_name` 与 `tbl_skill_invoke_log.cap_name`。 |
+| `capVersion` | ❌ | string | **技能版本号**。落 `tbl_skill_invoke_log.cap_version`，用于"按版本聚合调用量"。 |
+| `invokeStatus` | ❌ | int 0/1 | **调用成败**。1=成功 0=失败，默认 1。落 `tbl_skill_invoke_log.invoke_status`。 |
+| `durationMs` | ❌ | int | **调用耗时（毫秒）**。落 `tbl_skill_invoke_log.duration_ms`，用于"耗时分布 / P95"。 |
+| `responseCode` | ❌ | string | **响应码**（200 / 500 等）。落 `tbl_skill_invoke_log.response_code`，用于异常归因。 |
+
+> 后端写入 `tbl_skill_invoke_log`，并同步 `tbl_skill_client_usage`（`called=1`）。`capKind` 缺省 `SKILL`（由 `_skill_` 前缀推断），客户端不传。
 
 **完整示例（技能调用）：**
 ```jsonc
@@ -343,15 +346,15 @@ Content-Type: application/json
 
 #### 3.3.6 `local_plugin_upload` / `local_skill_upload` — 本地插件 / 技能上传（**业务使用**：注册能力目录含 cap_desc）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `capCode` | ✅ | string | 能力编码 |
-| `capKind` | ❌ | string | 缺省 `PLUGIN`（`_skill_` 前缀 → `SKILL`） |
-| `capName` | ✅ | string | 名称（落 `tbl_*_info.cap_name`） |
-| `capVersion` | ✅ | string | 版本号（落 `tbl_*_info.cap_version`） |
-| `capDesc` | ✅ | string ≤500 | 描述（落 `tbl_*_info.cap_description`），业务可查 |
+| `messageId` | ✅* | string | 幂等键，`uk_msg_id` 重放时跳过。详见 §3.3.0。 |
+| `capCode` | ✅ | string | **能力编码（注册主键）**。`upsertCapabilityInfoWithDesc` 按 `cap_code` UK 写入 / 更新 `tbl_*_info`，缺失无法注册。 |
+| `capName` | ✅ | string | **能力名称**。落 `tbl_*_info.cap_name`，业务能力列表直接展示。 |
+| `capVersion` | ✅ | string | **能力版本号**。落 `tbl_*_info.cap_version`。 |
+| `capDesc` | ✅ | string ≤500 | **能力描述**。落 `tbl_*_info.cap_description`（业务可查），原始明细同时留在 `tbl_track_events` 供审计。 |
 
-> 本地上传**业务使用**：`upsertCapabilityInfoWithDesc` 把 `capCode` / `capName` / `capVersion` / `capDesc` 写入 `tbl_*_info` 目录表，**业务能力列表可直接读取**。原始明细完整留在 `tbl_track_events` 供审计。**不写** `tbl_*_install_log`（不是"安装"）。
+> 本地上传**业务使用**：`upsertCapabilityInfoWithDesc` 把 `capCode` / `capName` / `capVersion` / `capDesc` 写入 `tbl_*_info` 目录表，**业务能力列表可直接读取**。原始明细完整留在 `tbl_track_events` 供审计。**不写** `tbl_*_install_log`（不是"安装"）。`capKind` 缺省 `PLUGIN` / `SKILL`（由 `entry_key` 前缀推断），客户端不传。
 
 **完整示例（本地插件上传）：**
 ```jsonc
@@ -381,13 +384,13 @@ Content-Type: application/json
 
 #### 3.3.7 `plugin_install_detail` / `skill_install_detail` — 插件 / 技能安装详情（**纯埋点**，不进业务表）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `capCode` | ✅ | string | 能力编码 |
-| `capKind` | ❌ | string | 缺省 `PLUGIN`（`_skill_` 前缀 → `SKILL`） |
-| `capNames` | ✅ | string[] | 客户端已安装/在用的**全量插件或技能名称清单**，纯埋点采集 |
+| `messageId` | ✅* | string | 幂等键，`uk_msg_id` 重放时跳过。详见 §3.3.0。 |
+| `capCode` | ❌ | string | **能力编码**。仅作审计标识，落 `tbl_track_events.entry_detail`；不参与安装成功率计算（不写 `tbl_*_install_log`）。 |
+| `capNames` | ✅ | string[] | **全量插件 / 技能名称清单**。客户端已安装/在用的全部能力名，纯埋点采集，落 `tbl_track_events.entry_detail` 供审计与"装机清单"分析。 |
 
-> 安装详情**纯埋点**：仅写入 `tbl_track_events.entry_detail`（审计），**不写** `tbl_*_install_log`、**不维护** `used` 快照。理由：`tbl_*_install_log` 保持"真实安装事件"语义，避免污染"安装成功率"公式（详见 §6 决策表）。
+> 安装详情**纯埋点**：仅写入 `tbl_track_events.entry_detail`（审计），**不写** `tbl_*_install_log`、**不维护** `used` 快照。理由：`tbl_*_install_log` 保持"真实安装事件"语义，避免污染"安装成功率"公式（详见 §6 决策表）。`capKind` 缺省 `PLUGIN` / `SKILL`（由 `entry_key` 前缀推断），客户端不传。
 
 **完整示例（插件安装详情，全量清单）：**
 ```jsonc
@@ -415,14 +418,14 @@ Content-Type: application/json
 
 #### 3.3.8 `client_app_download` — 客户端下载量（纯埋点，实时聚合）
 
-| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 含义（用途 / 落点） |
 |---|---|---|---|
-| `capCode` | ✅ | string | 固定 `client`（客户端应用），首次注册到 `tbl_plugin_info` 目录 |
-| `capKind` | ❌ | string | 缺省 `PLUGIN` |
-| `capName` | ✅ | string | 客户端应用名（如 `dsh-client`） |
-| `capVersion` | ✅ | string | 下载的版本号 |
+| `messageId` | ✅* | string | 幂等键，`uk_msg_id` 重放时跳过。详见 §3.3.0。 |
+| `capCode` | ✅ | string | **固定 `client`**。标识客户端应用，首次注册到 `tbl_plugin_info` 目录（`cap_code='client'`）。 |
+| `capName` | ✅ | string | **客户端应用名**（如 `dsh-client`）。落 `tbl_track_events.entry_detail`，用于"下载来源"标识。 |
+| `capVersion` | ✅ | string | **下载版本号**。落 `tbl_track_events.entry_detail`，用于"客户端下载版本分布"实时聚合（`GROUP BY capVersion`）。 |
 
-> 下载量**纯埋点**：仅写入 `tbl_track_events.entry_detail`（审计）。`capVersion` 用于"客户端下载版本分布"实时聚合（`GROUP BY capVersion` from `tbl_track_events`），**不写** `tbl_*_install_log`、不维护 used 快照。
+> 下载量**纯埋点**：仅写入 `tbl_track_events.entry_detail`（审计）。`capVersion` 用于"客户端下载版本分布"实时聚合（`GROUP BY capVersion` from `tbl_track_events`），**不写** `tbl_*_install_log`、不维护 used 快照。`capKind` 缺省 `PLUGIN`（由 `entry_key` 前缀推断），客户端不传。
 
 **完整示例（客户端下载）：**
 ```jsonc

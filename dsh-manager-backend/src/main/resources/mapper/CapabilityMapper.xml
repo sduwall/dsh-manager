@@ -151,7 +151,7 @@
                <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
                COALESCE(inv.cnt, 0) AS invokeCount,
                COALESCE(inv.users, 0) AS userCount,
-               CASE WHEN ins.cnt &gt; 0 THEN ROUND(COALESCE(inv.users, 0) * 100.0 / NULLIF(ins.cnt, 0), 1) ELSE 0 END AS useRatio
+               CASE WHEN ins.cnt &gt; 0 THEN ROUND(COALESCE(ins.success_cnt, 0) * 100.0 / NULLIF(ins.cnt, 0), 1) ELSE 0 END AS useRatio
         FROM <include refid="infoTbl"/> i
         LEFT JOIN (
             SELECT v.cap_code, COUNT(*) AS cnt,
@@ -168,7 +168,8 @@
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
-            SELECT l.cap_code, COUNT(*) AS cnt
+            SELECT l.cap_code, COUNT(*) AS cnt,
+                   SUM(CASE WHEN l.install_status = 1 THEN 1 ELSE 0 END) AS success_cnt
             FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
               <include refid="tenantL"/>
