@@ -1481,17 +1481,17 @@ curl -s "$BASE/api/v1/track/config?appId=dsh-client" -H "Authorization: Bearer $
     "version": 1756857000000,
     "events": [
       { "event": "user_feedback", "eventDesc": "用户反馈提交", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["rating", "content", "issueTypes", "contact", "clientVersion", "envInfo", "department"] },
-      { "event": "plugin_market_install", "eventDesc": "插件市场插件安装", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
-      { "event": "plugin_market_uninstall", "eventDesc": "插件市场插件卸载", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
-      { "event": "plugin_market_invoke", "eventDesc": "插件市场插件调用", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "invokeStatus", "durationMs", "responseCode"] },
-      { "event": "skillhub_skill_install", "eventDesc": "skillhub技能安装", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
-      { "event": "skillhub_skill_uninstall", "eventDesc": "skillhub技能卸载", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
-      { "event": "skillhub_skill_invoke", "eventDesc": "skillhub技能调用", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "invokeStatus", "durationMs", "responseCode"] },
-      { "event": "local_plugin_upload", "eventDesc": "本地插件上传", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "capDesc"] },
-      { "event": "local_skill_upload", "eventDesc": "本地技能上传", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "capDesc"] },
-      { "event": "plugin_install_detail", "eventDesc": "插件安装详情", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capNames"] },
-      { "event": "skill_install_detail", "eventDesc": "技能安装详情", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capNames"] },
-      { "event": "client_app_download", "eventDesc": "客户端下载量", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "version"] }
+      { "event": "plugin_market_install", "eventDesc": "插件市场插件安装", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capVersion", "installStatus"] },
+      { "event": "plugin_market_uninstall", "eventDesc": "插件市场插件卸载", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capVersion"] },
+      { "event": "plugin_market_invoke", "eventDesc": "插件市场插件调用", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capVersion", "invokeStatus", "durationMs", "responseCode"] },
+      { "event": "skillhub_skill_install", "eventDesc": "skillhub技能安装", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capVersion", "installStatus"] },
+      { "event": "skillhub_skill_uninstall", "eventDesc": "skillhub技能卸载", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capVersion"] },
+      { "event": "skillhub_skill_invoke", "eventDesc": "skillhub技能调用", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capVersion", "invokeStatus", "durationMs", "responseCode"] },
+      { "event": "local_plugin_upload", "eventDesc": "本地插件上传", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capName", "capVersion", "capDesc"] },
+      { "event": "local_skill_upload", "eventDesc": "本地技能上传", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capName", "capVersion", "capDesc"] },
+      { "event": "plugin_install_detail", "eventDesc": "插件安装详情", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capNames"] },
+      { "event": "skill_install_detail", "eventDesc": "技能安装详情", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capNames"] },
+      { "event": "client_app_download", "eventDesc": "客户端下载量", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["version"] }
     ]
   }
 }

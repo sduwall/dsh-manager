@@ -191,7 +191,7 @@ Content-Type: application/json
 | `capKind` | ❌ | string | 缺省 `PLUGIN`（也可显式写） |
 | `capName` | ❌ | string | 名称，注册时写入 |
 | `capVersion` | ❌ | string | 版本号 |
-| `installStatus` | ❌ | int 0/1 | 1-成功 0-失败，默认 1 |
+| `installStatus` | ❌ | int 0/1 | 仅 `plugin_market_install`：1-成功 0-失败，默认 1；卸载事件无需传 |
 
 > 安装 / 卸载由 `entry_key` 后缀决定（`_uninstall` → 卸载，置 `used=0`）；`installAction` 字段无需传。
 
@@ -272,7 +272,7 @@ Content-Type: application/json
 | `capKind` | ❌ | string | 缺省 `SKILL`（由 `entry_key` 含 `_skill_` 推断） |
 | `capName` | ❌ | string | 名称，注册时写入 |
 | `capVersion` | ❌ | string | 版本号 |
-| `installStatus` | ❌ | int 0/1 | 1-成功 0-失败，默认 1 |
+| `installStatus` | ❌ | int 0/1 | 仅 `skillhub_skill_install`：1-成功 0-失败，默认 1；卸载事件无需传 |
 
 **完整示例（技能安装）：**
 ```jsonc
@@ -541,7 +541,6 @@ class TrackClient {
   skillhubUninstall(cap: { code: string; name?: string; version: string }) {
     return this.track('skillhub_skill_uninstall', {
       capCode: cap.code, capKind: 'SKILL', capName: cap.name, capVersion: cap.version,
-      installStatus: 1,
     });
   }
 
