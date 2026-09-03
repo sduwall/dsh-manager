@@ -79,3 +79,27 @@ logging:
   level:
     root: INFO
     com.dsh.manager: INFO
+
+# ===== DSH 业务配置（原公共 application.yml 的 dsh: 段，已下放至各环境） =====
+dsh:
+  release:
+    new-flag-days: 14
+    cache-ttl: 10m
+    max-list-size: 500
+  feedback:
+    idempotent-window-minutes: 30
+  rate-limit:
+    key-prefix: "dsh:ratelimit:"
+    refresh-interval: 2m
+    counter-cleanup-interval: 5m
+    redis-channel: "dsh:ratelimit:refresh"
+    setting-channel: "dsh:ratelimit:setting:refresh"
+    fallback: DB
+    node-count: 1
+  track:
+    max-batch-size: 20
+    consume-batch-size: 20
+    consume-max-loops: 50
+    retention-days: 90
+    clean-batch-size: 1000
+    config-cache-ttl: 5m

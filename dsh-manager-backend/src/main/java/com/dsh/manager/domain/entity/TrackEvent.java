@@ -9,6 +9,10 @@ import java.time.LocalDateTime;
  *
  * <p>只追加不更新：上报接口批量 {@code INSERT IGNORE}（{@code uk_msg_id} 保证幂等），
  * 业务消费任务按自增 {@code id} 顺序增量读取，看板禁止直接查询本表。
+ *
+ * <p>列名与 {@code TrackEventMapper.xml} 的别名/列清单严格对应：
+ * {@code entry_key} 原 event，{@code entry_detail} 原 properties，幂等键 {@code message_id}
+ * 由 {@code entry_detail.messageId} 解析填充。
  */
 @Data
 public class TrackEvent {
@@ -16,14 +20,14 @@ public class TrackEvent {
     /** 自增主键，消费位点依据 */
     private Long id;
 
-    /** 客户端 UUID，幂等键 */
+    /** 客户端 UUID，幂等键（由 entry_detail.messageId 填充） */
     private String messageId;
 
     /** Segment 类型：track/page/identify/screen */
     private String type;
 
-    /** 事件名 */
-    private String event;
+    /** 事件名（原 event） */
+    private String entryKey;
 
     private String appId;
     private String userId;
@@ -45,8 +49,8 @@ public class TrackEvent {
     /** 公共上下文 JSON 文本 */
     private String context;
 
-    /** 业务自定义维度 JSON 文本 */
-    private String properties;
+    /** 业务自定义维度 JSON 文本（原 properties） */
+    private String entryDetail;
 
     /** 服务端落库时间 */
     private LocalDateTime createTime;

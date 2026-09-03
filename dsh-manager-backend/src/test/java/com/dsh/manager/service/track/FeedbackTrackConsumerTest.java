@@ -50,12 +50,12 @@ class FeedbackTrackConsumerTest {
         TrackEvent row = new TrackEvent();
         row.setId(id);
         row.setMessageId("msg-" + id);
-        row.setEvent("feedback_submit");
+        row.setEntryKey("user_feedback");
         row.setUserId("u1");
         row.setUserName("张三");
         row.setTenantId("t1");
         row.setClientIp("10.0.0.1");
-        row.setProperties(properties);
+        row.setEntryDetail(properties);
         return row;
     }
 

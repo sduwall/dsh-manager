@@ -1,5 +1,6 @@
 package com.dsh.manager.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
@@ -7,22 +8,22 @@ import lombok.Data;
 /**
  * 单条埋点事件（Segment 协议）。
  *
- * <p>{@code context} 存放公共设备/页面维度，{@code properties} 存放业务自定义维度；
- * 新增维度直接往 JSON 里追加字段即可，上报接口无需改动。
+ * <p>顶层字段为公共维度；业务维度统一放进 {@code entryDetail}（原 properties）。
+ * 事件名统一用 {@code entryKey}（原 event）；幂等键 {@code messageId} 不再作为顶层字段，
+ * 而是必须写在 {@code entryDetail.messageId} 内，服务端据此做幂等（唯一索引 uk_msg_id）。
+ *
+ * <p>新增业务维度直接往 {@code entryDetail} 追加 JSON 字段即可，上报接口无需改动。
  */
 @Data
 public class TrackEventDTO {
 
-    /** 客户端生成的 UUID，服务端据此做幂等（唯一索引 uk_msg_id） */
-    @NotBlank(message = "messageId 不能为空")
-    private String messageId;
-
     /** Segment 类型：track/page/identify/screen，缺省 track */
     private String type;
 
-    /** 事件名 */
-    @NotBlank(message = "event 不能为空")
-    private String event;
+    /** 事件名（原 event），如 user_feedback / plugin_market_install ... */
+    @NotBlank(message = "entryKey 不能为空")
+    @JsonProperty("entry_key")
+    private String entryKey;
 
     /** 应用标识，与 /v1/track/config 的 appId 对应 */
     private String appId;
@@ -55,6 +56,7 @@ public class TrackEventDTO {
     /** 公共上下文：设备/页面/版本等 */
     private JsonNode context;
 
-    /** 业务自定义维度 */
-    private JsonNode properties;
+    /** 业务自定义维度（原 properties）；必须包含 messageId 字段作为幂等键 */
+    @JsonProperty("entry_detail")
+    private JsonNode entryDetail;
 }

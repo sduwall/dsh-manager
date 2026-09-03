@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS tbl_track_events (
   id            BIGINT       NOT NULL AUTO_INCREMENT,
   message_id    VARCHAR(64)  NOT NULL COMMENT '客户端 UUID 幂等键',
   dsh_type      VARCHAR(32)  DEFAULT NULL COMMENT 'Segment 类型 track/page/identify/screen',
-  dsh_event     VARCHAR(128) NOT NULL COMMENT '事件名',
+  entry_key     VARCHAR(128) NOT NULL COMMENT '事件名(entry_key，原 event)',
   app_id        VARCHAR(64)  DEFAULT NULL,
   user_id       VARCHAR(64)  DEFAULT NULL,
   user_name     VARCHAR(64)  DEFAULT NULL,

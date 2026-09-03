@@ -24,9 +24,17 @@ import java.util.List;
  * {@code tbl_plugin_invoke_log} /{@code tbl_skill_install_log} / {@code tbl_skill_invoke_log}，
  * 与既有上传接口写入的是同一批表，看板查询逻辑完全复用。
  *
- * <p>消费方式：按 {@code tbl_track_events.id} 递增，每批 {@code consume-batch-size}（默认 20）行，
- * 位点存 {@code tbl_track_consumer_offset}，断点续消费；单批处理完立即推进位点，
- * 常驻内存只有一批数据，与埋点总量无关，适配小内存服务。
+ * <p>事件名（entry_key）细分 10 类，本消费者统一处理（user_feedback 由 FeedbackTrackConsumer 处理）：
+ * <ul>
+ *   <li>plugin_market_install / plugin_market_uninstall / plugin_market_invoke</li>
+ *   <li>skillhub_skill_install / skillhub_skill_uninstall / skillhub_skill_invoke</li>
+ *   <li>local_plugin_upload / local_skill_upload（仅注册能力目录，不写日志）</li>
+ *   <li>plugin_install_detail / skill_install_detail（富化安装事件，详情留 entry_detail）</li>
+ * </ul>
+ *
+ * <p>capKind 由 entry_key 前缀推断（含 _skill_ → SKILL，其余 → PLUGIN）；properties 内的
+ * capKind 仅作覆盖。消费方式：按 {@code tbl_track_events.id} 递增，每批 {@code consume-batch-size}
+ * 行，位点存 {@code tbl_track_consumer_offset}。
  */
 @Slf4j
 @Service
@@ -36,11 +44,12 @@ public class CapabilityTrackConsumer {
     /** 位点名，与 tbl_track_consumer_offset.consumer_name 对应 */
     public static final String CONSUMER_NAME = "capability_dashboard";
 
-    /** 安装/卸载事件名 */
-    private static final String EVENT_INSTALL = "capability_install";
-    /** 调用事件名 */
-    private static final String EVENT_INVOKE = "capability_invoke";
-    private static final List<String> EVENTS = List.of(EVENT_INSTALL, EVENT_INVOKE);
+    /** 能力相关埋点事件名（共 10 个；user_feedback 由 FeedbackTrackConsumer 处理） */
+    private static final List<String> EVENTS = List.of(
+            "plugin_market_install", "plugin_market_uninstall", "plugin_market_invoke",
+            "skillhub_skill_install", "skillhub_skill_uninstall", "skillhub_skill_invoke",
+            "local_plugin_upload", "local_skill_upload",
+            "plugin_install_detail", "skill_install_detail");
 
     private static final String KIND_SKILL = "SKILL";
     private static final String KIND_PLUGIN = "PLUGIN";
@@ -85,57 +94,30 @@ public class CapabilityTrackConsumer {
         return total;
     }
 
-    /** 单条埋点解析后写回原有日志表：先注册目录，再插明细。 */
+    /** 单条埋点解析后写回原有日志表：先注册目录，再按 entry_key 分流安装/卸载/调用/上传。 */
     private void writeBack(TrackEvent row) {
-        JsonNode props = readJson(row.getProperties());
+        String entryKey = row.getEntryKey();
+        JsonNode props = readJson(row.getEntryDetail());
         String capCode = text(props, "capCode");
         if (capCode == null || capCode.isEmpty()) {
             return;
         }
-        String capKind = KIND_SKILL.equalsIgnoreCase(text(props, "capKind")) ? KIND_SKILL : KIND_PLUGIN;
+        String capKind = KIND_SKILL.equalsIgnoreCase(text(props, "capKind")) ? KIND_SKILL : kindOf(entryKey);
         String capName = text(props, "capName");
         String capVersion = text(props, "capVersion");
         String eventTime = format(row.getEventTime());
 
+        // 所有能力事件都先确保目录存在
         capabilityMapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
 
-        if (EVENT_INSTALL.equals(row.getEvent())) {
-            CapabilityInstallUpload d = new CapabilityInstallUpload();
-            d.setMessageId(row.getMessageId());
-            d.setCapCode(capCode);
-            d.setCapName(capName);
-            d.setCapKind(capKind);
-            d.setCapVersion(capVersion);
-            d.setTenant(nullToEmpty(row.getTenantId()));
-            d.setUserId(row.getUserId());
-            d.setUserName(row.getUserName());
-            d.setClientId(row.getClientId());
-            d.setClientIp(row.getClientIp());
-            // installAction: 1-安装 0-卸载；缺省按安装
-            int action = intVal(props, "installAction", 1);
-            d.setInstallAction(action);
-            d.setInstallStatus(intVal(props, "installStatus", 1));
-            d.setInstallTime(eventTime);
-            if (action == 0) {
-                d.setUninstallTime(eventTime);
-            }
-            capabilityMapper.insertInstallLog(d);
-            // 同步维护「当前在用」快照：安装=置 1，卸载=置 0（installAction 缺省按安装）
-            capabilityMapper.upsertClientUsageValue(capCode, capKind, row.getClientId(), capVersion,
-                    row.getTenantId(), row.getUserId(), row.getUserName(), row.getClientIp(),
-                    "used", action == 0 ? 0 : 1);
-        } else if (EVENT_INVOKE.equals(row.getEvent())) {
+        // 本地上传：仅注册能力目录（upsertCapabilityInfo 已做），不写日志；原始明细留 tbl_track_events 审计
+        if (entryKey.endsWith("_upload")) {
+            return;
+        }
+
+        if (entryKey.endsWith("_invoke")) {
             CapabilityInvokeUpload d = new CapabilityInvokeUpload();
-            d.setMessageId(row.getMessageId());
-            d.setCapCode(capCode);
-            d.setCapName(capName);
-            d.setCapKind(capKind);
-            d.setCapVersion(capVersion);
-            d.setTenant(nullToEmpty(row.getTenantId()));
-            d.setUserId(row.getUserId());
-            d.setUserName(row.getUserName());
-            d.setClientId(row.getClientId());
-            d.setClientIp(row.getClientIp());
+            applyCommon(d, row, capCode, capName, capKind, capVersion);
             d.setInvokeStatus(intVal(props, "invokeStatus", 1));
             d.setDurationMs(intOrNull(props, "durationMs"));
             d.setResponseCode(text(props, "responseCode"));
@@ -145,7 +127,61 @@ public class CapabilityTrackConsumer {
             capabilityMapper.upsertClientUsageValue(capCode, capKind, row.getClientId(), capVersion,
                     row.getTenantId(), row.getUserId(), row.getUserName(), row.getClientIp(),
                     "called", 1);
+            return;
         }
+
+        // 其余：安装 / 卸载 / 安装详情 → 安装日志
+        boolean uninstall = entryKey.endsWith("_uninstall");
+        int insOp = uninstall ? 0 : 1;
+        int installStatus = intVal(props, "installStatus", 1);
+        CapabilityInstallUpload d = new CapabilityInstallUpload();
+        applyCommon(d, row, capCode, capName, capKind, capVersion);
+        d.setInstallAction(insOp);
+        d.setInstallStatus(installStatus);
+        d.setInstallTime(eventTime);
+        if (uninstall) {
+            d.setUninstallTime(eventTime);
+        }
+        capabilityMapper.insertInstallLog(d);
+        // 同步维护「当前在用」快照：成功安装=置 1，卸载或安装失败=置 0
+        int used = (!uninstall && installStatus == 1) ? 1 : 0;
+        capabilityMapper.upsertClientUsageValue(capCode, capKind, row.getClientId(), capVersion,
+                row.getTenantId(), row.getUserId(), row.getUserName(), row.getClientIp(),
+                "used", used);
+    }
+
+    /** 公共字段填充（安装/调用共用）。 */
+    private void applyCommon(CapabilityInstallUpload d, TrackEvent row, String capCode, String capName,
+                             String capKind, String capVersion) {
+        d.setMessageId(row.getMessageId());
+        d.setCapCode(capCode);
+        d.setCapName(capName);
+        d.setCapKind(capKind);
+        d.setCapVersion(capVersion);
+        d.setTenant(nullToEmpty(row.getTenantId()));
+        d.setUserId(row.getUserId());
+        d.setUserName(row.getUserName());
+        d.setClientId(row.getClientId());
+        d.setClientIp(row.getClientIp());
+    }
+
+    private void applyCommon(CapabilityInvokeUpload d, TrackEvent row, String capCode, String capName,
+                             String capKind, String capVersion) {
+        d.setMessageId(row.getMessageId());
+        d.setCapCode(capCode);
+        d.setCapName(capName);
+        d.setCapKind(capKind);
+        d.setCapVersion(capVersion);
+        d.setTenant(nullToEmpty(row.getTenantId()));
+        d.setUserId(row.getUserId());
+        d.setUserName(row.getUserName());
+        d.setClientId(row.getClientId());
+        d.setClientIp(row.getClientIp());
+    }
+
+    /** 由 entry_key 推断 capKind：含 _skill_ 视为 SKILL，其余 PLUGIN。 */
+    private String kindOf(String entryKey) {
+        return entryKey != null && entryKey.contains("_skill_") ? KIND_SKILL : KIND_PLUGIN;
     }
 
     private String format(LocalDateTime time) {
@@ -163,7 +199,7 @@ public class CapabilityTrackConsumer {
         try {
             return objectMapper.readTree(json);
         } catch (Exception e) {
-            log.warn("[Track] properties 解析失败，跳过该维度: {}", e.getMessage());
+            log.warn("[Track] entry_detail 解析失败，跳过该维度: {}", e.getMessage());
             return null;
         }
     }

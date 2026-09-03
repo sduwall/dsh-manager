@@ -25,7 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET  /api/v1/track/config?appId=xxx} — SDK 低频拉取事件开关/采样率/维度白名单</li>
  * </ul>
  *
- * <p>新增业务维度直接往 properties 追加 JSON 字段即可，本接口无需改动。
+ * <p>每条事件用 {@code entryKey} 标识事件名（原 event），业务维度统一放进 {@code entryDetail}
+ * （原 properties，且必须包含 {@code messageId} 作为幂等键）；新增维度直接往
+ * {@code entryDetail} 追加 JSON 字段即可，本接口无需改动。
  */
 @RestController
 @RequestMapping("/api/v1/track")

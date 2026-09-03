@@ -95,11 +95,20 @@ public class TrackService {
         if (clientIp == null || clientIp.isEmpty()) {
             throw new ParamValidateException("clientIp 不能为空");
         }
+        // messageId 已移出顶层，必须位于 entry_detail 内（幂等键）
+        JsonNode entryDetail = dto.getEntryDetail();
+        if (entryDetail == null || entryDetail.isNull()) {
+            throw new ParamValidateException("entry_detail 不能为空");
+        }
+        String messageId = textOf(entryDetail.get("messageId"));
+        if (messageId == null || messageId.isEmpty()) {
+            throw new ParamValidateException("entry_detail.messageId 不能为空");
+        }
 
         TrackEvent e = new TrackEvent();
-        e.setMessageId(cut(dto.getMessageId(), MAX_ID_LEN));
+        e.setMessageId(cut(messageId, MAX_ID_LEN));
         e.setType(cut(defaultIfBlank(dto.getType(), DEFAULT_TYPE), MAX_TYPE_LEN));
-        e.setEvent(cut(dto.getEvent(), MAX_NAME_LEN));
+        e.setEntryKey(cut(dto.getEntryKey(), MAX_NAME_LEN));
         e.setAppId(cut(dto.getAppId(), MAX_NAME_LEN));
         e.setUserId(cut(dto.getUserId(), MAX_ID_LEN));
         e.setUserName(cut(dto.getUserName(), MAX_NAME_LEN));
@@ -110,8 +119,17 @@ public class TrackService {
         e.setAnonymousId(cut(dto.getAnonymousId(), MAX_ID_LEN));
         e.setEventTime(parseTime(dto.getTimestamp()));
         e.setContext(toJsonText(dto.getContext()));
-        e.setProperties(toJsonText(dto.getProperties()));
+        e.setEntryDetail(toJsonText(dto.getEntryDetail()));
         return e;
+    }
+
+    /** 取 JSON 文本字段并去空格；null/空返回 null。 */
+    private String textOf(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        String s = node.asText();
+        return s == null ? null : s.trim();
     }
 
     /** 事件时间：解析失败或缺省时取服务端当前时间，避免整批因单条脏时间失败。 */

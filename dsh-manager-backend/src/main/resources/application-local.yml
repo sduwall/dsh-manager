@@ -67,3 +67,32 @@ logging:
   level:
     root: INFO
     com.dsh.manager: INFO
+
+# ===== DSH 业务配置（原公共 application.yml 的 dsh: 段，已下放至各环境） =====
+dsh:
+  release:
+    # 发布时间在该天数内的版本标记为「新版本」（NEW 角标）
+    new-flag-days: 14
+    # 最新版本缓存 TTL（仅 redis.enabled=true 时生效）
+    cache-ttl: 10m
+    # 单次查询参与排序/分页的版本条数上限
+    max-list-size: 500
+  feedback:
+    # 幂等窗口（分钟）：同一 fingerprint 在该窗口内重复提交直接返回原记录
+    idempotent-window-minutes: 30
+  rate-limit:
+    key-prefix: "dsh:ratelimit:"
+    refresh-interval: 2m
+    counter-cleanup-interval: 5m
+    redis-channel: "dsh:ratelimit:refresh"
+    setting-channel: "dsh:ratelimit:setting:refresh"
+    fallback: DB
+    node-count: 1
+  track:
+    # 埋点系统（纯 MySQL，无 MQ/内存队列）
+    max-batch-size: 20
+    consume-batch-size: 20
+    consume-max-loops: 50
+    retention-days: 90
+    clean-batch-size: 1000
+    config-cache-ttl: 5m

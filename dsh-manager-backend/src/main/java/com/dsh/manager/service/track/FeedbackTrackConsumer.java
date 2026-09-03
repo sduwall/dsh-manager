@@ -36,8 +36,8 @@ public class FeedbackTrackConsumer {
     /** 位点名，与 tbl_track_consumer_offset.consumer_name 对应 */
     public static final String CONSUMER_NAME = "feedback_collect";
 
-    /** 反馈提交事件名 */
-    private static final String EVENT_SUBMIT = "feedback_submit";
+    /** 反馈提交事件名（entry_key） */
+    private static final String EVENT_SUBMIT = "user_feedback";
     private static final List<String> EVENTS = List.of(EVENT_SUBMIT);
 
     /** 与 FeedbackService.submit 保持一致的字段长度上限 */
@@ -89,7 +89,7 @@ public class FeedbackTrackConsumer {
 
     /** 单条埋点解析后写入反馈表；评分非法直接丢弃，不阻塞位点推进。 */
     private void writeBack(TrackEvent row) {
-        JsonNode props = readJson(row.getProperties());
+        JsonNode props = readJson(row.getEntryDetail());
         RatingLevel level = RatingLevel.of(intOrNull(props, "rating"));
         if (level == null) {
             log.warn("[Track] 反馈埋点评分非法，跳过 messageId={}", row.getMessageId());

@@ -169,7 +169,7 @@ mvn -o test -Dtest=ApiRateLimitInterceptorTest,DbRateCounterTest,DelegatingRateC
 
 | 场景 | 预期 |
 |---|---|
-| 解析 feedback_submit 事件 | `properties` 中的 `rating/content/issueTypes/contact` 正确映射到 `Feedback` 实体 |
+| 解析 user_feedback 事件 | `entry_detail` 中的 `rating/content/issueTypes/contact` 正确映射到 `Feedback` 实体 |
 | 非法/缺失字段容错 | 缺 `rating`、`content` 超长、`issueTypes` 非法时按规则降级（截断/跳过），不抛异常中断整批 |
 | 位点推进 | 成功消费后 `tbl_track_consumer_offset.last_read_id` 推进；异常时保留原位点 |
 
@@ -1378,10 +1378,10 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST "$BASE/api/v1/track" \
 curl -s -X POST "$BASE/api/v1/track" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"batch":[
-    {"messageId":"MSG-PLUGIN-INSTALL-001","type":"track","event":"capability_install","appId":"dsh-console","userId":"u-test-01","userName":"验证用户","tenantId":"t-test","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:30:00","context":{"os":"Windows","version":"9.9.0-curl"},"properties":{"capCode":"cap-plugin-01","capKind":"PLUGIN","capName":"安全扫描","capVersion":"2.3.1","installAction":1,"installStatus":1}},
-    {"messageId":"MSG-PLUGIN-INVOKE-001","type":"track","event":"capability_invoke","appId":"dsh-console","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:31:00","properties":{"capCode":"cap-plugin-01","capKind":"PLUGIN","invokeStatus":1,"durationMs":320,"responseCode":"200"}},
-    {"messageId":"MSG-SKILL-INSTALL-001","type":"track","event":"capability_install","appId":"dsh-console","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:32:00","properties":{"capCode":"cap-skill-01","capKind":"SKILL","capName":"智能问答","installAction":1,"installStatus":1}},
-    {"messageId":"MSG-SKILL-INVOKE-001","type":"track","event":"capability_invoke","appId":"dsh-console","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:33:00","properties":{"capCode":"cap-skill-01","capKind":"SKILL","invokeStatus":1,"durationMs":150,"responseCode":"200"}}
+    {"type":"track","entry_key":"plugin_market_install","appId":"dsh-console","userId":"u-test-01","userName":"验证用户","tenantId":"t-test","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:30:00","context":{"os":"Windows","version":"9.9.0-curl"},"entry_detail":{"messageId":"MSG-PLUGIN-INSTALL-001","capCode":"cap-plugin-01","capKind":"PLUGIN","capName":"安全扫描","capVersion":"2.3.1","installAction":1,"installStatus":1}},
+    {"type":"track","entry_key":"plugin_market_invoke","appId":"dsh-console","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:31:00","entry_detail":{"messageId":"MSG-PLUGIN-INVOKE-001","capCode":"cap-plugin-01","capKind":"PLUGIN","invokeStatus":1,"durationMs":320,"responseCode":"200"}},
+    {"type":"track","entry_key":"skillhub_skill_install","appId":"dsh-console","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:32:00","entry_detail":{"messageId":"MSG-SKILL-INSTALL-001","capCode":"cap-skill-01","capKind":"SKILL","capName":"智能问答","installAction":1,"installStatus":1}},
+    {"type":"track","entry_key":"skillhub_skill_invoke","appId":"dsh-console","clientId":"client-curl-01","clientIp":"127.0.0.1","timestamp":"2026-09-03 09:33:00","entry_detail":{"messageId":"MSG-SKILL-INVOKE-001","capCode":"cap-skill-01","capKind":"SKILL","invokeStatus":1,"durationMs":150,"responseCode":"200"}}
   ]}'
 ```
 
@@ -1398,7 +1398,7 @@ curl -s -X POST "$BASE/api/v1/track" \
 ```bash
 curl -s -X POST "$BASE/api/v1/track" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"batch":[{"messageId":"MSG-PLUGIN-INSTALL-001","type":"track","event":"capability_install","appId":"dsh-console","clientId":"client-curl-01","clientIp":"127.0.0.1","properties":{"capCode":"cap-plugin-01","capKind":"PLUGIN","installAction":1,"installStatus":1}}]}'
+  -d '{"batch":[{"type":"track","entry_key":"plugin_market_install","clientId":"client-curl-01","clientIp":"127.0.0.1","entry_detail":{"messageId":"MSG-PLUGIN-INSTALL-001","capCode":"cap-plugin-01","capKind":"PLUGIN","installAction":1,"installStatus":1}}]}'
 ```
 
 **预期** HTTP 202，`code=0`。
@@ -1419,20 +1419,20 @@ curl -s -X POST "$BASE/api/v1/track" \
 { "code": 40001, "message": "batch 不能为空", "data": null }
 ```
 
-#### TR-05 参数校验：messageId / event / clientId 缺失
+#### TR-05 参数校验：entry_key / clientId / entry_detail.messageId 缺失
 
 ```bash
 curl -s -X POST "$BASE/api/v1/track" -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"batch":[{"event":"capability_invoke","clientId":"c1"}]}'
+  -d '{"batch":[{"entry_detail":{"messageId":"m1"},"clientId":"c1"}]}'
 
 curl -s -X POST "$BASE/api/v1/track" -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"batch":[{"messageId":"m1","clientId":"c1"}]}'
+  -d '{"batch":[{"entry_key":"plugin_market_invoke","entry_detail":{"messageId":"m1"}}]}'
 
 curl -s -X POST "$BASE/api/v1/track" -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"batch":[{"messageId":"m1","event":"capability_invoke"}]}'
+  -d '{"batch":[{"entry_key":"plugin_market_invoke","clientId":"c1","entry_detail":{"capCode":"x"}}]}'
 ```
 
 **预期** 依次为 HTTP 200
@@ -1448,7 +1448,7 @@ curl -s -X POST "$BASE/api/v1/track" -H "Authorization: Bearer $TOKEN" \
 ```bash
 curl -s -X POST "$BASE/api/v1/track" -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"batch\":[$(for i in $(seq 1 21); do printf '{"messageId":"MSG-%s","event":"e","clientId":"c1"},' $i; done | sed 's/,$//')]}"
+  -d "{\"batch\":[$(for i in $(seq 1 21); do printf '{"entry_key":"e","clientId":"c1","entry_detail":{"messageId":"MSG-%s"}},' $i; done | sed 's/,$//')]}"
 ```
 
 **预期** HTTP 200
@@ -1474,9 +1474,17 @@ curl -s "$BASE/api/v1/track/config?appId=dsh-client" -H "Authorization: Bearer $
     "appId": "dsh-client",
     "version": 1756857000000,
     "events": [
-      { "event": "capability_install", "eventDesc": "技能/插件安装卸载", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capKind", "capVersion", "installAction", "installStatus"] },
-      { "event": "capability_invoke", "eventDesc": "技能/插件调用", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capName", "capKind", "capVersion", "invokeStatus", "durationMs", "responseCode"] },
-      { "event": "feedback_submit", "eventDesc": "用户反馈提交", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["rating", "content", "issueTypes", "contact", "clientVersion", "envInfo", "department"] }
+      { "event": "user_feedback", "eventDesc": "用户反馈提交", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["rating", "content", "issueTypes", "contact", "clientVersion", "envInfo", "department"] },
+      { "event": "plugin_market_install", "eventDesc": "插件市场插件安装", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
+      { "event": "plugin_market_uninstall", "eventDesc": "插件市场插件卸载", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
+      { "event": "plugin_market_invoke", "eventDesc": "插件市场插件调用", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "invokeStatus", "durationMs", "responseCode"] },
+      { "event": "skillhub_skill_install", "eventDesc": "skillhub技能安装", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
+      { "event": "skillhub_skill_uninstall", "eventDesc": "skillhub技能卸载", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus"] },
+      { "event": "skillhub_skill_invoke", "eventDesc": "skillhub技能调用", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "invokeStatus", "durationMs", "responseCode"] },
+      { "event": "local_plugin_upload", "eventDesc": "本地插件上传", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "packageUrl", "filePath", "fileSize", "uploader"] },
+      { "event": "local_skill_upload", "eventDesc": "本地技能上传", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "packageUrl", "filePath", "fileSize", "uploader"] },
+      { "event": "plugin_install_detail", "eventDesc": "插件安装详情", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus", "dependsOn", "sizeBytes", "installPath", "errorMessage", "durationMs"] },
+      { "event": "skill_install_detail", "eventDesc": "技能安装详情", "enabled": true, "sampleRate": 1.0000, "allowDimensions": ["capCode", "capKind", "capName", "capVersion", "installStatus", "dependsOn", "sizeBytes", "installPath", "errorMessage", "durationMs"] }
     ]
   }
 }
@@ -1531,7 +1539,7 @@ curl -s -X POST "$BASE/api/v1/admin/track-config/create" -H "Content-Type: appli
   -d '{"event":"e","sampleRate":0.5}'
 
 curl -s -X POST "$BASE/api/v1/admin/track-config/create" -H "Content-Type: application/json" \
-  -d '{"appId":"dsh-client","event":"capability_install","sampleRate":1}'
+  -d '{"appId":"dsh-client","event":"plugin_market_install","sampleRate":1}'
 
 curl -s -X POST "$BASE/api/v1/admin/track-config/create" -H "Content-Type: application/json" \
   -d '{"appId":"dsh-client","event":"e2","sampleRate":1.5}'

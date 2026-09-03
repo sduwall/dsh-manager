@@ -283,13 +283,29 @@ ON DUPLICATE KEY UPDATE `remark` = VALUES(`remark`);
 
 INSERT INTO `tbl_track_config` (`app_id`, `dsh_event`, `event_desc`, `enabled`, `sample_rate`, `allow_dimensions`)
 VALUES
-    ('dsh-client', 'capability_install', '技能/插件安装卸载', 1, 1.0000,
-     JSON_ARRAY('capCode', 'capName', 'capKind', 'capVersion', 'installAction', 'installStatus')),
-    ('dsh-client', 'capability_invoke', '技能/插件调用', 1, 1.0000,
-     JSON_ARRAY('capCode', 'capName', 'capKind', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode')),
-    ('dsh-client', 'feedback_submit', '用户反馈提交', 1, 1.0000,
-     JSON_ARRAY('rating', 'content', 'issueTypes', 'contact', 'clientVersion', 'envInfo', 'department'))
-ON DUPLICATE KEY UPDATE `event_desc` = VALUES(`event_desc`);
+    ('dsh-client', 'user_feedback', '用户反馈提交', 1, 1.0000,
+     JSON_ARRAY('rating', 'content', 'issueTypes', 'contact', 'clientVersion', 'envInfo', 'department')),
+    ('dsh-client', 'plugin_market_install', '插件市场插件安装', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus')),
+    ('dsh-client', 'plugin_market_uninstall', '插件市场插件卸载', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus')),
+    ('dsh-client', 'plugin_market_invoke', '插件市场插件调用', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode')),
+    ('dsh-client', 'skillhub_skill_install', 'skillhub技能安装', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus')),
+    ('dsh-client', 'skillhub_skill_uninstall', 'skillhub技能卸载', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus')),
+    ('dsh-client', 'skillhub_skill_invoke', 'skillhub技能调用', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode')),
+    ('dsh-client', 'local_plugin_upload', '本地插件上传', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'packageUrl', 'filePath', 'fileSize', 'uploader')),
+    ('dsh-client', 'local_skill_upload', '本地技能上传', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'packageUrl', 'filePath', 'fileSize', 'uploader')),
+    ('dsh-client', 'plugin_install_detail', '插件安装详情', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus', 'dependsOn', 'sizeBytes', 'installPath', 'errorMessage', 'durationMs')),
+    ('dsh-client', 'skill_install_detail', '技能安装详情', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus', 'dependsOn', 'sizeBytes', 'installPath', 'errorMessage', 'durationMs'))
+ON DUPLICATE KEY UPDATE `event_desc` = VALUES(`event_desc`), `allow_dimensions` = VALUES(`allow_dimensions`);
 
 
 -- =============================================================================
