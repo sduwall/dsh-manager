@@ -3,6 +3,7 @@
 -- 24 个能力（12 插件入 tbl_plugin_info + 12 技能入 tbl_skill_info），
 -- 并向 4 张事件日志表分别生成近 120 天安装/调用事件（cap_version 快照）。
 -- 安装成功率约 95%、调用成功率约 97%，以保证 useRatio / 环比有合理数值。
+-- 注意：MySQL 5.7.28 不支持 CTE（WITH ... AS），日期序列改用派生表生成。
 -- =====================================================================
 
 -- 1) 插件原信息
@@ -36,103 +37,116 @@ INSERT INTO tbl_skill_info (cap_code, cap_name, cap_version, cap_description) VA
 ('cap-skill-12','日程安排', '1.0.0','智能日程编排');
 
 -- 3) 插件安装事件日志（近 120 天，每能力约 2-3 条/天）
+-- 5.7 兼容：日期序列由数字辅助派生表生成（0..119 天）
 INSERT INTO tbl_plugin_install_log
   (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, create_time)
-WITH RECURSIVE dates(d) AS (
-  SELECT CURDATE() - INTERVAL 119 DAY
-  UNION ALL
-  SELECT d + INTERVAL 1 DAY FROM dates WHERE d < CURDATE()
-),
-nums(n) AS (SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4),
-caps AS (SELECT cap_code, cap_version FROM tbl_plugin_info)
 SELECT
   c.cap_code,
   c.cap_version,
-  CASE WHEN (FLOOR(d/7) + n + 1) % 10 < 3 THEN CONCAT('t_00', ((1 + n) % 2) + 1) ELSE '' END,
-  CONCAT('u', (1 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('user', (1 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('client-', (1 * 7 + n * 5 + DAYOFMONTH(d)) % 40),
+  CASE WHEN (FLOOR(d.d/7) + n.n + 1) % 10 < 3 THEN CONCAT('t_00', ((1 + n.n) % 2) + 1) ELSE '' END,
+  CONCAT('u', (1 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('user', (1 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('client-', (1 * 7 + n.n * 5 + DAYOFMONTH(d.d)) % 40),
   '10.12.0.1',
   1,
-  IF((1 * 7 + n + DAYOFMONTH(d)) % 25 = 0, 0, 1),
-  d + INTERVAL ((1 * 53 + n * 97 + DAYOFMONTH(d) * 131) % 86000) SECOND,
+  IF((1 * 7 + n.n + DAYOFMONTH(d.d)) % 25 = 0, 0, 1),
+  d.d + INTERVAL ((1 * 53 + n.n * 97 + DAYOFMONTH(d.d) * 131) % 86000) SECOND,
   NOW()
-FROM dates d CROSS JOIN caps c CROSS JOIN nums n
-WHERE (1 + n + DAYOFMONTH(d)) % 4 <> 0;
+FROM (
+  SELECT CURDATE() - INTERVAL t.n DAY AS d
+  FROM (
+    SELECT a.n + b.n * 10 AS n
+    FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+    CROSS JOIN (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b
+  ) t
+  WHERE t.n < 120
+) d
+CROSS JOIN (SELECT cap_code, cap_version FROM tbl_plugin_info) c
+CROSS JOIN (SELECT 1 n UNION SELECT 2 UNION SELECT 3 UNION SELECT 4) n
+WHERE (1 + n.n + DAYOFMONTH(d.d)) % 4 <> 0;
 
 -- 4) 技能安装事件日志（近 120 天，每能力约 2-3 条/天）
 INSERT INTO tbl_skill_install_log
   (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, create_time)
-WITH RECURSIVE dates(d) AS (
-  SELECT CURDATE() - INTERVAL 119 DAY
-  UNION ALL
-  SELECT d + INTERVAL 1 DAY FROM dates WHERE d < CURDATE()
-),
-nums(n) AS (SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4),
-caps AS (SELECT cap_code, cap_version FROM tbl_skill_info)
 SELECT
   c.cap_code,
   c.cap_version,
-  CASE WHEN (FLOOR(d/7) + n + 2) % 10 < 3 THEN CONCAT('t_00', ((2 + n) % 2) + 1) ELSE '' END,
-  CONCAT('u', (2 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('user', (2 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('client-', (2 * 7 + n * 5 + DAYOFMONTH(d)) % 40),
+  CASE WHEN (FLOOR(d.d/7) + n.n + 2) % 10 < 3 THEN CONCAT('t_00', ((2 + n.n) % 2) + 1) ELSE '' END,
+  CONCAT('u', (2 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('user', (2 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('client-', (2 * 7 + n.n * 5 + DAYOFMONTH(d.d)) % 40),
   '10.12.0.1',
   1,
-  IF((2 * 7 + n + DAYOFMONTH(d)) % 25 = 0, 0, 1),
-  d + INTERVAL ((2 * 53 + n * 97 + DAYOFMONTH(d) * 131) % 86000) SECOND,
+  IF((2 * 7 + n.n + DAYOFMONTH(d.d)) % 25 = 0, 0, 1),
+  d.d + INTERVAL ((2 * 53 + n.n * 97 + DAYOFMONTH(d.d) * 131) % 86000) SECOND,
   NOW()
-FROM dates d CROSS JOIN caps c CROSS JOIN nums n
-WHERE (2 + n + DAYOFMONTH(d)) % 4 <> 0;
+FROM (
+  SELECT CURDATE() - INTERVAL t.n DAY AS d
+  FROM (
+    SELECT a.n + b.n * 10 AS n
+    FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+    CROSS JOIN (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b
+  ) t
+  WHERE t.n < 120
+) d
+CROSS JOIN (SELECT cap_code, cap_version FROM tbl_skill_info) c
+CROSS JOIN (SELECT 1 n UNION SELECT 2 UNION SELECT 3 UNION SELECT 4) n
+WHERE (2 + n.n + DAYOFMONTH(d.d)) % 4 <> 0;
 
 -- 5) 插件调用事件日志（近 120 天，每能力约 6-8 条/天）
 INSERT INTO tbl_plugin_invoke_log
   (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
-WITH RECURSIVE dates(d) AS (
-  SELECT CURDATE() - INTERVAL 119 DAY
-  UNION ALL
-  SELECT d + INTERVAL 1 DAY FROM dates WHERE d < CURDATE()
-),
-nums(n) AS (SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10),
-caps AS (SELECT cap_code, cap_version FROM tbl_plugin_info)
 SELECT
   c.cap_code,
   c.cap_version,
-  CASE WHEN (FLOOR(d/7) + n + 1) % 10 < 3 THEN CONCAT('t_00', ((1 + n) % 2) + 1) ELSE '' END,
-  CONCAT('u', (1 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('user', (1 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('client-', (1 * 7 + n * 5 + DAYOFMONTH(d)) % 40),
+  CASE WHEN (FLOOR(d.d/7) + n.n + 1) % 10 < 3 THEN CONCAT('t_00', ((1 + n.n) % 2) + 1) ELSE '' END,
+  CONCAT('u', (1 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('user', (1 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('client-', (1 * 7 + n.n * 5 + DAYOFMONTH(d.d)) % 40),
   '10.12.0.1',
-  IF((1 * 7 + n + DAYOFMONTH(d)) % 40 = 0, 0, 1),
-  (1 * 11 + n * 17 + DAYOFMONTH(d) * 23) % 5000,
-  IF((1 * 7 + n + DAYOFMONTH(d)) % 40 = 0, '500', '200'),
-  d + INTERVAL ((1 * 29 + n * 41 + DAYOFMONTH(d) * 67) % 86000) SECOND,
+  IF((1 * 7 + n.n + DAYOFMONTH(d.d)) % 40 = 0, 0, 1),
+  (1 * 11 + n.n * 17 + DAYOFMONTH(d.d) * 23) % 5000,
+  IF((1 * 7 + n.n + DAYOFMONTH(d.d)) % 40 = 0, '500', '200'),
+  d.d + INTERVAL ((1 * 29 + n.n * 41 + DAYOFMONTH(d.d) * 67) % 86000) SECOND,
   NOW()
-FROM dates d CROSS JOIN caps c CROSS JOIN nums n
-WHERE (1 + n + DAYOFMONTH(d)) % 3 <> 0;
+FROM (
+  SELECT CURDATE() - INTERVAL t.n DAY AS d
+  FROM (
+    SELECT a.n + b.n * 10 AS n
+    FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+    CROSS JOIN (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b
+  ) t
+  WHERE t.n < 120
+) d
+CROSS JOIN (SELECT cap_code, cap_version FROM tbl_plugin_info) c
+CROSS JOIN (SELECT 1 n UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10) n
+WHERE (1 + n.n + DAYOFMONTH(d.d)) % 3 <> 0;
 
 -- 6) 技能调用事件日志（近 120 天，每能力约 6-8 条/天）
 INSERT INTO tbl_skill_invoke_log
   (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
-WITH RECURSIVE dates(d) AS (
-  SELECT CURDATE() - INTERVAL 119 DAY
-  UNION ALL
-  SELECT d + INTERVAL 1 DAY FROM dates WHERE d < CURDATE()
-),
-nums(n) AS (SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10),
-caps AS (SELECT cap_code, cap_version FROM tbl_skill_info)
 SELECT
   c.cap_code,
   c.cap_version,
-  CASE WHEN (FLOOR(d/7) + n + 2) % 10 < 3 THEN CONCAT('t_00', ((2 + n) % 2) + 1) ELSE '' END,
-  CONCAT('u', (2 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('user', (2 * 13 + n * 3 + DAYOFMONTH(d)) % 80),
-  CONCAT('client-', (2 * 7 + n * 5 + DAYOFMONTH(d)) % 40),
+  CASE WHEN (FLOOR(d.d/7) + n.n + 2) % 10 < 3 THEN CONCAT('t_00', ((2 + n.n) % 2) + 1) ELSE '' END,
+  CONCAT('u', (2 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('user', (2 * 13 + n.n * 3 + DAYOFMONTH(d.d)) % 80),
+  CONCAT('client-', (2 * 7 + n.n * 5 + DAYOFMONTH(d.d)) % 40),
   '10.12.0.1',
-  IF((2 * 7 + n + DAYOFMONTH(d)) % 40 = 0, 0, 1),
-  (2 * 11 + n * 17 + DAYOFMONTH(d) * 23) % 5000,
-  IF((2 * 7 + n + DAYOFMONTH(d)) % 40 = 0, '500', '200'),
-  d + INTERVAL ((2 * 29 + n * 41 + DAYOFMONTH(d) * 67) % 86000) SECOND,
+  IF((2 * 7 + n.n + DAYOFMONTH(d.d)) % 40 = 0, 0, 1),
+  (2 * 11 + n.n * 17 + DAYOFMONTH(d.d) * 23) % 5000,
+  IF((2 * 7 + n.n + DAYOFMONTH(d.d)) % 40 = 0, '500', '200'),
+  d.d + INTERVAL ((2 * 29 + n.n * 41 + DAYOFMONTH(d.d) * 67) % 86000) SECOND,
   NOW()
-FROM dates d CROSS JOIN caps c CROSS JOIN nums n
-WHERE (2 + n + DAYOFMONTH(d)) % 3 <> 0;
+FROM (
+  SELECT CURDATE() - INTERVAL t.n DAY AS d
+  FROM (
+    SELECT a.n + b.n * 10 AS n
+    FROM (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+    CROSS JOIN (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b
+  ) t
+  WHERE t.n < 120
+) d
+CROSS JOIN (SELECT cap_code, cap_version FROM tbl_skill_info) c
+CROSS JOIN (SELECT 1 n UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10) n
+WHERE (2 + n.n + DAYOFMONTH(d.d)) % 3 <> 0;
