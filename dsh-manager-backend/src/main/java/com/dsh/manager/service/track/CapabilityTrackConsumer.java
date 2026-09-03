@@ -32,8 +32,8 @@ import java.util.List;
  *   <li>plugin_install_detail / skill_install_detail（富化安装事件，详情留 entry_detail）</li>
  * </ul>
  *
- * <p>capKind 由 entry_key 前缀推断（含 _skill_ → SKILL，其余 → PLUGIN）；properties 内的
- * capKind 仅作覆盖。消费方式：按 {@code tbl_track_events.id} 递增，每批 {@code consume-batch-size}
+ * <p>capKind 完全由 entry_key 前缀推断（含 _skill_ → SKILL，其余 → PLUGIN），不读客户端参数。
+ * 消费方式：按 {@code tbl_track_events.id} 递增，每批 {@code consume-batch-size}
  * 行，位点存 {@code tbl_track_consumer_offset}。
  */
 @Slf4j
@@ -95,35 +95,40 @@ public class CapabilityTrackConsumer {
         return total;
     }
 
-    /** 单条埋点解析后写回原有日志表：先注册目录，再按 entry_key 分流安装/卸载/调用/上传。 */
+    /** 单条埋点解析后写回原有日志表：先按 entry_key 分流；capKind 完全由事件名推断。 */
     private void writeBack(TrackEvent row) {
         String entryKey = row.getEntryKey();
         JsonNode props = readJson(row.getEntryDetail());
-        String capCode = text(props, "capCode");
-        if (capCode == null || capCode.isEmpty()) {
+
+        // 纯埋点：仅留 tbl_track_events 审计，不写业务表（避免污染看板指标）
+        // —— 安装详情（capNames 全量清单）、客户端下载量（version）均属此类
+        if (entryKey.endsWith("_install_detail") || "client_app_download".equals(entryKey)) {
             return;
         }
-        String capKind = KIND_SKILL.equalsIgnoreCase(text(props, "capKind")) ? KIND_SKILL : kindOf(entryKey);
+
+        // capKind 完全由事件名推断：含 _skill_ → SKILL，其余 → PLUGIN（不读客户端参数）
+        String capKind = kindOf(entryKey);
         String capName = text(props, "capName");
         String capVersion = text(props, "capVersion");
         String eventTime = format(row.getEventTime());
 
-        // 客户端下载量：实时从 tbl_track_events 聚合，不写业务日志表，仅依赖此处注册目录
-        if ("client_app_download".equals(entryKey)) {
-            capabilityMapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
-            return;
-        }
-
-        // 本地上传：注册能力目录（含 cap_desc），不写 install_log；本地明细留 tbl_track_events 审计
+        // 本地上传：注册能力目录（含 cap_desc），不写 install_log；capCode 缺省用 capName 标识
         if (entryKey.endsWith("_upload")) {
+            String capCode = text(props, "capCode"); // 兼容旧客户端，新契约不要求
+            if (capCode == null || capCode.isEmpty()) {
+                capCode = capName;
+            }
+            if (capCode == null || capCode.isEmpty()) {
+                return;
+            }
             String capDesc = text(props, "capDesc");
             capabilityMapper.upsertCapabilityInfoWithDesc(capCode, capName, capKind, capVersion, capDesc);
             return;
         }
 
-        // 安装详情：仅埋点（entry_detail 记录 capNames 全量清单），不写 install_log，不维护 used 快照
-        // —— install_log 保持"真实安装事件"语义，避免污染"安装成功率"公式
-        if (entryKey.endsWith("_install_detail")) {
+        // 市场安装 / 卸载 / 调用：必须带 capCode 标识具体能力（事件名只区分 plugin/skill）
+        String capCode = text(props, "capCode");
+        if (capCode == null || capCode.isEmpty()) {
             return;
         }
 

@@ -204,7 +204,9 @@ function fmtNumber(n: number | null | undefined) {
 }
 function fmtPercent(n: number | null | undefined) {
   if (n == null) return '-'
-  return `${Number(n).toFixed(1)}%`
+  // 安装成功率等百分比防御性封顶：后端公式已保证 0~100，此处兜底避免异常数据 >100%（如历史 200% 问题）
+  const v = Math.min(100, Math.max(0, Number(n)))
+  return `${v.toFixed(1)}%`
 }
 function fmtTime(iso?: string) {
   if (!iso) return '-'

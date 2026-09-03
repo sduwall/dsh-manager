@@ -248,7 +248,7 @@ onMounted(() => {
             v-model="form.allowDimensions"
             placeholder="逗号分隔，如 capCode,capName,tenantId；留空表示不限制"
           />
-          <div class="tc-tip">SDK 按此白名单裁剪 properties 字段</div>
+          <div class="tc-tip">SDK 按此白名单裁剪 entry_detail 字段</div>
         </el-form-item>
         <el-form-item label="是否采集">
           <el-switch v-model="form.enabled" />
