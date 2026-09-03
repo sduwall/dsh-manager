@@ -1,7 +1,0 @@
-{
-  "version": "9.9.0-curl-draft",
-  "title": "CURL 验证用草稿版本",
-  "releaseDate": "2026-09-03",
-  "contentMd": "## 新增功能\n- 支持 **批量导出** 会话明细\n- 新增插件与技能分析页\n\n## 修复\n- 修复心跳超时误判导致会话提前置为 TIMEOUT\n",
-  "publishNow": false
-}

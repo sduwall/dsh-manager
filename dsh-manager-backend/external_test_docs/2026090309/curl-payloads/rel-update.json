@@ -1,7 +1,0 @@
-{
-  "version": "9.9.0-curl-draft",
-  "title": "CURL 验证用草稿版本（已修订）",
-  "releaseDate": "2026-09-04",
-  "contentMd": "## 新增功能\n- 支持 **批量导出** 会话明细（修订：支持按时间范围导出）\n\n## 其他变动\n- 优化版本列表加载性能\n",
-  "publishNow": true
-}
