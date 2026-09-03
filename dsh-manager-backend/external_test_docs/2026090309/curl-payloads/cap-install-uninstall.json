@@ -1,0 +1,15 @@
+{
+  "capCode": "skill-excel-report",
+  "capName": "Excel 报表技能",
+  "capKind": "SKILL",
+  "capVersion": "1.2.0",
+  "installAction": 0,
+  "installStatus": 1,
+  "installTime": "2026-09-03 09:05:00",
+  "uninstallTime": "2026-09-03 09:30:00",
+  "tenant": "t_001",
+  "userId": "u_1001",
+  "userName": "张三",
+  "clientId": "MAC-CURL-0001",
+  "clientIp": "10.0.0.1"
+}

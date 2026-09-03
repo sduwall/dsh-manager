@@ -1,0 +1,10 @@
+{
+  "clientId": "MAC-CURL-0001",
+  "clientIp": "10.0.0.1",
+  "tenant": "t_001",
+  "userId": "u_1001",
+  "userName": "张三",
+  "items": [
+    { "capCode": "dsh-wall-notifier", "capKind": "PLUGIN", "capVersion": "0.1.5" }
+  ]
+}

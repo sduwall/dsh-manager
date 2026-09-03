@@ -1,0 +1,8 @@
+{
+  "name": "反馈提交-客户端限流",
+  "pathPattern": "/api/v1/client/feedback/submit",
+  "scope": "CLIENT",
+  "limitCount": 2,
+  "windowSeconds": 60,
+  "enabled": true
+}

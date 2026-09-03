@@ -1,0 +1,14 @@
+{
+  "rating": 2,
+  "content": "客户端启动偶发卡顿，切换会话时界面卡死约 2 秒",
+  "issueTypes": ["PERF_SLOW", "UI_UX"],
+  "contact": "13800000000",
+  "clientVersion": "1.4.2",
+  "source": "CLIENT",
+  "envInfo": "Windows 11 / 1920x1080 / UA: dsh-client/1.4.2",
+  "fingerprint": "fp-curl-full-001",
+  "userId": "u_1001",
+  "userName": "张三",
+  "department": "研发中心",
+  "tenantId": "t_001"
+}

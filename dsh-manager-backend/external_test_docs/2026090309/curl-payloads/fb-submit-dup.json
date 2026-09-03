@@ -1,0 +1,14 @@
+{
+  "rating": 2,
+  "content": "重复提交测试：内容不同但 fingerprint 相同，应命中幂等返回原记录",
+  "issueTypes": ["OTHER"],
+  "contact": "13800000000",
+  "clientVersion": "1.4.2",
+  "source": "CLIENT",
+  "envInfo": "Windows 11 / 1920x1080",
+  "fingerprint": "fp-curl-full-001",
+  "userId": "u_1001",
+  "userName": "张三",
+  "department": "研发中心",
+  "tenantId": "t_001"
+}

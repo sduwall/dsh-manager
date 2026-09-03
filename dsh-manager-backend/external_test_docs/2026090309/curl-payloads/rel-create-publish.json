@@ -1,0 +1,7 @@
+{
+  "version": "9.9.1-curl-publish",
+  "title": "CURL 验证用发布版本",
+  "releaseDate": "2026-09-03",
+  "contentMd": "## 新增功能\n- 限流配置可视化维护（规则增删改 + 兜底设置）\n\n## 修复\n- 修复版本列表排序在版本号含后缀时异常\n",
+  "publishNow": true
+}

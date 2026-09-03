@@ -1,0 +1,14 @@
+{
+  "capCode": "dsh-wall-notifier",
+  "capName": "Wall 通知插件",
+  "capKind": "PLUGIN",
+  "capVersion": "0.1.5",
+  "installAction": 1,
+  "installStatus": 1,
+  "installTime": "2026-09-03 09:00:00",
+  "tenant": "t_001",
+  "userId": "u_1001",
+  "userName": "张三",
+  "clientId": "MAC-CURL-0001",
+  "clientIp": "10.0.0.1"
+}

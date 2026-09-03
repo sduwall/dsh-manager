@@ -1,0 +1,8 @@
+{
+  "name": "反馈提交-IP限流",
+  "pathPattern": "/api/v1/client/feedback/submit",
+  "scope": "IP",
+  "limitCount": 5,
+  "windowSeconds": 60,
+  "enabled": true
+}
