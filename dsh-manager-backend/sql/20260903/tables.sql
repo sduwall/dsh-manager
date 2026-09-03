@@ -242,7 +242,7 @@ CREATE TABLE IF NOT EXISTS `tbl_track_events` (
   `id`           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键，消费位点依据',
   `message_id`   VARCHAR(64)  NOT NULL COMMENT '客户端 UUID，幂等键',
   `dsh_type`     VARCHAR(32)  NOT NULL DEFAULT 'track' COMMENT 'Segment 类型：track/page/identify/screen（type 为内部保留字）',
-  `dsh_event`    VARCHAR(128) NOT NULL COMMENT '事件名（event 为内部保留字）',
+  `entry_key`    VARCHAR(128) NOT NULL COMMENT '事件名（event 为内部保留字，用 entry_key 规避）',
   `app_id`       VARCHAR(64)  DEFAULT NULL COMMENT '应用标识',
   `user_id`      VARCHAR(64)  DEFAULT NULL COMMENT '登录用户 id',
   `user_name`    VARCHAR(128) DEFAULT NULL COMMENT '用户名称',
@@ -253,11 +253,11 @@ CREATE TABLE IF NOT EXISTS `tbl_track_events` (
   `anonymous_id` VARCHAR(64)  DEFAULT NULL COMMENT '匿名标识，未登录时使用',
   `event_time`   DATETIME     NOT NULL COMMENT '事件发生时间（客户端 timestamp）',
   `dsh_context`  JSON         DEFAULT NULL COMMENT '公共上下文：设备/页面/版本等（context 为内部保留字）',
-  `properties`   JSON         DEFAULT NULL COMMENT '业务自定义维度，新增维度直接追加字段，接口不变',
+  `entry_detail` JSON         DEFAULT NULL COMMENT '业务自定义维度 JSON，新增维度直接追加字段，接口不变',
   `create_time`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '服务端落库时间，清理任务依据',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_msg_id` (`message_id`),
-  KEY `idx_event_ct` (`dsh_event`, `create_time`),
+  KEY `idx_entry_ct` (`entry_key`, `create_time`),
   KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='原始埋点明细（保留 90 天，禁止看板直接聚合查询）';
 

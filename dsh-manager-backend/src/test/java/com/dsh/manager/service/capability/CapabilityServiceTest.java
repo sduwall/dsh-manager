@@ -108,7 +108,7 @@ class CapabilityServiceTest {
         CapabilityFilter f = new CapabilityFilter();
         f.setType("PLUGIN");
         f.setName("不存在X");
-        when(mapper.selectItemByName(eq("PLUGIN"), isNull(), eq("不存在X"))).thenReturn(null);
+        when(mapper.selectItemByName(eq("PLUGIN"), isNull(), eq("不存在X"), any(), any())).thenReturn(null);
 
         CapabilityDetailInfoVO info = service.detailByName(f);
         assertThat(info).isNull();
