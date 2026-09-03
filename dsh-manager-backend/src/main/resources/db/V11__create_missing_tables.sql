@@ -1,9 +1,22 @@
 -- =====================================================================
 -- 补齐迁移脚本中缺失的表（v11）
--- V1-V10 未覆盖以下 5 张表，应用启动后相关模块会因「表不存在」报 SQLSyntaxError。
--- 本脚本保证：限流配置、埋点配置/明细/消费位点 全部可用。
+-- V1-V10 未覆盖以下 6 张表，应用启动后相关模块会因「表不存在」报 SQLSyntaxError。
+-- 本脚本保证：限流配置、限流计数、埋点配置/明细/消费位点 全部可用。
 -- 所有列名避开 MySQL 保留字：type/event/context 加 dsh_ 前缀（与 mapper XML 别名一致）。
 -- =====================================================================
+
+-- 0) 限流 DB 兜底计数表（redis.enabled=false 时 DbRateCounter 使用）
+--    联合主键 (scope_key, bucket_start) 支撑 INSERT ... ON DUPLICATE KEY UPDATE 原子自增
+CREATE TABLE IF NOT EXISTS tbl_api_rate_limit_counter (
+  scope_key      VARCHAR(255) NOT NULL COMMENT '限流计数键(维度)',
+  bucket_start   BIGINT       NOT NULL COMMENT '窗口起始 epoch 秒',
+  window_seconds INT          NOT NULL COMMENT '限流窗口(秒)',
+  cnt            INT          NOT NULL DEFAULT 1 COMMENT '当前窗口计数',
+  create_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (scope_key, bucket_start),
+  KEY idx_bucket (bucket_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='API 限流 DB 兜底计数(固定窗口)';
 
 -- 1) 全局 API 限流规则（tbl_api_rate_limit）
 CREATE TABLE IF NOT EXISTS tbl_api_rate_limit (
