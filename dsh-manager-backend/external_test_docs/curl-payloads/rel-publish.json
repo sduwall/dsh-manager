@@ -1,0 +1,7 @@
+{
+  "version": "9.9.2-curl",
+  "title": "curl 验证发布版",
+  "releaseDate": "2026-09-03",
+  "contentMd": "## 新增功能\n- 用户反馈支持按租户筛选\n- 发版轨迹红点提示",
+  "publishNow": true
+}

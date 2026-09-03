@@ -1,0 +1,90 @@
+{
+  "batch": [
+    {
+      "messageId": "MSG-PLUGIN-INSTALL-001",
+      "type": "track",
+      "event": "capability_install",
+      "appId": "dsh-console",
+      "userId": "u-test-01",
+      "userName": "验证用户",
+      "tenantId": "t-test",
+      "clientId": "client-curl-01",
+      "clientIp": "127.0.0.1",
+      "timestamp": "2026-09-03 09:30:00",
+      "context": { "os": "Windows", "version": "9.9.0-curl" },
+      "properties": {
+        "capCode": "cap-plugin-01",
+        "capKind": "PLUGIN",
+        "capName": "安全扫描",
+        "capVersion": "2.3.1",
+        "installAction": 1,
+        "installStatus": 1
+      }
+    },
+    {
+      "messageId": "MSG-PLUGIN-INVOKE-001",
+      "type": "track",
+      "event": "capability_invoke",
+      "appId": "dsh-console",
+      "userId": "u-test-01",
+      "userName": "验证用户",
+      "tenantId": "t-test",
+      "clientId": "client-curl-01",
+      "clientIp": "127.0.0.1",
+      "timestamp": "2026-09-03 09:31:00",
+      "context": { "os": "Windows", "version": "9.9.0-curl" },
+      "properties": {
+        "capCode": "cap-plugin-01",
+        "capKind": "PLUGIN",
+        "capName": "安全扫描",
+        "capVersion": "2.3.1",
+        "invokeStatus": 1,
+        "durationMs": 320,
+        "responseCode": "200"
+      }
+    },
+    {
+      "messageId": "MSG-SKILL-INSTALL-001",
+      "type": "track",
+      "event": "capability_install",
+      "appId": "dsh-console",
+      "userId": "u-test-01",
+      "userName": "验证用户",
+      "tenantId": "t-test",
+      "clientId": "client-curl-01",
+      "clientIp": "127.0.0.1",
+      "timestamp": "2026-09-03 09:32:00",
+      "context": { "os": "Windows", "version": "9.9.0-curl" },
+      "properties": {
+        "capCode": "cap-skill-01",
+        "capKind": "SKILL",
+        "capName": "智能问答",
+        "capVersion": "1.0.0",
+        "installAction": 1,
+        "installStatus": 1
+      }
+    },
+    {
+      "messageId": "MSG-SKILL-INVOKE-001",
+      "type": "track",
+      "event": "capability_invoke",
+      "appId": "dsh-console",
+      "userId": "u-test-01",
+      "userName": "验证用户",
+      "tenantId": "t-test",
+      "clientId": "client-curl-01",
+      "clientIp": "127.0.0.1",
+      "timestamp": "2026-09-03 09:33:00",
+      "context": { "os": "Windows", "version": "9.9.0-curl" },
+      "properties": {
+        "capCode": "cap-skill-01",
+        "capKind": "SKILL",
+        "capName": "智能问答",
+        "capVersion": "1.0.0",
+        "invokeStatus": 1,
+        "durationMs": 150,
+        "responseCode": "200"
+      }
+    }
+  ]
+}

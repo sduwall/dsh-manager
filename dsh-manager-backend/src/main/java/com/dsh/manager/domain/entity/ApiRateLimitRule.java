@@ -52,8 +52,8 @@ public class ApiRateLimitRule {
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
-    /** 是否启用（Boolean 视图）。 */
-    public boolean isEnabled() {
+    /** 是否启用（Boolean 视图；改名避免与 getEnabled() 形成 MyBatis 反射的 ambiguous getter）。 */
+    public boolean isRuleEnabled() {
         return enabled != null && enabled == 1;
     }
 }
