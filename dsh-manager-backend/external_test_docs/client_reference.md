@@ -126,7 +126,7 @@ Content-Type: application/json
 
 > ⚠️ 这是接入时的**唯一契约**。客户端 SDK 按下表 12 个 `entry_key` 拼接 `entry_detail`，其余自由扩展（会留在 `tbl_track_events` 通用明细，不进业务表）。
 >
-> 公共约定：**每个 `entry_detail` 都必须含 `messageId`**（全局唯一，幂等键；缺省时后端自动补 UUID v4）。`capKind` 缺省由 `entry_key` 前缀推断（含 `_skill_` → `SKILL`，其余 → `PLUGIN`）；`entry_detail.capKind` 可显式覆盖。
+> 公共约定：**每个 `entry_detail` 都必须含 `messageId`**（全局唯一，幂等键；缺省时后端自动补 UUID v4）。`capKind` **完全由 `entry_key` 前缀推断**（含 `_skill_` → `SKILL`，其余 → `PLUGIN`），**客户端一律不传，即便写在 `entry_detail` 里也会被服务端忽略**（见 `CapabilityTrackConsumer.kindOf`）。
 
 #### 3.3.0 公共字段（所有事件通用）
 
@@ -134,7 +134,7 @@ Content-Type: application/json
 |---|---|---|---|
 | `messageId` | ✅* | string | **全局唯一幂等键**（建议 UUID v4）。服务端落 `tbl_track_events.message_id`，`user_feedback` 还落 `tbl_feedback.fingerprint`（UK）；重发同值会被 `uk_msg_id` 静默跳过。**缺省时后端自动补 UUID v4**。 |
 | `capCode` | 部分必填 | string | **能力编码**；首次遇到自动 upsert 到 `tbl_plugin_info`（PLUGIN）或 `tbl_skill_info`（SKILL）。**仅 6 个市场事件必填**：`plugin_market_install/uninstall/invoke`、`skillhub_skill_install/uninstall/invoke`——缺失整条丢弃。其他 5 类事件不要传：`local_*_upload` 用 `capName` 兜底建档，`*_install_detail` / `client_app_download` 不写目录表。 |
-| `capKind` | ❌ | string | **能力类型**（PLUGIN / SKILL），缺省由 `entry_key` 前缀推断（`_skill_` → SKILL；其余 → PLUGIN）。客户端一般不传；如未来多前缀事件需显式覆盖才传。 |
+| `capKind` | ❌ 不传 | string | **能力类型**（PLUGIN / SKILL），**服务端按 `entry_key` 前缀推断，客户端不传**；即便写在 `entry_detail` 里也会被忽略（`CapabilityTrackConsumer` 不读该字段）。 |
 | `capName` | ❌ | string | **能力名称**，注册时写入 `tbl_*_info.cap_name`。`local_*_upload` 中作为目录建档主标识（`capCode` 缺省时由 `capName` 兜底为 `cap_code`）。 |
 | `capVersion` | ❌ | string | **版本号**，写入 `tbl_*_info.cap_version` 与业务日志（`tbl_*_install_log.cap_version`、`tbl_*_invoke_log.cap_version`）。`client_app_download` 中用作"按版本号聚合下载量"。 |
 
@@ -212,7 +212,6 @@ Content-Type: application/json
       "entry_detail": {
         "messageId":     "pm-install-uuid-001",
         "capCode":       "dsh-wall-notifier",
-        "capKind":       "PLUGIN",
         "capName":       "Wall 通知插件",
         "capVersion":    "0.1.5",
         "installStatus": 1
@@ -252,7 +251,6 @@ Content-Type: application/json
       "entry_detail": {
         "messageId":     "pm-invoke-uuid-001",
         "capCode":       "dsh-wall-notifier",
-        "capKind":       "PLUGIN",
         "capVersion":    "0.1.5",
         "invokeStatus":  1,
         "durationMs":    238,
@@ -291,7 +289,6 @@ Content-Type: application/json
       "entry_detail": {
         "messageId":     "sk-install-uuid-001",
         "capCode":       "skill-excel-report",
-        "capKind":       "SKILL",
         "capName":       "Excel 报表技能",
         "capVersion":    "1.0.0",
         "installStatus": 1
@@ -333,7 +330,6 @@ Content-Type: application/json
       "entry_detail": {
         "messageId":     "sk-invoke-uuid-001",
         "capCode":       "skill-excel-report",
-        "capKind":       "SKILL",
         "capVersion":    "1.0.0",
         "invokeStatus":  1,
         "durationMs":    512,
@@ -372,7 +368,6 @@ Content-Type: application/json
       "entry_detail": {
         "messageId":  "lp-uuid-001",
         "capCode":    "dsh-local-demo",
-        "capKind":    "PLUGIN",
         "capName":    "本地 Demo 插件",
         "capVersion": "0.0.1",
         "capDesc":    "测试用的本地 Demo 插件，用于验证上传链路"
@@ -408,7 +403,6 @@ Content-Type: application/json
       "entry_detail": {
         "messageId": "pid-uuid-001",
         "capCode":   "dsh-wall-notifier",
-        "capKind":   "PLUGIN",
         "capNames":  ["dsh-wall-notifier", "dsh-local-demo", "dsh-mcp-manager"]
       }
     }
@@ -511,7 +505,7 @@ class TrackClient {
   /** 业务封装：插件市场安装 */
   pluginMarketInstall(cap: { code: string; name?: string; version: string; ok: boolean }) {
     return this.track('plugin_market_install', {
-      capCode: cap.code, capKind: 'PLUGIN', capName: cap.name, capVersion: cap.version,
+      capCode: cap.code, capName: cap.name, capVersion: cap.version,
       installStatus: cap.ok ? 1 : 0,
     });
   }
@@ -519,7 +513,7 @@ class TrackClient {
   /** 业务封装：插件市场卸载 */
   pluginMarketUninstall(cap: { code: string; name?: string; version: string }) {
     return this.track('plugin_market_uninstall', {
-      capCode: cap.code, capKind: 'PLUGIN', capName: cap.name, capVersion: cap.version,
+      capCode: cap.code, capName: cap.name, capVersion: cap.version,
       installStatus: 1,
     });
   }
@@ -527,7 +521,7 @@ class TrackClient {
   /** 业务封装：插件市场调用 */
   pluginMarketInvoke(cap: { code: string; version: string; durationMs: number; ok: boolean; resp: string }) {
     return this.track('plugin_market_invoke', {
-      capCode: cap.code, capKind: 'PLUGIN', capVersion: cap.version,
+      capCode: cap.code, capVersion: cap.version,
       invokeStatus: cap.ok ? 1 : 0, durationMs: cap.durationMs, responseCode: cap.resp,
     });
   }
@@ -535,7 +529,7 @@ class TrackClient {
   /** 业务封装：skillhub 技能安装 */
   skillhubInstall(cap: { code: string; name?: string; version: string; ok: boolean }) {
     return this.track('skillhub_skill_install', {
-      capCode: cap.code, capKind: 'SKILL', capName: cap.name, capVersion: cap.version,
+      capCode: cap.code, capName: cap.name, capVersion: cap.version,
       installStatus: cap.ok ? 1 : 0,
     });
   }
@@ -543,14 +537,14 @@ class TrackClient {
   /** 业务封装：skillhub 技能卸载 */
   skillhubUninstall(cap: { code: string; name?: string; version: string }) {
     return this.track('skillhub_skill_uninstall', {
-      capCode: cap.code, capKind: 'SKILL', capName: cap.name, capVersion: cap.version,
+      capCode: cap.code, capName: cap.name, capVersion: cap.version,
     });
   }
 
   /** 业务封装：skillhub 技能调用 */
   skillhubInvoke(cap: { code: string; version: string; durationMs: number; ok: boolean; resp: string }) {
     return this.track('skillhub_skill_invoke', {
-      capCode: cap.code, capKind: 'SKILL', capVersion: cap.version,
+      capCode: cap.code, capVersion: cap.version,
       invokeStatus: cap.ok ? 1 : 0, durationMs: cap.durationMs, responseCode: cap.resp,
     });
   }
@@ -558,7 +552,7 @@ class TrackClient {
   /** 业务封装：本地插件/技能上传（业务使用：写能力目录） */
   localUpload(cap: { code: string; kind: 'PLUGIN' | 'SKILL'; name: string; version: string; desc: string }) {
     return this.track(cap.kind === 'SKILL' ? 'local_skill_upload' : 'local_plugin_upload', {
-      capCode: cap.code, capKind: cap.kind, capName: cap.name, capVersion: cap.version,
+      capCode: cap.code, capName: cap.name, capVersion: cap.version,
       capDesc: cap.desc,
     });
   }
@@ -566,14 +560,14 @@ class TrackClient {
   /** 业务封装：客户端全量能力清单（纯埋点） */
   clientCapDetail(cap: { kind: 'PLUGIN' | 'SKILL'; code: string; names: string[] }) {
     return this.track(cap.kind === 'SKILL' ? 'skill_install_detail' : 'plugin_install_detail', {
-      capCode: cap.code, capKind: cap.kind, capNames: cap.names,
+      capCode: cap.code, capNames: cap.names,
     });
   }
 
   /** 业务封装：客户端下载量（纯埋点） */
   clientDownload(version: string) {
     return this.track('client_app_download', {
-      capCode: 'client', capKind: 'PLUGIN', capName: 'dsh-client', capVersion: version,
+      capCode: 'client', capName: 'dsh-client', capVersion: version,
     });
   }
 
@@ -665,7 +659,7 @@ Authorization: Bearer dsh-manager-token-2026
 }
 ```
 
-> 直传接口用 `fingerprint` 字段做幂等（窗口内合并），埋点接口则用 `entry_detail.messageId`。两者字段不同，须注意。
+> 幂等键说明：**仅 `user_feedback` 直传用 `fingerprint`**（落 `tbl_feedback.fingerprint` UK）；能力类直传（install/invoke/used/called）与埋点走**同一个 `messageId`** 字段（落 `uk_msg_id`，`INSERT IGNORE` 去重），字段名一致，不要混淆。
 
 ### 5.2 能力事件直传
 
