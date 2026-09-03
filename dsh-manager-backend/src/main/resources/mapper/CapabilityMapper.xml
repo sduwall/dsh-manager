@@ -247,20 +247,21 @@
         ORDER BY d.stat_date
     </select>
 
-    <!-- 本地安装分布（6 区间，按累计安装次数分桶） -->
+    <!-- 本地安装分布（6 区间，按累计安装次数分桶）
+         MySQL 5.7 兼容：用 derived table (6 行 UNION ALL) 替代 8.0 语法的 CTE (WITH bucket_def AS ...)。
+         b_min / b_max 直接用 BETWEEN，b_label 原样返回用于展示。 -->
     <select id="selectInstallDist" resultType="com.dsh.manager.domain.vo.DistributionBucketVO">
-        WITH bucket_def (b_label, b_min, b_max) AS (
-            SELECT '0-5 个', 0, 5 UNION ALL
+        SELECT b.b_label AS label,
+               COUNT(t.cap_code) AS installCount,
+               COALESCE(SUM(t.installed), 0) AS userCount
+        FROM (
+            SELECT '0-5 个' AS b_label, 0 AS b_min, 5 AS b_max UNION ALL
             SELECT '6-20 个', 6, 20 UNION ALL
             SELECT '21-50 个', 21, 50 UNION ALL
             SELECT '51-100 个', 51, 100 UNION ALL
             SELECT '101-200 个', 101, 200 UNION ALL
             SELECT '200+ 个', 201, 2147483647
-        )
-        SELECT b.b_label AS label,
-               COUNT(t.cap_code) AS installCount,
-               COALESCE(SUM(t.installed), 0) AS userCount
-        FROM bucket_def b
+        ) b
         LEFT JOIN (
             SELECT i.cap_code, COUNT(*) AS installed
             FROM <include refid="infoTbl"/> i
