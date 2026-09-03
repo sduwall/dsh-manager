@@ -9,6 +9,7 @@ import com.dsh.manager.domain.entity.TrackEvent;
 import com.dsh.manager.exception.ParamValidateException;
 import com.dsh.manager.repository.TrackEventMapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 埋点上报服务：接收 Segment 协议 batch，直接批量写入原始明细表。
@@ -95,14 +97,20 @@ public class TrackService {
         if (clientIp == null || clientIp.isEmpty()) {
             throw new ParamValidateException("clientIp 不能为空");
         }
-        // messageId 已移出顶层，必须位于 entry_detail 内（幂等键）
+        // messageId 已移出顶层，必须位于 entry_detail 内（幂等键）；客户端未传时后端补 UUID v4
         JsonNode entryDetail = dto.getEntryDetail();
-        if (entryDetail == null || entryDetail.isNull()) {
-            throw new ParamValidateException("entry_detail 不能为空");
+        if (entryDetail == null || entryDetail.isNull() || !entryDetail.isObject()) {
+            throw new ParamValidateException("entry_detail 必须为 JSON 对象");
         }
         String messageId = textOf(entryDetail.get("messageId"));
+        boolean generated = false;
         if (messageId == null || messageId.isEmpty()) {
-            throw new ParamValidateException("entry_detail.messageId 不能为空");
+            messageId = "MSG-" + UUID.randomUUID().toString();
+            ((ObjectNode) entryDetail).put("messageId", messageId);
+            generated = true;
+        }
+        if (generated) {
+            log.debug("[Track] entry_detail.messageId 缺省，后端补 UUID={}", messageId);
         }
 
         TrackEvent e = new TrackEvent();

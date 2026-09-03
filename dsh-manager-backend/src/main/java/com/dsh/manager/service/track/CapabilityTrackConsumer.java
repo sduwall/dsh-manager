@@ -44,12 +44,13 @@ public class CapabilityTrackConsumer {
     /** 位点名，与 tbl_track_consumer_offset.consumer_name 对应 */
     public static final String CONSUMER_NAME = "capability_dashboard";
 
-    /** 能力相关埋点事件名（共 10 个；user_feedback 由 FeedbackTrackConsumer 处理） */
+    /** 能力相关埋点事件名（共 11 个；user_feedback 由 FeedbackTrackConsumer 处理） */
     private static final List<String> EVENTS = List.of(
             "plugin_market_install", "plugin_market_uninstall", "plugin_market_invoke",
             "skillhub_skill_install", "skillhub_skill_uninstall", "skillhub_skill_invoke",
             "local_plugin_upload", "local_skill_upload",
-            "plugin_install_detail", "skill_install_detail");
+            "plugin_install_detail", "skill_install_detail",
+            "client_app_download");
 
     private static final String KIND_SKILL = "SKILL";
     private static final String KIND_PLUGIN = "PLUGIN";
@@ -107,13 +108,27 @@ public class CapabilityTrackConsumer {
         String capVersion = text(props, "capVersion");
         String eventTime = format(row.getEventTime());
 
-        // 所有能力事件都先确保目录存在
-        capabilityMapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
-
-        // 本地上传：仅注册能力目录（upsertCapabilityInfo 已做），不写日志；原始明细留 tbl_track_events 审计
-        if (entryKey.endsWith("_upload")) {
+        // 客户端下载量：实时从 tbl_track_events 聚合，不写业务日志表，仅依赖此处注册目录
+        if ("client_app_download".equals(entryKey)) {
+            capabilityMapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
             return;
         }
+
+        // 本地上传：注册能力目录（含 cap_desc），不写 install_log；本地明细留 tbl_track_events 审计
+        if (entryKey.endsWith("_upload")) {
+            String capDesc = text(props, "capDesc");
+            capabilityMapper.upsertCapabilityInfoWithDesc(capCode, capName, capKind, capVersion, capDesc);
+            return;
+        }
+
+        // 安装详情：仅埋点（entry_detail 记录 capNames 全量清单），不写 install_log，不维护 used 快照
+        // —— install_log 保持"真实安装事件"语义，避免污染"安装成功率"公式
+        if (entryKey.endsWith("_install_detail")) {
+            return;
+        }
+
+        // 所有真正触发"安装/卸载/调用"的事件，先注册能力目录（无 cap_desc）
+        capabilityMapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
 
         if (entryKey.endsWith("_invoke")) {
             CapabilityInvokeUpload d = new CapabilityInvokeUpload();
@@ -130,7 +145,7 @@ public class CapabilityTrackConsumer {
             return;
         }
 
-        // 其余：安装 / 卸载 / 安装详情 → 安装日志
+        // 其余：安装 / 卸载 → 安装日志
         boolean uninstall = entryKey.endsWith("_uninstall");
         int insOp = uninstall ? 0 : 1;
         int installStatus = intVal(props, "installStatus", 1);

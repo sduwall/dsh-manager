@@ -103,6 +103,15 @@ public interface CapabilityMapper {
                               @Param("capKind") String capKind,
                               @Param("capVersion") String capVersion);
 
+    /**
+     * 目录自动注册（含 cap_desc）。用于本地能力上传：cap_desc 缺省时保持原值不覆盖。
+     */
+    void upsertCapabilityInfoWithDesc(@Param("capCode") String capCode,
+                                      @Param("capName") String capName,
+                                      @Param("capKind") String capKind,
+                                      @Param("capVersion") String capVersion,
+                                      @Param("capDesc") String capDesc);
+
     /** 安装/卸载事件入库。 */
     void insertInstallLog(@Param("d") CapabilityInstallUpload d);
 

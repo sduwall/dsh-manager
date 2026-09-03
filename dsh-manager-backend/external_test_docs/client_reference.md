@@ -3,7 +3,7 @@
 > 适用版本：dsh-manager-backend（含能力分析 + 埋点 + 反馈）
 > 基础依赖：MySQL 5.7.28 + Redis 7 + Spring Boot
 > 文档路径：`external_test_docs/client_reference.md`
-> 关联文档：`external_test_docs/testing.md`（埋点 curl 场景覆盖 11 类事件）
+> 关联文档：`external_test_docs/testing.md`（埋点 curl 场景覆盖 12 类事件）
 
 ---
 
@@ -25,7 +25,8 @@
        ▼                      ▼                      ▼
  user_feedback | plugin_market_install/uninstall/invoke | skillhub_skill_install/uninstall/invoke
  local_plugin_upload/local_skill_upload | plugin_install_detail/skill_install_detail
- （见 §3.3 共 11 类事件，后端按 entry_key 分流到对应消费者）
+ client_app_download
+ （见 §3.3 共 12 类事件，后端按 entry_key 分流到对应消费者）
        │                      │                      │
        ▼                      ▼                      ▼
  FeedbackTrackConsumer  CapabilityTrackConsumer  CapabilityTrackConsumer
@@ -33,7 +34,7 @@
        ▼                      ▼                      ▼
    tbl_feedback    tbl_plugin_install_log  tbl_plugin_invoke_log
                    tbl_skill_install_log   tbl_skill_invoke_log
-                   (同时 upsert 到 tbl_*_info)
+                   (同时 upsert 到 tbl_*_info，含 cap_desc)
 ```
 
 ---
@@ -43,7 +44,7 @@
 | # | 约定 | 说明 |
 |---|---|---|
 | 1 | **一条事件通道** | 所有业务事件都走 `POST /api/v1/track`，**不要**跨业务调用其它通道（除非要求低延迟直传，见 §6） |
-| 2 | **`entry_detail.messageId` 全局唯一** | 每条事件的幂等键 `messageId` 必须写在 `entry_detail` 内（建议 UUID v4）。重发同 `messageId` 不会被消费，避免重试产生重复 |
+| 2 | **`entry_detail.messageId` 全局唯一** | 每条事件的幂等键 `messageId` 必须写在 `entry_detail` 内（建议 UUID v4）。**缺省时后端会自动补 UUID v4**——但客户端生成更稳妥。重发同 `messageId` 不会被消费，避免重试产生重复 |
 | 3 | **`clientId` / `clientIp` 必填** | 机器维度的强标识，缺失时服务端 fail-fast 40001 |
 | 4 | **鉴权** | 所有请求带 `Authorization: Bearer <token>`；缺失 → 40101 |
 
@@ -99,7 +100,7 @@ Content-Type: application/json
       "timestamp":  "2026-09-03 10:23:45",        // 选填（原 ts），服务端解析失败回退 NOW()
       "context":    { /* UA/os/分辨率等环境信息 */ },
       "entry_detail": {                           // 必填，业务维度（原 properties）
-        "messageId": "MSG-uuid-001",             // 必填，全局唯一（建议 UUID v4），幂等键
+        "messageId": "MSG-uuid-001",             // 建议填，全局唯一（UUID v4），幂等键；缺省时后端自动补 UUID v4
         // ... 各事件专用字段见 §3.3
       }
     }
@@ -107,7 +108,7 @@ Content-Type: application/json
 }
 ```
 
-> **契约要点（v2 改名）**：`event` → `entry_key`；`properties` → `entry_detail`；`messageId` 从顶层移除，**必须放进 `entry_detail.messageId`**；`tenant` → `tenantId`；`ts` → `timestamp`。服务端据此做幂等（唯一索引 `uk_msg_id`）。
+> **契约要点（v2 改名）**：`event` → `entry_key`；`properties` → `entry_detail`；`messageId` 从顶层移除，**必须放进 `entry_detail.messageId`**（缺省时后端补 UUID v4）；`tenant` → `tenantId`；`ts` → `timestamp`。服务端据此做幂等（唯一索引 `uk_msg_id`）。
 
 ### 3.2 响应
 
@@ -121,23 +122,24 @@ Content-Type: application/json
 
 > 走 `/api/v1/track` 通道的事件，**入库后**由 `FeedbackTrackConsumer` / `CapabilityTrackConsumer` 定期消费（默认 30s 一次轮询，可调），按 `entry_key` 名分流到业务表。消费位点存 `tbl_track_consumer_offset`，断点续消费。
 
-### 3.3 十一个事件名（核心契约）
+### 3.3 十二个事件名（核心契约）
 
-> ⚠️ 这是接入时的**唯一契约**。客户端 SDK 按下表 11 个 `entry_key` 拼接 `entry_detail`，其余自由扩展（会留在 `tbl_track_events` 通用明细，不进业务表）。
+> ⚠️ 这是接入时的**唯一契约**。客户端 SDK 按下表 12 个 `entry_key` 拼接 `entry_detail`，其余自由扩展（会留在 `tbl_track_events` 通用明细，不进业务表）。
 >
-> 公共约定：**每个 `entry_detail` 都必须含 `messageId`**（全局唯一，幂等键）。`capKind` 缺省由 `entry_key` 前缀推断（含 `_skill_` → `SKILL`，其余 → `PLUGIN`）；`entry_detail.capKind` 可显式覆盖。
+> 公共约定：**每个 `entry_detail` 都必须含 `messageId`**（全局唯一，幂等键；缺省时后端自动补 UUID v4）。`capKind` 缺省由 `entry_key` 前缀推断（含 `_skill_` → `SKILL`，其余 → `PLUGIN`）；`entry_detail.capKind` 可显式覆盖。
 
 #### 3.3.0 公共字段（所有事件通用）
 
 | 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
 |---|---|---|---|
-| `messageId` | ✅ | string | 全局唯一幂等键（建议 UUID v4），重发同值会被 `uk_msg_id` 静默跳过 |
-| `capCode` | ✅* | string | 插件/技能编码；首次遇到自动注册到 `tbl_*_info`（仅能力类事件必填，反馈类不需要） |
+| `messageId` | ✅* | string | 全局唯一幂等键（建议 UUID v4），重发同值会被 `uk_msg_id` 静默跳过。**缺省时后端自动补 UUID v4** |
+| `capCode` | ✅* | string | 插件/技能编码；首次遇到自动注册到 `tbl_*_info`（仅能力类事件必填，反馈类/下载量不需要） |
 | `capKind` | ❌ | string | `PLUGIN` / `SKILL`，缺省由 `entry_key` 推断 |
 | `capName` | ❌ | string | 名称，注册时写入 |
 | `capVersion` | ❌ | string | 版本号 |
 
-> `*capCode` 对 `user_feedback` 不要求；对 10 个能力类事件为必填，缺失则整条丢弃（不阻塞位点）。
+> `*messageId` 对 `user_feedback` / `client_app_download` 不强制（后端兜底），但建议客户端填，便于追溯。
+> `*capCode` 对 `user_feedback` 不要求；对 11 个能力类事件为必填，缺失则整条丢弃（不阻塞位点）。
 
 #### 3.3.1 `user_feedback` — 用户反馈（消费方 `FeedbackTrackConsumer`）
 
@@ -339,20 +341,17 @@ Content-Type: application/json
 }
 ```
 
-#### 3.3.6 `local_plugin_upload` / `local_skill_upload` — 本地插件 / 技能上传（仅注册目录 + 审计）
+#### 3.3.6 `local_plugin_upload` / `local_skill_upload` — 本地插件 / 技能上传（**业务使用**：注册能力目录含 cap_desc）
 
 | 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
 |---|---|---|---|
-| `capCode` | ✅ | string | 能力编码；自动注册到 `tbl_*_info` |
+| `capCode` | ✅ | string | 能力编码 |
 | `capKind` | ❌ | string | 缺省 `PLUGIN`（`_skill_` 前缀 → `SKILL`） |
-| `capName` | ❌ | string | 名称 |
-| `capVersion` | ❌ | string | 版本号 |
-| `packageUrl` | ❌ | string | 包地址（审计用，留 `tbl_track_events`） |
-| `filePath` | ❌ | string | 本地路径（审计用） |
-| `fileSize` | ❌ | long | 包大小字节（审计用） |
-| `uploader` | ❌ | string | 上传人（审计用） |
+| `capName` | ✅ | string | 名称（落 `tbl_*_info.cap_name`） |
+| `capVersion` | ✅ | string | 版本号（落 `tbl_*_info.cap_version`） |
+| `capDesc` | ✅ | string ≤500 | 描述（落 `tbl_*_info.cap_description`），业务可查 |
 
-> 本地上传**只注册能力目录**（`upsertCapabilityInfo`），**不写** `tbl_*_install_log`；原始明细完整留在 `tbl_track_events` 供审计。
+> 本地上传**业务使用**：`upsertCapabilityInfoWithDesc` 把 `capCode` / `capName` / `capVersion` / `capDesc` 写入 `tbl_*_info` 目录表，**业务能力列表可直接读取**。原始明细完整留在 `tbl_track_events` 供审计。**不写** `tbl_*_install_log`（不是"安装"）。
 
 **完整示例（本地插件上传）：**
 ```jsonc
@@ -373,33 +372,24 @@ Content-Type: application/json
         "capKind":    "PLUGIN",
         "capName":    "本地 Demo 插件",
         "capVersion": "0.0.1",
-        "packageUrl": "file:///plugins/dsh-local-demo-0.0.1.zip",
-        "fileSize":   20480,
-        "uploader":   "张三"
+        "capDesc":    "测试用的本地 Demo 插件，用于验证上传链路"
       }
     }
   ]
 }
 ```
 
-#### 3.3.7 `plugin_install_detail` / `skill_install_detail` — 插件 / 技能安装详情（富化安装事件）
+#### 3.3.7 `plugin_install_detail` / `skill_install_detail` — 插件 / 技能安装详情（**纯埋点**，不进业务表）
 
 | 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
 |---|---|---|---|
 | `capCode` | ✅ | string | 能力编码 |
 | `capKind` | ❌ | string | 缺省 `PLUGIN`（`_skill_` 前缀 → `SKILL`） |
-| `capName` | ❌ | string | 名称 |
-| `capVersion` | ❌ | string | 版本号 |
-| `installStatus` | ❌ | int 0/1 | 1-成功 0-失败，默认 1 |
-| `dependsOn` | ❌ | string[] | 依赖列表（富化信息，留 `entry_detail`） |
-| `sizeBytes` | ❌ | long | 安装包大小（富化信息） |
-| `installPath` | ❌ | string | 安装路径（富化信息） |
-| `errorMessage` | ❌ | string | 失败原因（富化信息） |
-| `durationMs` | ❌ | int | 安装耗时（毫秒） |
+| `capNames` | ✅ | string[] | 客户端已安装/在用的**全量插件或技能名称清单**，纯埋点采集 |
 
-> 安装详情**富化进安装事件**：后端按安装逻辑写入 `tbl_*_install_log`，`dependsOn`/`sizeBytes`/`installPath`/`errorMessage` 等富化字段完整留在 `entry_detail` JSON 内，不单独建表。
+> 安装详情**纯埋点**：仅写入 `tbl_track_events.entry_detail`（审计），**不写** `tbl_*_install_log`、**不维护** `used` 快照。理由：`tbl_*_install_log` 保持"真实安装事件"语义，避免污染"安装成功率"公式（详见 §6 决策表）。
 
-**完整示例（插件安装详情，含富化字段）：**
+**完整示例（插件安装详情，全量清单）：**
 ```jsonc
 {
   "appId":  "dsh-client",
@@ -413,16 +403,45 @@ Content-Type: application/json
       "tenantId":  "t_001",
       "timestamp": "2026-09-03 10:27:10",
       "entry_detail": {
-        "messageId":    "pid-uuid-001",
-        "capCode":      "dsh-wall-notifier",
-        "capKind":      "PLUGIN",
-        "capName":      "Wall 通知插件",
-        "capVersion":   "0.1.5",
-        "installStatus": 1,
-        "dependsOn":    ["dsh-base@1.0.0"],
-        "sizeBytes":    102400,
-        "installPath":  "/opt/dsh/plugins/wall-notifier",
-        "durationMs":   1850
+        "messageId": "pid-uuid-001",
+        "capCode":   "dsh-wall-notifier",
+        "capKind":   "PLUGIN",
+        "capNames":  ["dsh-wall-notifier", "dsh-local-demo", "dsh-mcp-manager"]
+      }
+    }
+  ]
+}
+```
+
+#### 3.3.8 `client_app_download` — 客户端下载量（纯埋点，实时聚合）
+
+| 字段（在 `entry_detail` 内） | 必填 | 类型 | 说明 |
+|---|---|---|---|
+| `capCode` | ✅ | string | 固定 `client`（客户端应用），首次注册到 `tbl_plugin_info` 目录 |
+| `capKind` | ❌ | string | 缺省 `PLUGIN` |
+| `capName` | ✅ | string | 客户端应用名（如 `dsh-client`） |
+| `capVersion` | ✅ | string | 下载的版本号 |
+
+> 下载量**纯埋点**：仅写入 `tbl_track_events.entry_detail`（审计）。`capVersion` 用于"客户端下载版本分布"实时聚合（`GROUP BY capVersion` from `tbl_track_events`），**不写** `tbl_*_install_log`、不维护 used 快照。
+
+**完整示例（客户端下载）：**
+```jsonc
+{
+  "appId":  "dsh-client",
+  "batch": [
+    {
+      "entry_key": "client_app_download",
+      "clientId":  "MAC-CURL-0001",
+      "clientIp":  "10.0.0.1",
+      "userId":    "u_1001",
+      "userName":  "张三",
+      "tenantId":  "t_001",
+      "timestamp": "2026-09-03 10:28:00",
+      "entry_detail": {
+        "messageId":  "dl-uuid-001",
+        "capCode":    "client",
+        "capName":    "dsh-client",
+        "capVersion": "1.4.2"
       }
     }
   ]
@@ -444,7 +463,7 @@ Content-Type: application/json
 
 ### 3.5 客户端 SDK 最小实现（推荐）
 
-> 这是给前端 SDK 维护者的"5 分钟接入版"。注意 `track(entryKey, entryDetail)` 的契约：`messageId` 必须放在 `entryDetail` 内。
+> 这是给前端 SDK 维护者的"5 分钟接入版"。注意 `track(entryKey, entryDetail)` 的契约：`messageId` 必须放在 `entryDetail` 内（缺省后端补 UUID v4，但客户端生成更稳妥）。
 
 ```ts
 // === 配置：启动时拉一次，启动/启动后每 5 分钟刷一次 ===
@@ -494,6 +513,14 @@ class TrackClient {
     });
   }
 
+  /** 业务封装：插件市场卸载 */
+  pluginMarketUninstall(cap: { code: string; name?: string; version: string }) {
+    return this.track('plugin_market_uninstall', {
+      capCode: cap.code, capKind: 'PLUGIN', capName: cap.name, capVersion: cap.version,
+      installStatus: 1,
+    });
+  }
+
   /** 业务封装：插件市场调用 */
   pluginMarketInvoke(cap: { code: string; version: string; durationMs: number; ok: boolean; resp: string }) {
     return this.track('plugin_market_invoke', {
@@ -510,11 +537,41 @@ class TrackClient {
     });
   }
 
+  /** 业务封装：skillhub 技能卸载 */
+  skillhubUninstall(cap: { code: string; name?: string; version: string }) {
+    return this.track('skillhub_skill_uninstall', {
+      capCode: cap.code, capKind: 'SKILL', capName: cap.name, capVersion: cap.version,
+      installStatus: 1,
+    });
+  }
+
   /** 业务封装：skillhub 技能调用 */
   skillhubInvoke(cap: { code: string; version: string; durationMs: number; ok: boolean; resp: string }) {
     return this.track('skillhub_skill_invoke', {
       capCode: cap.code, capKind: 'SKILL', capVersion: cap.version,
       invokeStatus: cap.ok ? 1 : 0, durationMs: cap.durationMs, responseCode: cap.resp,
+    });
+  }
+
+  /** 业务封装：本地插件/技能上传（业务使用：写能力目录） */
+  localUpload(cap: { code: string; kind: 'PLUGIN' | 'SKILL'; name: string; version: string; desc: string }) {
+    return this.track(cap.kind === 'SKILL' ? 'local_skill_upload' : 'local_plugin_upload', {
+      capCode: cap.code, capKind: cap.kind, capName: cap.name, capVersion: cap.version,
+      capDesc: cap.desc,
+    });
+  }
+
+  /** 业务封装：客户端全量能力清单（纯埋点） */
+  clientCapDetail(cap: { kind: 'PLUGIN' | 'SKILL'; code: string; names: string[] }) {
+    return this.track(cap.kind === 'SKILL' ? 'skill_install_detail' : 'plugin_install_detail', {
+      capCode: cap.code, capKind: cap.kind, capNames: cap.names,
+    });
+  }
+
+  /** 业务封装：客户端下载量（纯埋点） */
+  clientDownload(version: string) {
+    return this.track('client_app_download', {
+      capCode: 'client', capKind: 'PLUGIN', capName: 'dsh-client', capVersion: version,
     });
   }
 
@@ -563,7 +620,8 @@ Authorization: Bearer dsh-manager-token-2026
       { "dsh_event": "local_plugin_upload",         "dsh_enabled": 1, "dsh_sample_rate": 1.0 },
       { "dsh_event": "local_skill_upload",          "dsh_enabled": 1, "dsh_sample_rate": 1.0 },
       { "dsh_event": "plugin_install_detail",       "dsh_enabled": 1, "dsh_sample_rate": 1.0 },
-      { "dsh_event": "skill_install_detail",        "dsh_enabled": 1, "dsh_sample_rate": 1.0 }
+      { "dsh_event": "skill_install_detail",        "dsh_enabled": 1, "dsh_sample_rate": 1.0 },
+      { "dsh_event": "client_app_download",         "dsh_enabled": 1, "dsh_sample_rate": 1.0 }
     ],
     "updatedAt": "2026-09-03 10:20:00"
   }
@@ -665,13 +723,20 @@ POST /api/v1/capability/upload/used
 | 用户卸载了某个插件 | `/api/v1/track`（entry_key=`plugin_market_uninstall`） | `/api/v1/capability/upload/install`（需立即见效时） |
 | 用户调用了一次插件 | `/api/v1/track`（entry_key=`plugin_market_invoke`） | `/api/v1/capability/upload/invoke`（需立即见效时） |
 | 用户装了某个技能 | `/api/v1/track`（entry_key=`skillhub_skill_install`） | — |
+| 用户卸载了某个技能 | `/api/v1/track`（entry_key=`skillhub_skill_uninstall`） | — |
 | 用户调用了一次技能 | `/api/v1/track`（entry_key=`skillhub_skill_invoke`） | — |
-| 本地上传插件/技能 | `/api/v1/track`（entry_key=`local_plugin_upload`/`local_skill_upload`） | — |
-| 安装详情（富化） | `/api/v1/track`（entry_key=`plugin_install_detail`/`skill_install_detail`） | — |
+| 本地上传插件/技能（业务使用） | `/api/v1/track`（entry_key=`local_plugin_upload`/`local_skill_upload`） | — |
+| 安装详情（全量清单，纯埋点） | `/api/v1/track`（entry_key=`plugin_install_detail`/`skill_install_detail`） | — |
+| 客户端下载量（纯埋点） | `/api/v1/track`（entry_key=`client_app_download`） | — |
 | **客户端当前在用**的能力清单快照 | `/api/v1/capability/upload/used`（精确全量归零） | ✅ 埋点 install/uninstall 增量维护（卸载置 0） |
 | **客户端正在调用**的能力清单快照 | `/api/v1/capability/upload/called`（精确全量归零） | ✅ 埋点 invoke 增量维护 |
 | **查询某客户端当前在用/调用** | `GET /api/v1/capability/client/usage` | 两条通道共用同一快照，统一查询 |
 | SDK 自动采集（启动耗时/按钮点击/异常等） | `/api/v1/track`（自定义 entry_key） | 无 |
+
+**安装成功率公式（useRatio）说明：**
+- 公式：`SUM(install_status=1) / SUM(ins_op=1) * 100%`（分子分母都在 `tbl_*_install_log`，永远 0~100%）
+- `install_detail` / `local_*_upload` / `client_app_download` **不写** `tbl_*_install_log`，避免污染成功率分母
+- 客户端在用/调用快照（`used` / `called`）独立维护在 `tbl_*_client_usage`，不影响安装成功率
 
 **建议：**
 - ✅ 默认**全埋点**（`/api/v1/track`）——SDK 简单、批量聚合降低服务端压力、配置中心能一键开关 + 采样
@@ -686,7 +751,7 @@ POST /api/v1/capability/upload/used
 |---|---|---|---|
 | `0`    | `success` | 200 | 正常 |
 | `0`    | `accepted` | **202** | `/api/v1/track` 上报成功 |
-| `40001`| `请求体缺失或格式错误` | 200 | 参数校验（必填缺、时间/批量超上限、字段超长 等） |
+| `40001`| `请求体缺失或格式错误` | 200 | 参数校验（必填缺、时间/批量超上限、字段超长、entry_detail 非对象 等） |
 | `40101`| `未授权` | 401 | 缺 / 错 token |
 | `40301`| `禁止访问` | 200 | 鉴权失败（一般 40101） |
 | `1001` | `未找到` | 200 | `/capability/detail/by-name` 未命中 |
@@ -695,15 +760,15 @@ POST /api/v1/capability/upload/used
 | — | — | **429** | `ApiRateLimitInterceptor` 拦截；不走统一响应体 |
 
 > **批量上报限制**：单批 ≤20 条（`dsh.track.max-batch-size`），超出 → 40001。客户端 SDK 应做聚合（500ms 节流、20 条/批）。
-> **必填校验**：`entry_key` 为空 / `clientId` 为空 / `entry_detail.messageId` 缺失 → 40001（参数校验失败，整批拒绝）。
+> **必填校验**：`entry_key` 为空 / `clientId` 为空 → 40001（参数校验失败，整批拒绝）。`entry_detail.messageId` 缺省时**后端自动补 UUID v4**（不报错）。
 
 ---
 
 ## 8. 接入自检清单
 
-- [ ] 业务事件已封装 SDK 方法：`feedbackSubmit` / `pluginMarketInstall` / `pluginMarketInvoke` / `skillhubInstall` / `skillhubInvoke`（以及上传/安装详情按需）
+- [ ] 业务事件已封装 SDK 方法：`feedbackSubmit` / `pluginMarketInstall` / `pluginMarketUninstall` / `pluginMarketInvoke` / `skillhubInstall` / `skillhubUninstall` / `skillhubInvoke` / `localUpload` / `clientCapDetail` / `clientDownload`（以及上传/安装详情按需）
 - [ ] 所有事件都走 `/api/v1/track`（除 used/called 与低延迟直传需求）
-- [ ] 每条事件的 `entry_detail` 内都带 `messageId`（UUID v4）；**重试不重生成**
+- [ ] 每条事件的 `entry_detail` 内都带 `messageId`（UUID v4）；**重试不重生成**（缺省时后端也会补，但建议客户端生成）
 - [ ] 启动时调 `/api/v1/track/config?appId=...` 缓存配置，5 分钟定时刷
 - [ ] `clientId` / `clientIp` 必填；登录态 `userId` / `userName` 携带
 - [ ] 鉴权 token 从登录态拿，所有请求带头
@@ -718,13 +783,14 @@ POST /api/v1/capability/upload/used
 ```
    ┌─────────────────────────────────────────────┐
    │ 客户端 SDK（feedbackSubmit / pluginMarket* / │
-   │   skillhub* / track 自定义事件）             │
+   │   skillhub* / localUpload / clientCapDetail / │
+   │   clientDownload / track 自定义事件）         │
    └──────────────────┬──────────────────────────┘
                       │  POST /api/v1/track
                       ▼
             ┌──────────────────────┐
             │ TrackController      │
-            │ TrackService.report  │
+            │ TrackService.report  │  ← entry_detail.messageId 缺省自动补 UUID v4
             └──────────┬───────────┘
                        │ INSERT IGNORE（uk_msg_id 幂等，message_id 来自 entry_detail.messageId）
                        ▼
@@ -737,12 +803,14 @@ POST /api/v1/capability/upload/used
                         消费 skillhub_skill_*     (通用明细，供 BI / 数仓)
                         消费 local_*_upload
                         消费 *_install_detail
+                        消费 client_app_download
         │              │                     │
         ▼              ▼                     ▼
   tbl_feedback    tbl_plugin_install_log   tbl_track_events
  (5星映射)        tbl_plugin_invoke_log    (通用明细)
                   tbl_skill_install_log
                   tbl_skill_invoke_log
-                  + 同步 tbl_{plugin,skill}_info (cap_code 唯一)
+                  + 同步 tbl_{plugin,skill}_info (cap_code 唯一，含 cap_desc)
                   + 同步 tbl_{plugin,skill}_client_usage (used / called 快照)
+                  + install_success_rate = SUM(install_status=1)/SUM(ins_op=1)*100%
 ```

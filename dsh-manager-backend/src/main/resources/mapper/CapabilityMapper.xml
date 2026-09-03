@@ -201,7 +201,7 @@
                <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
                COALESCE(inv.cnt, 0) AS invokeCount,
                COALESCE(inv.users, 0) AS userCount,
-               CASE WHEN ins.cnt &gt; 0 THEN ROUND(COALESCE(inv.users, 0) * 100.0 / NULLIF(ins.cnt, 0), 1) ELSE 0 END AS useRatio,
+               CASE WHEN ins.cnt &gt; 0 THEN ROUND(COALESCE(ins.success_cnt, 0) * 100.0 / NULLIF(ins.cnt, 0), 1) ELSE 0 END AS useRatio,
                i.cap_description AS description,
                GREATEST(COALESCE(inv.last_t, '1970-01-01 00:00:00'), COALESCE(ins.last_t, '1970-01-01 00:00:00')) AS recentActiveTime
         FROM <include refid="infoTbl"/> i
@@ -214,7 +214,10 @@
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
-            SELECT l.cap_code, COUNT(*) AS cnt, MAX(l.install_time) AS last_t
+            SELECT l.cap_code,
+                   COUNT(*) AS cnt,
+                   SUM(CASE WHEN l.install_status = 1 THEN 1 ELSE 0 END) AS success_cnt,
+                   MAX(l.install_time) AS last_t
             FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
             GROUP BY l.cap_code
@@ -286,6 +289,26 @@
         ON DUPLICATE KEY UPDATE
             cap_name = COALESCE(VALUES(cap_name), cap_name),
             cap_version = COALESCE(VALUES(cap_version), cap_version),
+            update_time = NOW()
+    </insert>
+
+    <!-- 目录自动注册（含 cap_desc，本地上传使用）。cap_desc 缺省时保持原值不覆盖 -->
+    <insert id="upsertCapabilityInfoWithDesc">
+        INSERT INTO
+            <choose>
+                <when test="capKind == 'SKILL'">tbl_skill_info</when>
+                <otherwise>tbl_plugin_info</otherwise>
+            </choose>
+            (cap_code, cap_name, cap_version, cap_description, cap_enabled, create_time, update_time)
+        VALUES (#{capCode},
+                COALESCE(#{capName}, #{capCode}),
+                COALESCE(#{capVersion}, '1.0.0'),
+                #{capDesc},
+                1, NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            cap_name = COALESCE(VALUES(cap_name), cap_name),
+            cap_version = COALESCE(VALUES(cap_version), cap_version),
+            cap_description = COALESCE(VALUES(cap_description), cap_description),
             update_time = NOW()
     </insert>
 

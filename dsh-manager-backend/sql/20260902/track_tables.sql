@@ -98,11 +98,13 @@ VALUES
     ('dsh-client', 'skillhub_skill_invoke', 'skillhub技能调用', 1, 1.0000,
      JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode')),
     ('dsh-client', 'local_plugin_upload', '本地插件上传', 1, 1.0000,
-     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'packageUrl', 'filePath', 'fileSize', 'uploader')),
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'capDesc')),
     ('dsh-client', 'local_skill_upload', '本地技能上传', 1, 1.0000,
-     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'packageUrl', 'filePath', 'fileSize', 'uploader')),
+     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'capDesc')),
     ('dsh-client', 'plugin_install_detail', '插件安装详情', 1, 1.0000,
-     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus', 'dependsOn', 'sizeBytes', 'installPath', 'errorMessage', 'durationMs')),
+     JSON_ARRAY('capCode', 'capKind', 'capNames')),
     ('dsh-client', 'skill_install_detail', '技能安装详情', 1, 1.0000,
-     JSON_ARRAY('capCode', 'capKind', 'capName', 'capVersion', 'installStatus', 'dependsOn', 'sizeBytes', 'installPath', 'errorMessage', 'durationMs'))
+     JSON_ARRAY('capCode', 'capKind', 'capNames')),
+    ('dsh-client', 'client_app_download', '客户端下载量', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capKind', 'version'))
 ON DUPLICATE KEY UPDATE `event_desc` = VALUES(`event_desc`), `allow_dimensions` = VALUES(`allow_dimensions`);
