@@ -273,15 +273,15 @@
          b_min / b_max 直接用 BETWEEN，b_label 原样返回用于展示。 -->
     <select id="selectInstallDist" resultType="com.dsh.manager.domain.vo.DistributionBucketVO">
         SELECT b.b_label AS label,
-               COUNT(t.cap_code) AS installCount,
-               COALESCE(SUM(t.installed), 0) AS userCount
+           COALESCE( sum(t.installed),0) AS installCount,
+           count(t.user_id) AS userCount
         FROM (
-            SELECT '0-5 个' AS b_label, 0 AS b_min, 5 AS b_max UNION ALL
-            SELECT '6-20 个', 6, 20 UNION ALL
-            SELECT '21-50 个', 21, 50 UNION ALL
-            SELECT '51-100 个', 51, 100 UNION ALL
-            SELECT '101-200 个', 101, 200 UNION ALL
-            SELECT '200+ 个', 201, 2147483647
+           SELECT '0-5 个' AS b_label, 0 AS b_min, 5 AS b_max UNION ALL
+           SELECT '6-10 个', 6, 10 UNION ALL
+           SELECT '11-15 个', 11, 15 UNION ALL
+           SELECT '16-20 个', 16, 20 UNION ALL
+           SELECT '21-25 个', 21, 25 UNION ALL
+           SELECT '26个以上', 26, 2147483647
         ) b
         LEFT JOIN (
             -- 窗口内每个能力项的「成功安装次数」；无安装的能力项计入 0（落到 0-5 区间）
