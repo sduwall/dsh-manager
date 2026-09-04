@@ -10,7 +10,7 @@
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ChatDotRound, Refresh } from '@element-plus/icons-vue'
+import { ChatDotRound } from '@element-plus/icons-vue'
 import { getFeedbackSummary, listFeedbacks, updateFeedbackStatus } from '@/api/feedback'
 import type { FeedbackItem, FeedbackStatus, FeedbackSummary } from '@/types/api'
 import StarRating from '@/components/StarRating.vue'
@@ -176,7 +176,6 @@ function onSubmitted(): void {
           <span class="summary-value is-low">{{ summary?.lowRatingCount ?? 0 }}</span>
         </div>
         <div class="summary-actions">
-          <el-button size="small" :icon="Refresh" @click="onRefresh">刷新</el-button>
           <el-button type="primary" :icon="ChatDotRound" @click="feedbackVisible = true">提交反馈</el-button>
         </div>
       </div>
