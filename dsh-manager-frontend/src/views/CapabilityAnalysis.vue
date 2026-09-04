@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, Calendar } from '@element-plus/icons-vue'
+import { ArrowRight, Calendar, Refresh } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
 import {
   getCapabilityDistribution,
@@ -725,17 +725,14 @@ function refreshHandler() {
         />
         <el-button-group class="shortcut-group">
           <el-button
-            size="small"
             :type="filters.rangeDays === 7 ? 'primary' : 'default'"
             @click="applyRange(7)"
           >近 7 日</el-button>
           <el-button
-            size="small"
             :type="filters.rangeDays === 30 ? 'primary' : 'default'"
             @click="applyRange(30)"
           >近 30 日</el-button>
           <el-button
-            size="small"
             :type="filters.rangeDays === 90 ? 'primary' : 'default'"
             @click="applyRange(90)"
           >近 90 日</el-button>
@@ -745,7 +742,7 @@ function refreshHandler() {
         </el-select>
         <el-input v-model="filters.name" :placeholder="`输入${typeLabel}名称`" clearable style="width: 180px" @keyup.enter="onQuery" />
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
-        <el-button size="small" @click="resetTime">重置</el-button>
+        <el-button :icon="Refresh" @click="resetTime">重置</el-button>
       </div>
     </section>
 
@@ -1009,7 +1006,8 @@ function refreshHandler() {
 }
 .filter-label { color: #4b5563; font-size: 13px; }
 .sep { color: #9ca3af; }
-.shortcut-group .el-button { padding: 5px 12px; }
+/* 快捷档与其他筛选控件统一默认尺寸（32px），不再压缩 padding，保证整行高度一致 */
+.shortcut-group .el-button { padding: 8px 15px; }
 
 /* 指标卡 */
 .overview-grid {

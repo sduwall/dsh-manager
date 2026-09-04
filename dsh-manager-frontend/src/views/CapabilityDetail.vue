@@ -305,9 +305,9 @@ watch(activeType, () => {
           >技能</button>
         </div>
         <el-button-group class="shortcut-group">
-          <el-button size="small" :type="filters.rangeDays === 7 ? 'primary' : 'default'" @click="applyRange(7)">近 7 日</el-button>
-          <el-button size="small" :type="filters.rangeDays === 30 ? 'primary' : 'default'" @click="applyRange(30)">近 30 日</el-button>
-          <el-button size="small" :type="filters.rangeDays === 90 ? 'primary' : 'default'" @click="applyRange(90)">近 90 日</el-button>
+          <el-button :type="filters.rangeDays === 7 ? 'primary' : 'default'" @click="applyRange(7)">近 7 日</el-button>
+          <el-button :type="filters.rangeDays === 30 ? 'primary' : 'default'" @click="applyRange(30)">近 30 日</el-button>
+          <el-button :type="filters.rangeDays === 90 ? 'primary' : 'default'" @click="applyRange(90)">近 90 日</el-button>
         </el-button-group>
         <el-date-picker v-model="filters.startTime" type="date" placeholder="开始日期" value-format="YYYY-MM-DD" style="width: 140px" @change="onCustomDate" />
         <span class="sep">至</span>
@@ -317,7 +317,7 @@ watch(activeType, () => {
         </el-select>
         <el-input v-model="filters.name" :placeholder="`搜索${typeLabel}名称`" clearable style="width: 180px" :prefix-icon="Search" @keyup.enter="onQuery" />
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
-        <el-button size="small" @click="resetTime">重置</el-button>
+        <el-button :icon="Refresh" @click="resetTime">重置</el-button>
       </div>
     </section>
 
