@@ -1,5 +1,6 @@
 package com.dsh.manager.service.track;
 
+import com.dsh.manager.common.CapabilityIdentity;
 import com.dsh.manager.config.TrackProperties;
 import com.dsh.manager.domain.dto.CapabilityInstallUpload;
 import com.dsh.manager.domain.dto.CapabilityInvokeUpload;
@@ -112,13 +113,13 @@ public class CapabilityTrackConsumer {
         String capVersion = text(props, "capVersion");
         String eventTime = format(row.getEventTime());
 
-        // 本地上传：注册能力目录（含 cap_desc），不写 install_log；capCode 缺省用 capName 标识
+        // 本地上传：注册能力目录（含 cap_desc），不写 install_log；capCode 缺省用 capName 兜底
         if (entryKey.endsWith("_upload")) {
-            String capCode = text(props, "capCode"); // 兼容旧客户端，新契约不要求
-            if (capCode == null || capCode.isEmpty()) {
-                capCode = capName;
-            }
-            if (capCode == null || capCode.isEmpty()) {
+            String capCode = CapabilityIdentity.resolveCode(text(props, "capCode"), capName);
+            if (capCode == null) {
+                // 编码与名称都为空，无法归类
+                log.warn("[Track] 能力上传缺少 capCode/capName，无法归类跳过: entryKey={}, messageId={}",
+                        entryKey, row.getMessageId());
                 return;
             }
             String capDesc = text(props, "capDesc");
@@ -126,9 +127,12 @@ public class CapabilityTrackConsumer {
             return;
         }
 
-        // 市场安装 / 卸载 / 调用：必须带 capCode 标识具体能力（事件名只区分 plugin/skill）
-        String capCode = text(props, "capCode");
-        if (capCode == null || capCode.isEmpty()) {
+        // 市场安装 / 卸载 / 调用：capCode 允许为空，缺省时按归类规则用 capName 兜底
+        // （事件名只区分 plugin/skill，具体能力由 capCode/capName 归类得出）
+        String capCode = CapabilityIdentity.resolveCode(text(props, "capCode"), capName);
+        if (capCode == null) {
+            log.warn("[Track] 能力事件缺少 capCode/capName，无法归类跳过: entryKey={}, messageId={}",
+                    entryKey, row.getMessageId());
             return;
         }
 

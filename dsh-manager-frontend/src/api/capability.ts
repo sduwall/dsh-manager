@@ -35,6 +35,8 @@ export interface CapabilityFilterParams {
   tenantId?: string
   /** 插件/技能名称模糊查询（可选） */
   name?: string
+  /** 能力编码精确匹配（可选）；与 name 同给时用于区分同名能力项 */
+  capCode?: string
 }
 
 /** TOP10 排序依据 */
@@ -149,7 +151,7 @@ export function getCapabilityDetail(params: CapabilityDetailQuery): Promise<Capa
  *    调整任一筛选条件后两侧数字应同时刷新为窗口内累计。
  */
 export function getCapabilityDetailByName(
-  params: Pick<CapabilityFilterParams, 'type' | 'name' | 'rangeDays' | 'startTime' | 'endTime' | 'tenantId'>,
+  params: Pick<CapabilityFilterParams, 'type' | 'name' | 'capCode' | 'rangeDays' | 'startTime' | 'endTime' | 'tenantId'>,
 ): Promise<CapabilityDetailInfo> {
   return get<CapabilityDetailInfo>('/v1/capability/detail/by-name', { params })
 }

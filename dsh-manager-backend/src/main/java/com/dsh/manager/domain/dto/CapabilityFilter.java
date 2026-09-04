@@ -28,4 +28,7 @@ public class CapabilityFilter {
 
     /** 名称模糊匹配（可选） */
     private String name;
+
+    /** 能力编码精确匹配（可选）；与 name 同时给定时用于区分同名能力项 */
+    private String capCode;
 }

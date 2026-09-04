@@ -160,6 +160,8 @@ export interface DistributionBucket {
  * 明细页行 · 与表格列对齐
  */
 export interface CapabilityDetailRow {
+  /** 能力编码（同名能力项靠它区分展示；空码项后端已兜底为 name） */
+  capCode: string
   /** 插件/技能名称 */
   name: string
   /** 所属类型 */

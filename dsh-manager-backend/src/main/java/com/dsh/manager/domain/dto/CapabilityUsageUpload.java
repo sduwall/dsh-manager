@@ -34,10 +34,20 @@ public class CapabilityUsageUpload {
     /** 单个能力项（编码 + 类型） */
     @Data
     public static class CapUsageItem {
-        /** 插件/技能编码 */
+        /**
+         * 插件/技能编码（可为空）。
+         *
+         * <p>为空时按 {@code CapabilityIdentity} 归类规则用 {@code capName} 兜底作为身份码；
+         * 两者都为空则跳过该项。
+         */
         private String capCode;
+
+        /** 插件/技能名称（capCode 为空时作为兜底身份，选填但建议传） */
+        private String capName;
+
         /** PLUGIN / SKILL */
         private String capKind;
+
         /** 版本号（上报时快照，可选） */
         private String capVersion;
     }

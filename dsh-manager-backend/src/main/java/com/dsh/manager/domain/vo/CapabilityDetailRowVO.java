@@ -8,6 +8,9 @@ import lombok.Data;
 @Data
 public class CapabilityDetailRowVO {
 
+    /** 能力编码（同名能力项靠它区分展示；空码项已兜底为 capName） */
+    private String capCode;
+
     /** 插件/技能名称 */
     private String name;
 

@@ -79,7 +79,7 @@ async function fetchList() {
     total.value = res.total
     // 默认选中第一行；如果已有选中项还在新页中则保持
     if (res.list.length > 0) {
-      const stillSelected = selectedRow.value && res.list.some((r) => r.name === selectedRow.value!.name)
+      const stillSelected = selectedRow.value && res.list.some((r) => r.capCode === selectedRow.value!.capCode)
       if (!stillSelected) {
         selectRow(res.list[0])
       }
@@ -92,12 +92,13 @@ async function fetchList() {
   }
 }
 
-async function fetchDetail(name: string) {
+async function fetchDetail(row: CapabilityDetailRow) {
   detailLoading.value = true
   try {
     const info = await getCapabilityDetailByName({
       type: activeType.value,
-      name,
+      name: row.name,
+      capCode: row.capCode,
       rangeDays: filters.rangeDays ?? undefined,
       startTime: filters.startTime || undefined,
       endTime: filters.endTime || undefined,
@@ -115,7 +116,7 @@ async function fetchDetail(name: string) {
 
 function selectRow(row: CapabilityDetailRow) {
   selectedRow.value = row
-  void fetchDetail(row.name)
+  void fetchDetail(row)
 }
 
 function onQuery() {
@@ -306,14 +307,15 @@ watch(activeType, () => {
         <div v-loading="loading" class="master-list">
           <div
             v-for="row in list"
-            :key="row.name"
+            :key="row.capCode || row.name"
             class="master-item"
-            :class="{ active: selectedRow?.name === row.name }"
+            :class="{ active: selectedRow?.capCode === row.capCode }"
             @click="selectRow(row)"
           >
             <div class="master-item-name">
               <span class="rank">{{ list.indexOf(row) + 1 }}</span>
               {{ row.name }}
+              <span v-if="row.capCode && row.capCode !== row.name" class="cap-code">{{ row.capCode }}</span>
             </div>
             <div class="master-item-stats">
               <div class="stat-line">
@@ -349,6 +351,7 @@ watch(activeType, () => {
               <div class="detail-name-tag">
                 <el-tag :type="activeType === 'PLUGIN' ? 'primary' : 'success'" size="small">{{ typeLabel }}</el-tag>
                 <h3 class="detail-name">{{ detailInfo.name }}</h3>
+                <span v-if="detailInfo.capCode && detailInfo.capCode !== detailInfo.name" class="detail-code">{{ detailInfo.capCode }}</span>
               </div>
               <p class="detail-desc">{{ detailInfo.description }}</p>
             </div>
@@ -524,6 +527,12 @@ watch(activeType, () => {
   font-size: 11px;
 }
 .master-item.active .rank { background: #2f6cff; color: #fff; }
+.cap-code {
+  color: #9aa4b8;
+  font-weight: 400;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 
 .master-item-stats {
   display: flex;
@@ -582,6 +591,15 @@ watch(activeType, () => {
 }
 .detail-name-tag { display: inline-flex; align-items: center; gap: 8px; }
 .detail-name { color: #1f2a44; font-size: 18px; font-weight: 600; margin: 0; }
+.detail-code {
+  color: #9aa4b8;
+  font-size: 12px;
+  font-weight: 400;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #f2f4f8;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
 .detail-desc { color: #6b7280; font-size: 13px; margin: 6px 0 0; }
 .detail-meta { color: #9ca3af; font-size: 12px; }
 .meta-row { display: inline-block; }

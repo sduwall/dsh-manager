@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 public class CapabilityItemBaseVO {
 
     private Long id;
+    private String capCode;
     private String name;
     private String type;
     private long invokeCount;

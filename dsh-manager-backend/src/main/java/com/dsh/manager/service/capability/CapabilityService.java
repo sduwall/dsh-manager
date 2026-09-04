@@ -1,6 +1,7 @@
 package com.dsh.manager.service.capability;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.common.CapabilityIdentity;
 import com.dsh.manager.domain.dto.CapabilityDetailQuery;
 import com.dsh.manager.domain.dto.CapabilityFilter;
 import com.dsh.manager.domain.dto.CapabilityInstallUpload;
@@ -66,6 +67,12 @@ public class CapabilityService {
                     ? f.getRangeDays() : 7;
             end = LocalDate.now();
             start = end.minusDays(days - 1L);
+        }
+        if (start.isAfter(end)) {
+            // 前端误传倒置区间时交换，避免 BETWEEN 恒空导致整页归零
+            LocalDate tmp = start;
+            start = end;
+            end = tmp;
         }
         long len = ChronoUnit.DAYS.between(start, end) + 1;
         LocalDate prevEnd = start.minusDays(1);
@@ -156,7 +163,8 @@ public class CapabilityService {
     public TopResultVO top(CapabilityFilter f, String metric) {
         String type = normalizeType(f.getType());
         String m = "userCount".equals(metric) ? "userCount" : "invokeCount";
-        List<TopItemVO> rows = mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10);
+        Range range = resolveRange(f);
+        List<TopItemVO> rows = mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10, range.start, range.end);
         int rank = 1;
         for (TopItemVO r : rows) {
             r.setRank(rank++);
@@ -212,7 +220,8 @@ public class CapabilityService {
             vo.setBuckets(buckets);
         } else {
             vo.setMetric("INSTALL_DIST");
-            vo.setBuckets(mapper.selectInstallDist(type));
+            Range r = resolveRange(f);
+            vo.setBuckets(mapper.selectInstallDist(type, r.start, r.end));
         }
         return vo;
     }
@@ -221,16 +230,16 @@ public class CapabilityService {
     public PageResult<CapabilityDetailRowVO> detail(CapabilityDetailQuery q) {
         q.validate();
         String type = normalizeType(q.getType());
-        String startTime = q.getStartTime();
-        String endTime = q.getEndTime() + " 23:59:59";
         String sortBy = "useRatio".equals(q.getSortBy()) ? "useRatio" : "invokeCount";
         String sortDir = "asc".equalsIgnoreCase(q.getSortDir()) ? "asc" : "desc";
         int page = q.page();
         int size = q.size();
         int offset = (page - 1) * size;
+        // 时间窗口统一由 resolveRange 解析：支持 startTime/endTime 与 rangeDays 两种写法
+        Range r = resolveRange(q);
         List<CapabilityDetailRowVO> list =
-                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), startTime, endTime, sortBy, sortDir, offset, size);
-        long total = mapper.countDetail(type, q.getTenantId(), q.getName(), startTime, endTime);
+                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), r.start, r.end, sortBy, sortDir, offset, size);
+        long total = mapper.countDetail(type, q.getTenantId(), q.getName());
         return new PageResult<>(list, total, page, size);
     }
 
@@ -239,16 +248,15 @@ public class CapabilityService {
      */
     public CapabilityDetailInfoVO detailByName(CapabilityFilter f) {
         String type = normalizeType(f.getType());
-        String startTime = f.getStartTime();
-        String endTime = f.getEndTime() + " 23:59:59";
-        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName(), startTime, endTime);
+        Range r = resolveRange(f);
+        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName(), f.getCapCode(), r.start, r.end);
         if (base == null) {
             return null;
         }
-        Range r = resolveRange(f);
         List<CapabilityDailyAggVO> aggs = mapper.selectItemDaily(base.getId(), type, r.start, r.end);
 
         CapabilityDetailInfoVO info = new CapabilityDetailInfoVO();
+        info.setCapCode(base.getCapCode());
         info.setName(base.getName());
         info.setType(base.getType());
         info.setInvokeCount(base.getInvokeCount());
@@ -286,7 +294,13 @@ public class CapabilityService {
         if (err != null) {
             return ApiResult.fail(1002, err);
         }
-        ensureCapability(d.getCapCode(), d.getCapName(), d.getCapKind(), d.getCapVersion());
+        // capCode 允许为空：按归类规则用 capName 兜底；两者都空则无法归类，直接拒绝
+        String code = CapabilityIdentity.resolveCode(d.getCapCode(), d.getCapName());
+        if (code == null) {
+            return ApiResult.fail(1002, "capCode 与 capName 不能同时为空");
+        }
+        d.setCapCode(code);
+        ensureCapability(code, d.getCapName(), d.getCapKind(), d.getCapVersion());
         mapper.insertInstallLog(d);
         return ApiResult.success();
     }
@@ -297,7 +311,13 @@ public class CapabilityService {
         if (err != null) {
             return ApiResult.fail(1002, err);
         }
-        ensureCapability(d.getCapCode(), d.getCapName(), d.getCapKind(), d.getCapVersion());
+        // capCode 允许为空：按归类规则用 capName 兜底；两者都空则无法归类，直接拒绝
+        String code = CapabilityIdentity.resolveCode(d.getCapCode(), d.getCapName());
+        if (code == null) {
+            return ApiResult.fail(1002, "capCode 与 capName 不能同时为空");
+        }
+        d.setCapCode(code);
+        ensureCapability(code, d.getCapName(), d.getCapKind(), d.getCapVersion());
         mapper.insertInvokeLog(d);
         return ApiResult.success();
     }
@@ -320,15 +340,17 @@ public class CapabilityService {
         List<String> skillCodes = new ArrayList<>();
         if (d.getItems() != null) {
             for (CapUsageItem it : d.getItems()) {
-                if (it.getCapCode() == null || it.getCapCode().isBlank()) {
+                // capCode 允许为空：按归类规则用 capName 兜底；两者都空则跳过该项
+                String code = CapabilityIdentity.resolveCode(it.getCapCode(), it.getCapName());
+                if (code == null) {
                     continue;
                 }
-                ensureCapability(it.getCapCode(), null, it.getCapKind(), it.getCapVersion());
-                mapper.upsertClientUsage(d, it.getCapCode(), it.getCapKind(), flag, it.getCapVersion());
+                ensureCapability(code, it.getCapName(), it.getCapKind(), it.getCapVersion());
+                mapper.upsertClientUsage(d, code, it.getCapKind(), flag, it.getCapVersion());
                 if ("SKILL".equalsIgnoreCase(it.getCapKind())) {
-                    skillCodes.add(it.getCapCode());
+                    skillCodes.add(code);
                 } else {
-                    pluginCodes.add(it.getCapCode());
+                    pluginCodes.add(code);
                 }
             }
         }
@@ -365,11 +387,17 @@ public class CapabilityService {
         return null;
     }
 
-    /** 目录自动注册（不存在则插入，存在则更新名称/版本/类型）。 */
+    /**
+     * 目录自动注册（不存在则插入，存在则更新名称/版本/类型）。
+     *
+     * <p>{@code capCode} 允许为空：按 {@link CapabilityIdentity} 归类规则用 {@code capName} 兜底，
+     * 两者都空则跳过（该条无法归类）。
+     */
     private void ensureCapability(String capCode, String capName, String capKind, String capVersion) {
-        if (capCode == null || capCode.isBlank()) {
+        String code = CapabilityIdentity.resolveCode(capCode, capName);
+        if (code == null) {
             return;
         }
-        mapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
+        mapper.upsertCapabilityInfo(code, capName, capKind, capVersion);
     }
 }

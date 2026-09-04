@@ -60,37 +60,38 @@ public interface CapabilityMapper {
                                                 @Param("start") LocalDate start,
                                                 @Param("end") LocalDate end);
 
-    /** TOP N（按 metric 降序）。 */
+    /** TOP N（按 metric 降序，窗口内累计：invoke_time 受 start/end 过滤）。 */
     List<TopItemVO> selectTop(@Param("type") String type,
                               @Param("tenantId") String tenantId,
                               @Param("name") String name,
                               @Param("metric") String metric,
-                              @Param("limit") int limit);
+                              @Param("limit") int limit,
+                              @Param("start") LocalDate start,
+                              @Param("end") LocalDate end);
 
-    /** 明细分页（窗口内累计，按筛选 startTime/endTime 过滤）。 */
+    /** 明细分页（窗口内累计，按筛选 start/end 过滤）。 */
     List<CapabilityDetailRowVO> selectDetailPage(@Param("type") String type,
                                                  @Param("tenantId") String tenantId,
                                                  @Param("name") String name,
-                                                 @Param("startTime") String startTime,
-                                                 @Param("endTime") String endTime,
+                                                 @Param("start") LocalDate start,
+                                                 @Param("end") LocalDate end,
                                                  @Param("sortBy") String sortBy,
                                                  @Param("sortDir") String sortDir,
                                                  @Param("offset") int offset,
                                                  @Param("size") int size);
 
-    /** 明细计数（窗口内一致，参数列与 selectDetailPage 对齐）。 */
+    /** 明细计数（仅目录维度，不受时间窗口影响：窗口只过滤聚合值，不改变分页总条数）。 */
     long countDetail(@Param("type") String type,
                      @Param("tenantId") String tenantId,
-                     @Param("name") String name,
-                     @Param("startTime") String startTime,
-                     @Param("endTime") String endTime);
+                     @Param("name") String name);
 
-    /** 单条能力项基础信息（by-name，窗口内累计）。 */
+    /** 单条能力项基础信息（by-name，窗口内累计，口径与 selectDetailPage 一致）。 */
     CapabilityItemBaseVO selectItemByName(@Param("type") String type,
-                                           @Param("tenantId") String tenantId,
-                                           @Param("name") String name,
-                                           @Param("startTime") String startTime,
-                                           @Param("endTime") String endTime);
+                                          @Param("tenantId") String tenantId,
+                                          @Param("name") String name,
+                                          @Param("capCode") String capCode,
+                                          @Param("start") LocalDate start,
+                                          @Param("end") LocalDate end);
 
     /** 单条能力项每日聚合（by-name 右侧趋势）。 */
     List<CapabilityDailyAggVO> selectItemDaily(@Param("itemId") Long itemId,
@@ -98,8 +99,10 @@ public interface CapabilityMapper {
                                                @Param("start") LocalDate start,
                                                @Param("end") LocalDate end);
 
-    /** 本地安装分布（INSTALL_DIST 模式）。 */
-    List<DistributionBucketVO> selectInstallDist(@Param("type") String type);
+    /** 本地安装分布（INSTALL_DIST 模式，窗口内安装次数分桶）。 */
+    List<DistributionBucketVO> selectInstallDist(@Param("type") String type,
+                                                 @Param("start") LocalDate start,
+                                                 @Param("end") LocalDate end);
 
     // ===================== 上传写入（客户端事件） =====================
 

@@ -38,7 +38,7 @@
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_plugin_info` (
   `id`              BIGINT       NOT NULL AUTO_INCREMENT,
-  `cap_code`        VARCHAR(64)  NOT NULL COMMENT '能力编码（唯一）',
+  `cap_code`        VARCHAR(64)  NOT NULL COMMENT '能力编码；上报为空时应用层兜底为 cap_name',
   `cap_name`        VARCHAR(128) NOT NULL COMMENT '能力名称',
   `cap_version`     VARCHAR(32)  NOT NULL DEFAULT '1.0.0' COMMENT '版本号',
   `cap_description` VARCHAR(500) DEFAULT NULL COMMENT '描述',
@@ -47,7 +47,9 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_info` (
   `create_time`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_cap_code` (`cap_code`)
+  -- 归类规则：先按 cap_name 归组，同名再用 cap_code 区分；
+  -- capCode 为空时应用层兜底为 cap_name，故同名空码自然并为一个能力项。
+  UNIQUE KEY `uk_name_code` (`cap_name`, `cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件原信息（基础信息）';
 
 -- ---------------------------------------------------------------------------
@@ -55,7 +57,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_info` (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_skill_info` (
   `id`              BIGINT       NOT NULL AUTO_INCREMENT,
-  `cap_code`        VARCHAR(64)  NOT NULL COMMENT '能力编码（唯一）',
+  `cap_code`        VARCHAR(64)  NOT NULL COMMENT '能力编码；上报为空时应用层兜底为 cap_name',
   `cap_name`        VARCHAR(128) NOT NULL COMMENT '能力名称',
   `cap_version`     VARCHAR(32)  NOT NULL DEFAULT '1.0.0' COMMENT '版本号',
   `cap_description` VARCHAR(500) DEFAULT NULL COMMENT '描述',
@@ -64,7 +66,8 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_info` (
   `create_time`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_cap_code` (`cap_code`)
+  -- 归类规则同 tbl_plugin_info：cap_name 优先，同名再看 cap_code
+  UNIQUE KEY `uk_name_code` (`cap_name`, `cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能原信息（基础信息）';
 
 -- ---------------------------------------------------------------------------

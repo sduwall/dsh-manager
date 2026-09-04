@@ -122,7 +122,7 @@
         ORDER BY d.stat_date
     </select>
 
-    <!-- TOP N（按 metric 降序，全量累计） -->
+    <!-- TOP N（按 metric 降序，窗口内累计：invoke_time 受 start/end 过滤） -->
     <select id="selectTop" resultType="com.dsh.manager.domain.vo.TopItemVO">
         SELECT i.cap_name AS name,
                <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
@@ -131,6 +131,7 @@
         FROM <include refid="invokeTbl"/> v
         JOIN <include refid="infoTbl"/> i ON i.cap_code = v.cap_code
         WHERE v.invoke_status = 1
+          AND DATE(v.invoke_time) BETWEEN #{start} AND #{end}
           <include refid="tenantV"/>
           <if test="name != null and name != ''">
             AND i.cap_name LIKE CONCAT('%', #{name}, '%')
@@ -142,12 +143,15 @@
             <otherwise>invokeCount</otherwise>
         </choose>
         DESC
+        <!-- 次级排序：并列时保证 TOP N 结果稳定可复现 -->
+        , i.cap_code ASC
         LIMIT #{limit}
     </select>
 
-    <!-- 明细分页（窗口内累计：invoke_time / install_time 受 startTime/endTime 过滤） -->
+    <!-- 明细分页（窗口内累计：invoke_time / install_time 受 start/end 过滤） -->
     <select id="selectDetailPage" resultType="com.dsh.manager.domain.vo.CapabilityDetailRowVO">
-        SELECT i.cap_name AS name,
+        SELECT i.cap_code AS capCode,
+               i.cap_name AS name,
                <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
                COALESCE(inv.cnt, 0) AS invokeCount,
                COALESCE(inv.users, 0) AS userCount,
@@ -159,12 +163,7 @@
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_status = 1
               <include refid="tenantV"/>
-              <if test="startTime != null and startTime != ''">
-                  and invoke_time &gt;= #{startTime}
-              </if>
-              <if test="endTime != null and endTime != ''">
-                  and invoke_time &lt;= #{endTime}
-              </if>
+              AND DATE(v.invoke_time) BETWEEN #{start} AND #{end}
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
@@ -173,12 +172,7 @@
             FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
               <include refid="tenantL"/>
-              <if test="startTime != null and startTime != ''">
-                  and install_time &gt;= #{startTime}
-              </if>
-              <if test="endTime != null and endTime != ''">
-                  and install_time &lt;= #{endTime}
-              </if>
+              AND DATE(l.install_time) BETWEEN #{start} AND #{end}
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
         WHERE i.cap_enabled = 1
@@ -194,10 +188,13 @@
             <when test="sortDir == 'asc'">ASC</when>
             <otherwise>DESC</otherwise>
         </choose>
+        <!-- 次级排序（必须）：排序值大量并列时，MySQL 的行顺序不稳定，
+             会导致翻页出现重复行并丢失另一部分行（尤其 useRatio 全表同值时）。 -->
+        , i.id ASC
         LIMIT #{offset}, #{size}
     </select>
 
-    <!-- 明细计数 -->
+    <!-- 明细计数：只数目录里的能力项，不受时间窗口影响（窗口仅过滤聚合值，不改变分页总条数） -->
     <select id="countDetail" resultType="long">
         SELECT COUNT(*)
         FROM <include refid="infoTbl"/> i
@@ -210,6 +207,7 @@
     <!-- 单条能力项基础信息（by-name，窗口内累计：与 selectDetailPage 同一时间口径） -->
     <select id="selectItemByName" resultType="com.dsh.manager.domain.vo.CapabilityItemBaseVO">
         SELECT i.id AS id,
+               i.cap_code AS capCode,
                i.cap_name AS name,
                <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
                COALESCE(inv.cnt, 0) AS invokeCount,
@@ -224,12 +222,8 @@
                    MAX(v.invoke_time) AS last_t
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_status = 1
-              <if test="startTime != null and startTime != ''">
-                  and invoke_time &gt;= #{startTime}
-              </if>
-              <if test="endTime != null and endTime != ''">
-                  and invoke_time &lt;= #{endTime}
-              </if>
+              <include refid="tenantV"/>
+              AND DATE(v.invoke_time) BETWEEN #{start} AND #{end}
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
@@ -239,15 +233,14 @@
                    MAX(l.install_time) AS last_t
             FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
-              <if test="startTime != null and startTime != ''">
-                  and install_time &gt;= #{startTime}
-              </if>
-              <if test="endTime != null and endTime != ''">
-                  and install_time &lt;= #{endTime}
-              </if>
+              <include refid="tenantL"/>
+              AND DATE(l.install_time) BETWEEN #{start} AND #{end}
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
         WHERE i.cap_enabled = 1 AND i.cap_name = #{name}
+        <if test="capCode != null and capCode != ''">
+          AND i.cap_code = #{capCode}
+        </if>
         LIMIT 1
     </select>
 
@@ -291,9 +284,15 @@
             SELECT '200+ 个', 201, 2147483647
         ) b
         LEFT JOIN (
-            SELECT i.cap_code, COUNT(*) AS installed
+            -- 窗口内每个能力项的「成功安装次数」；无安装的能力项计入 0（落到 0-5 区间）
+            SELECT i.cap_code, COUNT(l.cap_code) AS installed
             FROM <include refid="infoTbl"/> i
-            LEFT JOIN <include refid="installTbl"/> l ON l.cap_code = i.cap_code AND l.ins_op = 1 AND l.install_status = 1
+            LEFT JOIN <include refid="installTbl"/> l
+                   ON l.cap_code = i.cap_code
+                  AND l.ins_op = 1
+                  AND l.install_status = 1
+                  AND DATE(l.install_time) BETWEEN #{start} AND #{end}
+            WHERE i.cap_enabled = 1
             GROUP BY i.cap_code
         ) t ON t.installed BETWEEN b.b_min AND b.b_max
         GROUP BY b.b_label, b.b_min
