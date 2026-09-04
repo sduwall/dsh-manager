@@ -740,12 +740,12 @@ function refreshHandler() {
             @click="applyRange(90)"
           >近 90 日</el-button>
         </el-button-group>
-        <el-button size="small" @click="resetTime">重置</el-button>
         <el-select v-model="filters.tenantId" placeholder="全部租户" style="width: 160px" clearable>
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
         <el-input v-model="filters.name" :placeholder="`输入${typeLabel}名称`" clearable style="width: 180px" @keyup.enter="onQuery" />
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
+        <el-button size="small" @click="resetTime">重置</el-button>
       </div>
     </section>
 

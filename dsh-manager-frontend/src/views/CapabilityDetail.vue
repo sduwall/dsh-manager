@@ -312,12 +312,12 @@ watch(activeType, () => {
         <el-date-picker v-model="filters.startTime" type="date" placeholder="开始日期" value-format="YYYY-MM-DD" style="width: 140px" @change="onCustomDate" />
         <span class="sep">至</span>
         <el-date-picker v-model="filters.endTime" type="date" placeholder="结束日期" value-format="YYYY-MM-DD" style="width: 140px" @change="onCustomDate" />
-        <el-button size="small" @click="resetTime">重置</el-button>
         <el-select v-model="filters.tenantId" placeholder="租户范围" style="width: 160px" clearable>
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
         <el-input v-model="filters.name" :placeholder="`搜索${typeLabel}名称`" clearable style="width: 180px" :prefix-icon="Search" @keyup.enter="onQuery" />
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
+        <el-button size="small" @click="resetTime">重置</el-button>
       </div>
     </section>
 
