@@ -122,7 +122,8 @@
         ORDER BY d.stat_date
     </select>
 
-    <!-- TOP N（按 metric 降序，窗口内累计：invoke_time 受 start/end 过滤） -->
+    <!-- TOP N（按 metric 降序，窗口内累计：invoke_time 受 start/end 过滤）
+         sql_mode=only_full_group_by 下：i.cap_name 不是 GROUP BY 列的函数依赖，必须显式放入 GROUP BY。 -->
     <select id="selectTop" resultType="com.dsh.manager.domain.vo.TopItemVO">
         SELECT i.cap_name AS name,
                <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
@@ -136,7 +137,7 @@
           <if test="name != null and name != ''">
             AND i.cap_name LIKE CONCAT('%', #{name}, '%')
           </if>
-        GROUP BY i.cap_code
+        GROUP BY i.cap_code, i.cap_name
         ORDER BY
         <choose>
             <when test="metric == 'userCount'">userCount</when>
