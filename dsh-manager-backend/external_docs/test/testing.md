@@ -31,7 +31,7 @@
 | `docker run` / `docker compose` / `docker exec` | 一致 | 一致 | 一致（PowerShell 7.4+ 已无需 `winpty`） |
 | `curl` | 一致 | 一致 | `curl.exe`（注意是 `curl.exe` 不是 `curl` 也不是 `Invoke-WebRequest`） |
 | 启动后端 | `cd dsh-manager-backend`<br>`mvn.cmd -o spring-boot:run` | `cd dsh-manager-backend`<br>`mvn -o spring-boot:run` | `cd dsh-manager-backend`<br>`mvn -o spring-boot:run` |
-| 数据库脚本 | `docker exec -i mysql8 mysql --default-character-set=utf8mb4 -uroot -p123456 testdb < sql/20260903/tables.sql` | 一致 | 一致 |
+| 数据库脚本 | `docker exec -i mysql8 mysql --default-character-set=utf8mb4 -uroot -p123456 testdb < external_docs/sql/20260903/tables.sql` | 一致 | 一致 |
 
 > **Git Bash 下必须用 `mvn.cmd`**：`mvn` 在 MINGW64 下可能被 uname 路径转换坑掉；切换到 PowerShell 或 WSL 都可正常 `mvn`。
 

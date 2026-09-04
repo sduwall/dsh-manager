@@ -7,7 +7,7 @@
 | 创建日期 | 2026-09-01 |
 | 状态 | 已实现（待联调） |
 | 关联模块 | `.../controller/feedback/*`、`controller/release/*`、`service/release/*`、`util/MarkdownRenderUtil` |
-| 关联 DDL | `V4__create_release_note.sql`、`V5__create_feedback.sql`、`sql/20260901/tables.sql` |
+| 关联 DDL | `V4__create_release_note.sql`、`V5__create_feedback.sql`、`external_docs/sql/20260901/tables.sql` |
 | 前端侧文档 | `dsh-manager-frontend/requirements/20260901_settings_feedback_release.md`（信息架构、交互、视觉） |
 
 > 本文为**后端契约与实现约定**（接口、数据模型、集群、Markdown 服务端渲染）。前端交互与视觉见前端侧同名文档；**契约以本文为准，变更须同步两处**。

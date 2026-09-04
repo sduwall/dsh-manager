@@ -7,7 +7,7 @@
 | 创建日期 | 2026-09-01 |
 | 状态 | 已实现 |
 | 关联模块 | `src/views/FeedbackList.vue`、`src/views/FeedbackDetail.vue`、`src/views/ReleaseTrack.vue`、`src/components/feedback/FeedbackDialog.vue`、`src/utils/markdown.ts`、`src/composables/useReleaseUpdate.ts` |
-| 后端侧文档 | `dsh-manager-backend/requirements/20260901_settings_feedback_release.md`（接口契约、数据模型、集群设计） |
+| 后端侧文档 | `dsh-manager-backend/external_docs/requirements/20260901_settings_feedback_release.md`（接口契约、数据模型、集群设计） |
 
 > 本文为**前端交互与视觉规范**。接口字段、错误码、Markdown 分节约定以后端侧同名文档为准，**契约变更须同步两处**。
 

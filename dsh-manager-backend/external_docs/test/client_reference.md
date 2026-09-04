@@ -2,8 +2,8 @@
 
 > 适用版本：dsh-manager-backend（含能力分析 + 埋点 + 反馈）
 > 基础依赖：MySQL 5.7.28 + Redis 7 + Spring Boot
-> 文档路径：`external_test_docs/client_reference.md`
-> 关联文档：`external_test_docs/testing.md`（埋点 curl 场景覆盖 12 类事件）
+> 文档路径：`external_docs/test/client_reference.md`
+> 关联文档：`external_docs/test/testing.md`（埋点 curl 场景覆盖 12 类事件）
 
 ---
 
@@ -624,7 +624,7 @@ Authorization: Bearer dsh-manager-token-2026
 }
 ```
 
-- 后台管理：`tbl_track_config`（参见 `sql/20260903/tables.sql` A-3 配置表）
+- 后台管理：`tbl_track_config`（参见 `external_docs/sql/20260903/tables.sql` A-3 配置表）
 - 后台维护 `/api/v1/admin/track-config/*`，完事调 `/refresh` 强刷各实例本地缓存
 - 客户端缓存：5 分钟（`dsh.track.config-cache-ttl`），过期自动重拉
 - 服务端消费：`tbl_track_consumer_offset` 持久化位点（按 `consumer_name` 分键），单批 20 行
