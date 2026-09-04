@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Monitor,
@@ -28,6 +28,56 @@ const { hasUpdate, loadLatest } = useReleaseUpdate()
 
 onMounted(() => {
   void loadLatest()
+})
+
+// ===== 背景色选择条：右下角悬浮，拖动色相实时改变内容区背景 =====
+const BG_HUE_KEY = 'dsh-bg-hue'
+/** 默认色相：浅蓝灰，与原 #f5f7fa 背景接近 */
+const DEFAULT_HUE = 210
+const hue = ref<number>(DEFAULT_HUE)
+const hueBarRef = ref<HTMLDivElement>()
+
+/** 内容区背景：基于色相生成清晰可辨的浅色（默认 210 蓝相 → 浅蓝） */
+const mainBg = computed(() => `hsl(${hue.value}, 52%, 91%)`)
+/** 手柄在色相条上的位置（0~100%） */
+const thumbLeft = computed(() => `${(hue.value / 360) * 100}%`)
+
+function persistHue() {
+  localStorage.setItem(BG_HUE_KEY, String(hue.value))
+}
+
+function hueFromEvent(e: PointerEvent) {
+  const el = hueBarRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const ratio = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1)
+  hue.value = Math.round(ratio * 360)
+}
+
+function onHueDown(e: PointerEvent) {
+  ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+  hueFromEvent(e)
+  window.addEventListener('pointermove', hueFromEvent)
+  window.addEventListener('pointerup', onHueUp)
+}
+
+function onHueUp() {
+  window.removeEventListener('pointermove', hueFromEvent)
+  window.removeEventListener('pointerup', onHueUp)
+  persistHue()
+}
+
+function resetHue() {
+  hue.value = DEFAULT_HUE
+  persistHue()
+}
+
+onMounted(() => {
+  const saved = localStorage.getItem(BG_HUE_KEY)
+  if (saved != null) {
+    const n = Number(saved)
+    if (Number.isFinite(n) && n >= 0 && n <= 360) hue.value = n
+  }
 })
 
 function logout() {
@@ -101,10 +151,18 @@ function refreshPage() {
           <el-button size="small" :icon="SwitchButton" text @click="logout">退出登录</el-button>
         </div>
       </el-header>
-      <el-main class="app-main">
+      <el-main class="app-main" :style="{ background: mainBg }">
         <router-view />
       </el-main>
     </el-container>
+
+    <!-- 背景色选择条：右下角悬浮，拖动色相实时改变内容区背景 -->
+    <div class="bg-picker" title="拖动色条调整背景色">
+      <div ref="hueBarRef" class="bg-picker-hue" @pointerdown="onHueDown">
+        <span class="bg-picker-thumb" :style="{ left: thumbLeft }" />
+      </div>
+      <button class="bg-picker-reset" title="恢复默认背景色" @click="resetHue">↺</button>
+    </div>
   </el-container>
 </template>
 
@@ -150,4 +208,61 @@ function refreshPage() {
 }
 .app-header-title { font-size: 15px; font-weight: 600; color: #303133; }
 .app-main { background: #f5f7fa; overflow-y: auto; }
+
+/* 背景色选择条（右下角悬浮） */
+.bg-picker {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #e8e8e8;
+  border-radius: 20px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.bg-picker-hue {
+  position: relative;
+  width: 180px;
+  height: 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  touch-action: none;
+  background: linear-gradient(
+    to right,
+    #ff0000,
+    #ffff00,
+    #00ff00,
+    #00ffff,
+    #0000ff,
+    #ff00ff,
+    #ff0000
+  );
+}
+.bg-picker-thumb {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.bg-picker-reset {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  color: #606266;
+  padding: 2px 4px;
+}
+.bg-picker-reset:hover {
+  color: #303133;
+}
 </style>
