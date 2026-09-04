@@ -274,7 +274,7 @@
     <select id="selectInstallDist" resultType="com.dsh.manager.domain.vo.DistributionBucketVO">
         SELECT b.b_label AS label,
            COALESCE( sum(t.installed),0) AS installCount,
-           count(t.user_id) AS userCount
+           COALESCE(SUM(t.user_count), 0) AS userCount
         FROM (
            SELECT '0-5 个' AS b_label, 0 AS b_min, 5 AS b_max UNION ALL
            SELECT '6-10 个', 6, 10 UNION ALL
@@ -284,8 +284,10 @@
            SELECT '26个以上', 26, 2147483647
         ) b
         LEFT JOIN (
-            -- 窗口内每个能力项的「成功安装次数」；无安装的能力项计入 0（落到 0-5 区间）
-            SELECT i.cap_code, COUNT(l.cap_code) AS installed
+            -- 窗口内每个能力项的「成功安装次数」与「不重复用户数」（空 user_id 用 client_id 兜底）；无安装的能力项计入 0（落到 0-5 区间）
+            SELECT i.cap_code,
+                   COUNT(l.cap_code) AS installed,
+                   COUNT(DISTINCT CASE WHEN l.user_id IS NOT NULL AND l.user_id &lt;&gt; '' THEN l.user_id ELSE l.client_id END) AS user_count
             FROM <include refid="infoTbl"/> i
             LEFT JOIN <include refid="installTbl"/> l
                    ON l.cap_code = i.cap_code
