@@ -166,7 +166,7 @@ async function onDelete(release: ReleaseNote): Promise<void> {
         </el-select>
         <el-checkbox v-model="filters.includeDraft" @change="onSearch">包含草稿与已下线</el-checkbox>
         <el-button type="primary" :loading="loading" @click="onSearch">查询</el-button>
-        <el-button @click="onReset">重置</el-button>
+        <el-button :icon="Refresh" @click="onReset">重置</el-button>
       </div>
     </el-card>
 
