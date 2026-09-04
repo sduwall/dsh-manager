@@ -141,14 +141,20 @@ function refreshPage() {
       <el-header class="app-header">
         <span class="app-header-title">{{ route.meta.title ?? '客户端管控台' }}</span>
         <div class="app-header-actions">
-          <el-button size="small" :icon="Refresh" text @click="refreshPage">刷新</el-button>
           <div class="app-admin">
             <el-avatar :size="28" class="app-admin-avatar">
               <el-icon><UserFilled /></el-icon>
             </el-avatar>
             <span class="app-admin-name">管理员</span>
           </div>
-          <el-button size="small" :icon="SwitchButton" text @click="logout">退出登录</el-button>
+          <button class="app-pill" @click="refreshPage">
+            <el-icon class="app-pill-icon"><Refresh /></el-icon>
+            <span>刷新</span>
+          </button>
+          <button class="app-pill" @click="logout">
+            <el-icon class="app-pill-icon"><SwitchButton /></el-icon>
+            <span>退出登录</span>
+          </button>
         </div>
       </el-header>
       <el-main class="app-main" :style="{ background: mainBg }">
@@ -182,13 +188,29 @@ function refreshPage() {
 .app-header-actions {
   display: flex; align-items: center; gap: 8px;
 }
-.app-admin {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 2px 6px;
+/* 顶部胶囊：管理员/刷新/退出登录统一样式（背景 + 圆角 + 32px 高度） */
+.app-admin,
+.app-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
   border-radius: 16px;
   background: #f5f7fa;
-  cursor: default;
+  color: #1f2a44;
+  font-size: 13px;
+  line-height: 1;
+  border: none;
+  cursor: pointer;
+  transition: background 0.18s;
 }
+.app-pill { padding: 0 14px; }
+.app-pill:hover { background: #eaf1ff; }
+.app-pill-icon { font-size: 14px; color: #4b5563; }
+/* 管理员是展示型胶囊，禁用鼠标指针 + hover 反馈 */
+.app-admin { cursor: default; padding: 0 10px 0 6px; }
+.app-admin:hover { background: #f5f7fa; }
 .app-admin-avatar {
   background: linear-gradient(135deg, #2f6cff, #5aa1ff);
   color: #fff;
