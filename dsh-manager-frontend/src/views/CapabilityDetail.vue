@@ -178,39 +178,46 @@ function renderTrendChart(info: CapabilityDetailInfo) {
     trendChart = echarts.init(trendChartRef.value)
   }
   if (!trendChart || !info.daily) return
-  trendChart.setOption({
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['每日调用', '每日用户'], top: 0 },
-    grid: { left: 40, right: 40, top: 36, bottom: 30 },
-    xAxis: { type: 'category', data: info.daily.map((d) => d.date.slice(5)), axisLine: { lineStyle: { color: '#e6efff' } } },
-    yAxis: [
-      { type: 'value', name: '调用', position: 'left', splitLine: { lineStyle: { color: '#e6efff' } } },
-      { type: 'value', name: '用户', position: 'right', splitLine: { show: false } },
-    ],
-    series: [
-      {
-        name: '每日调用',
-        type: 'line',
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 6,
-        lineStyle: { color: '#2f6cff', width: 2 },
-        itemStyle: { color: '#2f6cff' },
-        data: info.daily.map((d) => d.invokeCount ?? 0),
-      },
-      {
-        name: '每日用户',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 5,
-        lineStyle: { color: '#22c55e', width: 2 },
-        itemStyle: { color: '#22c55e' },
-        data: info.daily.map((d) => d.userCount ?? 0),
-      },
-    ],
-  })
+  trendChart.setOption(
+    {
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['每日调用', '每日用户'], top: 0 },
+      grid: { left: 40, right: 40, top: 36, bottom: 30 },
+      xAxis: { type: 'category', data: info.daily.map((d) => d.date.slice(5)), axisLine: { lineStyle: { color: '#e6efff' } } },
+      yAxis: [
+        { type: 'value', name: '调用', position: 'left', splitLine: { lineStyle: { color: '#e6efff' } } },
+        { type: 'value', name: '用户', position: 'right', splitLine: { show: false } },
+      ],
+      series: [
+        {
+          name: '每日调用',
+          type: 'line',
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 6,
+          lineStyle: { color: '#2f6cff', width: 2 },
+          itemStyle: { color: '#2f6cff' },
+          data: info.daily.map((d) => d.invokeCount ?? 0),
+        },
+        {
+          name: '每日用户',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 5,
+          lineStyle: { color: '#22c55e', width: 2 },
+          itemStyle: { color: '#22c55e' },
+          data: info.daily.map((d) => d.userCount ?? 0),
+        },
+      ],
+    },
+    // notMerge:true 切换数据时强制全量替换 series/xAxis，
+    // 避免切换能力项/PLUGIN<->SKILL 后旧 series 残留导致新图不可见
+    true,
+  )
+  // 兜底：首次渲染或父容器刚变化时，主动 resize 一次保证 canvas 尺寸正确
+  trendChart.resize()
 }
 
 function fmtNumber(n: number | null | undefined) {
@@ -264,11 +271,14 @@ onBeforeUnmount(() => {
   trendChart = null
 })
 
-/** Tab 切换时切换 type 并清空选中态 */
+/** Tab 切换时切换 type 并清空选中态 + 清理 ECharts 实例，避免切换后旧图残留 */
 watch(activeType, () => {
   selectedRow.value = null
   detailInfo.value = null
   page.value = 1
+  // 主动释放旧图表实例，renderTrendChart 会在新数据到来时重新 init
+  trendChart?.dispose()
+  trendChart = null
   void fetchList()
 })
 </script>
