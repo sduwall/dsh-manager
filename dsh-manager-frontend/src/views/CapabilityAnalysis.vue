@@ -136,11 +136,17 @@ function applyRange(days: 7 | 30 | 90) {
   void fetchAll()
 }
 
-/** 清除时间约束 */
-function clearTime() {
+/** 手动选择日期：退出快捷档（近 7/30/90 日）高亮，保留所选日期 */
+function onCustomDate() {
+  filters.rangeDays = null
+}
+
+/** 重置：清空时间筛选（快捷档 + 自定义日期）并重新查询 */
+function resetTime() {
   filters.rangeDays = null
   filters.startTime = ''
   filters.endTime = ''
+  void fetchAll()
 }
 
 /** 进入明细页：携带当前筛选 */
@@ -706,7 +712,7 @@ function refreshHandler() {
           placeholder="开始日期"
           value-format="YYYY-MM-DD"
           style="width: 140px"
-          @change="clearTime"
+          @change="onCustomDate"
         />
         <span class="sep">至</span>
         <el-date-picker
@@ -715,7 +721,7 @@ function refreshHandler() {
           placeholder="结束日期"
           value-format="YYYY-MM-DD"
           style="width: 140px"
-          @change="clearTime"
+          @change="onCustomDate"
         />
         <el-button-group class="shortcut-group">
           <el-button
@@ -734,6 +740,7 @@ function refreshHandler() {
             @click="applyRange(90)"
           >近 90 日</el-button>
         </el-button-group>
+        <el-button size="small" @click="resetTime">重置</el-button>
         <el-select v-model="filters.tenantId" placeholder="全部租户" style="width: 160px" clearable>
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>

@@ -141,10 +141,17 @@ function applyRange(days: 7 | 30 | 90) {
   onQuery()
 }
 
-function clearTime() {
+/** 手动选择日期：退出快捷档（近 7/30/90 日）高亮，保留所选日期 */
+function onCustomDate() {
+  filters.rangeDays = null
+}
+
+/** 重置：清空时间筛选（快捷档 + 自定义日期）并重新查询 */
+function resetTime() {
   filters.rangeDays = null
   filters.startTime = ''
   filters.endTime = ''
+  onQuery()
 }
 
 function goBack() {
@@ -292,9 +299,10 @@ watch(activeType, () => {
           <el-button size="small" :type="filters.rangeDays === 30 ? 'primary' : 'default'" @click="applyRange(30)">近 30 日</el-button>
           <el-button size="small" :type="filters.rangeDays === 90 ? 'primary' : 'default'" @click="applyRange(90)">近 90 日</el-button>
         </el-button-group>
-        <el-date-picker v-model="filters.startTime" type="date" placeholder="开始日期" value-format="YYYY-MM-DD" style="width: 140px" @change="clearTime" />
+        <el-date-picker v-model="filters.startTime" type="date" placeholder="开始日期" value-format="YYYY-MM-DD" style="width: 140px" @change="onCustomDate" />
         <span class="sep">至</span>
-        <el-date-picker v-model="filters.endTime" type="date" placeholder="结束日期" value-format="YYYY-MM-DD" style="width: 140px" @change="clearTime" />
+        <el-date-picker v-model="filters.endTime" type="date" placeholder="结束日期" value-format="YYYY-MM-DD" style="width: 140px" @change="onCustomDate" />
+        <el-button size="small" @click="resetTime">重置</el-button>
         <el-select v-model="filters.tenantId" placeholder="租户范围" style="width: 160px" clearable>
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
