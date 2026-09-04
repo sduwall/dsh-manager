@@ -79,7 +79,7 @@ async function fetchList() {
     total.value = res.total
     // 默认选中第一行；如果已有选中项还在新页中则保持
     if (res.list.length > 0) {
-      const stillSelected = selectedRow.value && res.list.some((r) => r.capCode === selectedRow.value!.capCode)
+      const stillSelected = selectedRow.value && res.list.some((r) => rowKey(r) === rowKey(selectedRow.value!))
       if (!stillSelected) {
         selectRow(res.list[0])
       }
@@ -117,6 +117,11 @@ async function fetchDetail(row: CapabilityDetailRow) {
 function selectRow(row: CapabilityDetailRow) {
   selectedRow.value = row
   void fetchDetail(row)
+}
+
+/** 列表行唯一键：优先 capCode（空码时后端已兜底为 capName），兜底回退 name。 */
+function rowKey(row: CapabilityDetailRow): string {
+  return row.capCode || row.name
 }
 
 function onQuery() {
@@ -307,15 +312,15 @@ watch(activeType, () => {
         <div v-loading="loading" class="master-list">
           <div
             v-for="row in list"
-            :key="row.capCode || row.name"
+            :key="rowKey(row)"
             class="master-item"
-            :class="{ active: selectedRow?.capCode === row.capCode }"
+            :class="{ active: selectedRow && rowKey(selectedRow) === rowKey(row) }"
             @click="selectRow(row)"
           >
             <div class="master-item-name">
               <span class="rank">{{ list.indexOf(row) + 1 }}</span>
               {{ row.name }}
-              <span v-if="row.capCode && row.capCode !== row.name" class="cap-code">{{ row.capCode }}</span>
+              <span v-if="row.capCode" class="cap-code">{{ row.capCode }}</span>
             </div>
             <div class="master-item-stats">
               <div class="stat-line">
@@ -351,7 +356,7 @@ watch(activeType, () => {
               <div class="detail-name-tag">
                 <el-tag :type="activeType === 'PLUGIN' ? 'primary' : 'success'" size="small">{{ typeLabel }}</el-tag>
                 <h3 class="detail-name">{{ detailInfo.name }}</h3>
-                <span v-if="detailInfo.capCode && detailInfo.capCode !== detailInfo.name" class="detail-code">{{ detailInfo.capCode }}</span>
+                <span v-if="detailInfo.capCode" class="detail-code">{{ detailInfo.capCode }}</span>
               </div>
               <p class="detail-desc">{{ detailInfo.description }}</p>
             </div>
