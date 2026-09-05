@@ -16,8 +16,8 @@ public class CapabilityItemBaseVO {
     private String name;
     private String type;
     private long invokeCount;
-    private int userCount;
-    private double useRatio;
+    private long userCount;
+    private Double useRatio;
     private String description;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")

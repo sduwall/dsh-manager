@@ -72,10 +72,14 @@ class CapabilityModuleIT {
         JsonNode data = body(call("/api/v1/capability/overview", "type", "PLUGIN")).path("data");
         assertThat(data.path("code").asInt()).isEqualTo(0);
         assertThat(data.path("type").asText()).isEqualTo("PLUGIN");
-        assertThat(data.path("count").asInt()).isGreaterThanOrEqualTo(12);
+        // count = 窗口内「有效」能力项数（存在用户已安装成功且未卸载），会随周期变化，不再是目录总数
+        assertThat(data.path("count").asInt()).isGreaterThanOrEqualTo(0);
         assertThat(data.path("installCount").asLong()).isGreaterThan(0);
         assertThat(data.path("invokeCount").asLong()).isGreaterThan(0);
-        assertThat(data.path("useRatio").asDouble()).isBetween(0.0, 100.0);
+        // 窗口内无安装时 useRatio 为 null（区别于"装了但全部失败"的 0）
+        if (data.path("useRatio").isNumber()) {
+            assertThat(data.path("useRatio").asDouble()).isBetween(0.0, 100.0);
+        }
     }
 
     @Test
@@ -116,8 +120,10 @@ class CapabilityModuleIT {
         for (JsonNode it : items) {
             assertThat(it.path("date").asText()).isNotEmpty();
             assertThat(it.path("installCount").isNumber()).isTrue();
-            assertThat(it.path("installGrowth").isNumber()).isTrue();
+            // 前一日安装数为 0 时无法计算增长率，后端返回 null（前端显示「新增」）
+            assertThat(it.path("installGrowth").isNull() || it.path("installGrowth").isNumber()).isTrue();
         }
+        assertThat(items.get(0).path("installGrowth").isNumber()).isTrue();
     }
 
     @Test
@@ -154,7 +160,8 @@ class CapabilityModuleIT {
         JsonNode data = body(call("/api/v1/capability/detail", "type", "PLUGIN", "page", "1", "size", "20")).path("data");
         assertThat(data.path("total").asLong()).isGreaterThanOrEqualTo(12L);
         assertThat(data.path("list").size()).isGreaterThanOrEqualTo(12);
-        assertThat(data.path("list").get(0).path("useRatio").isNumber()).isTrue();
+        // 窗口内无安装的能力项 useRatio 为 null，不能强断言为数字
+        assertThat(data.path("list").get(0).path("name").asText()).isNotEmpty();
     }
 
     @Test

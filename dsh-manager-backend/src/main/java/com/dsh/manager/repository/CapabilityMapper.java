@@ -19,62 +19,73 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * 能力生态分析 Mapper（只读分析，无写接口）。
+ * 能力生态分析 Mapper（分析只读 + 客户端事件写入）。
  *
- * <p>趋势 / 环比 / 分布均从 {@code tbl_capability_daily_stat} 与 {@code tbl_capability_item}
- * 聚合得出；租户范围统一通过 {@code tenantCond} 片段以「全局共享('') + 指定租户」口径过滤。
+ * <p>趋势 / 环比 / 分布均从 {@code tbl_plugin_* / tbl_skill_*} 事件日志表实时聚合得出。
+ *
+ * <p><b>时间参数约定</b>：一律传半开区间 {@code [start, endPlus1)}，
+ * 需要上一周期时额外传 {@code prevStart}，上一周期 = {@code [prevStart, start)}。
+ * SQL 内禁止对时间列使用 {@code DATE()} 等函数包裹，否则索引失效。
+ *
+ * <p>租户口径统一通过 {@code tenantL / tenantV} 片段以「全局共享('' 或 NULL) + 指定租户」过滤。
  */
 @Mapper
 public interface CapabilityMapper {
 
-    /** 能力项数量（有效、类型 + 租户范围内）。 */
-    int countItems(@Param("type") String type, @Param("tenantId") String tenantId);
-
-    /** 当前/上一周期 安装·调用·用户 聚合（用于环比）。 */
-    CapabilityPeriodAggVO sumDailyRange(@Param("type") String type,
-                                        @Param("tenantId") String tenantId,
-                                        @Param("start") LocalDate start,
-                                        @Param("end") LocalDate end,
-                                        @Param("prevStart") LocalDate prevStart,
-                                        @Param("prevEnd") LocalDate prevEnd);
-
-    /** 当前/上一周期 活跃能力项数聚合。 */
-    CapabilityActiveAggVO activeCountRange(@Param("type") String type,
-                                           @Param("tenantId") String tenantId,
-                                           @Param("start") LocalDate start,
-                                           @Param("end") LocalDate end,
-                                           @Param("prevStart") LocalDate prevStart,
-                                           @Param("prevEnd") LocalDate prevEnd);
-
-    /** 当前/上一周期 加权安装成功率（按安装次数加权）。 */
-    CapabilityUseRatioAggVO weightedUseRatioRange(@Param("type") String type,
+    /**
+     * 窗口内「有效」能力项数：存在用户「安装成功且之后未卸载」即计 1 个（当前周期 + 上一周期）。
+     *
+     * <p>有效 = 该 (能力项, 用户) 在窗口内最后一次安装成功时间晚于最后一次卸载时间（或从未卸载）。
+     */
+    CapabilityActiveAggVO effectiveItemCountRange(@Param("type") String type,
                                                   @Param("tenantId") String tenantId,
-                                                  @Param("start") LocalDate start,
-                                                  @Param("end") LocalDate end,
+                                                  @Param("name") String name,
                                                   @Param("prevStart") LocalDate prevStart,
-                                                  @Param("prevEnd") LocalDate prevEnd);
+                                                  @Param("start") LocalDate start,
+                                                  @Param("endPlus1") LocalDate endPlus1);
+
+    /** 当前/上一周期 安装操作次数（ins_op=1，含失败）。 */
+    CapabilityPeriodAggVO sumInstallRange(@Param("type") String type,
+                                          @Param("tenantId") String tenantId,
+                                          @Param("prevStart") LocalDate prevStart,
+                                          @Param("start") LocalDate start,
+                                          @Param("endPlus1") LocalDate endPlus1);
+
+    /** 当前/上一周期 调用次数（全部调用，含失败，与安装次数口径对称）。 */
+    CapabilityPeriodAggVO sumInvokeRange(@Param("type") String type,
+                                         @Param("tenantId") String tenantId,
+                                         @Param("prevStart") LocalDate prevStart,
+                                         @Param("start") LocalDate start,
+                                         @Param("endPlus1") LocalDate endPlus1);
+
+    /** 当前/上一周期 安装成功率 %（成功安装 / 安装操作数）。 */
+    CapabilityUseRatioAggVO installSuccessRatioRange(@Param("type") String type,
+                                                     @Param("tenantId") String tenantId,
+                                                     @Param("prevStart") LocalDate prevStart,
+                                                     @Param("start") LocalDate start,
+                                                     @Param("endPlus1") LocalDate endPlus1);
 
     /** 按日聚合（安装/调用/用户），用于安装趋势、使用趋势、安装分布-趋势模式。 */
     List<CapabilityDailyAggVO> selectDailyTrend(@Param("type") String type,
                                                 @Param("tenantId") String tenantId,
                                                 @Param("start") LocalDate start,
-                                                @Param("end") LocalDate end);
+                                                @Param("endPlus1") LocalDate endPlus1);
 
-    /** TOP N（按 metric 降序，窗口内累计：invoke_time 受 start/end 过滤）。 */
+    /** TOP N（按 metric 降序，窗口内累计）。 */
     List<TopItemVO> selectTop(@Param("type") String type,
                               @Param("tenantId") String tenantId,
                               @Param("name") String name,
                               @Param("metric") String metric,
                               @Param("limit") int limit,
                               @Param("start") LocalDate start,
-                              @Param("end") LocalDate end);
+                              @Param("endPlus1") LocalDate endPlus1);
 
-    /** 明细分页（窗口内累计，按筛选 start/end 过滤）。 */
+    /** 明细分页（窗口内累计，按筛选 start/endPlus1 过滤）。 */
     List<CapabilityDetailRowVO> selectDetailPage(@Param("type") String type,
                                                  @Param("tenantId") String tenantId,
                                                  @Param("name") String name,
                                                  @Param("start") LocalDate start,
-                                                 @Param("end") LocalDate end,
+                                                 @Param("endPlus1") LocalDate endPlus1,
                                                  @Param("sortBy") String sortBy,
                                                  @Param("sortDir") String sortDir,
                                                  @Param("offset") int offset,
@@ -91,18 +102,24 @@ public interface CapabilityMapper {
                                           @Param("name") String name,
                                           @Param("capCode") String capCode,
                                           @Param("start") LocalDate start,
-                                          @Param("end") LocalDate end);
+                                          @Param("endPlus1") LocalDate endPlus1);
 
     /** 单条能力项每日聚合（by-name 右侧趋势）。 */
     List<CapabilityDailyAggVO> selectItemDaily(@Param("itemId") Long itemId,
                                                @Param("type") String type,
                                                @Param("start") LocalDate start,
-                                               @Param("end") LocalDate end);
+                                               @Param("endPlus1") LocalDate endPlus1);
 
-    /** 本地安装分布（INSTALL_DIST 模式，窗口内安装次数分桶）。 */
+    /**
+     * 本地安装分布：按「用户安装的能力项个数」分桶，返回每个区间的去重用户数。
+     *
+     * <p>一个用户只落一个桶（桶内用户天然去重）；installCount 为该区间用户的有效安装条目数合计（辅助线）。
+     */
     List<DistributionBucketVO> selectInstallDist(@Param("type") String type,
+                                                 @Param("tenantId") String tenantId,
+                                                 @Param("name") String name,
                                                  @Param("start") LocalDate start,
-                                                 @Param("end") LocalDate end);
+                                                 @Param("endPlus1") LocalDate endPlus1);
 
     // ===================== 上传写入（客户端事件） =====================
 

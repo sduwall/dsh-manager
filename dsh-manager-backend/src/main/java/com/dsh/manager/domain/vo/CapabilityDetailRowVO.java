@@ -21,8 +21,8 @@ public class CapabilityDetailRowVO {
     private long invokeCount;
 
     /** 使用用户数 */
-    private int userCount;
+    private long userCount;
 
-    /** 安装成功率 % */
-    private double useRatio;
+    /** 安装成功率 %（窗口内无安装时为 null，区别于"装了但全失败"=0） */
+    private Double useRatio;
 }

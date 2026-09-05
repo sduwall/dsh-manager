@@ -441,9 +441,10 @@ const lastDistributionBuckets = ref<
 const distributionInstallVisible = ref(true)
 
 /** 安装分布：INSTALL_DIST（区间柱状图）/ INSTALL_TREND（时间折线图）
- *  - INSTALL_DIST: X=安装数量区间，Y=「用户数」，柱子按 installCount（图例按钮"安装人数"控制 series.show）
- *  - INSTALL_TREND: X=日期，Y=「安装用户数」，曲线按 userCount（图例按钮"安装用户数"控制 series.show）
- *  两种模式共用同一实例，按 metric 切换图表类型 + Y 轴名 + 图例按钮文字。
+ *  两种模式 Y 轴统一为「用户数」（已去重）：
+ *  - INSTALL_DIST: X=安装数量区间，Y=落在该区间的去重用户数
+ *  - INSTALL_TREND: X=日期，Y=当日去重用户数（installCount 仅在 tooltip 作为辅助信息）
+ *  早期版本 INSTALL_DIST 画的是 installCount（各能力项安装次数加总），既不是人数也不是台数。
  */
 function renderDistributionChart(
   buckets: { label: string; userCount: number; installCount?: number }[],
@@ -456,13 +457,10 @@ function renderDistributionChart(
   if (!distributionChart) return
 
   const isTrend = metric === 'INSTALL_TREND'
-  // INSTALL_DIST：data=installCount（图例按钮"安装人数"，Y 轴 name "用户数"）
-  // INSTALL_TREND：data=userCount（图例按钮"安装用户数"，Y 轴 name "安装用户数"）
-  const seriesName = isTrend ? '安装用户数' : '安装人数'
-  const yAxisName = isTrend ? '安装用户数' : '用户数'
-  const data = isTrend
-    ? buckets.map((b) => b.userCount)
-    : buckets.map((b) => b.installCount ?? 0)
+  // 两种模式一律画 userCount（去重用户数），语义与 Y 轴名称一致
+  const seriesName = '用户数'
+  const yAxisName = '用户数'
+  const data = buckets.map((b) => b.userCount)
 
   distributionChart.setOption(
     isTrend
@@ -561,30 +559,15 @@ function renderDistributionChart(
 function toggleDistributionInstall() {
   distributionInstallVisible.value = !distributionInstallVisible.value
   if (!distributionChart || !lastDistributionBuckets.value.length) return
-  // 当前显示的 series 名：bar 用 installCount，line 用 userCount
-  const isTrend = distributionMetric.value === 'INSTALL_TREND'
-  const seriesName = isTrend ? '安装用户数' : '安装人数'
   const buckets = lastDistributionBuckets.value
-  // 完整数据：按 series 的真实语义给出，非当前 metric 的数据列用空数组避免误渲染
-  if (isTrend) {
-    distributionChart.setOption({
-      series: [
-        {
-          name: seriesName,
-          data: distributionInstallVisible.value ? buckets.map((b) => b.userCount) : [],
-        },
-      ],
-    })
-  } else {
-    distributionChart.setOption({
-      series: [
-        {
-          name: seriesName,
-          data: distributionInstallVisible.value ? buckets.map((b) => b.installCount ?? 0) : [],
-        },
-      ],
-    })
-  }
+  distributionChart.setOption({
+    series: [
+      {
+        name: '用户数',
+        data: distributionInstallVisible.value ? buckets.map((b) => b.userCount) : [],
+      },
+    ],
+  })
 }
 
 /** TOP10 指标切换 */
@@ -615,20 +598,40 @@ function badgeClass(rank: number): string {
 function fmtNumber(n?: number) {
   return n == null ? '-' : n.toLocaleString('zh-CN')
 }
-function fmtPercent(n?: number) {
+function fmtPercent(n?: number | null) {
   if (n == null) return '-'
   // 安装成功率等百分比防御性封顶：后端公式已保证 0~100，此处兜底避免异常数据 >100%（如历史 200% 问题）
   const v = Math.min(100, Math.max(0, n))
   return `${v.toFixed(1)}%`
 }
-function deltaText(n?: number, unit = '') {
-  if (n == null) return ''
+/**
+ * 环比文案。上期为 0 时后端返回 null（无法计算增长率），显示「新增」而不是 0.0%
+ * —— 早期版本返回 0.0，会把「上周 0 次、本周 50 次」显示成持平。
+ */
+function deltaText(n?: number | null, unit = '') {
+  if (n == null) return '新增'
   return `${n > 0 ? '+' : ''}${n.toFixed(1)}${unit}`
 }
-function deltaTone(n?: number) {
-  if (n == null) return ''
+/** 百分点差文案：安装成功率这类本身就是百分比的指标，用「+1.4 个百分点」而非相对增长率 */
+function deltaPointText(n?: number | null) {
+  if (n == null) return '新增'
+  return `${n > 0 ? '+' : ''}${n.toFixed(1)} 个百分点`
+}
+function deltaTone(n?: number | null) {
+  if (n == null) return 'up'
   return n >= 0 ? 'up' : 'down'
 }
+
+/**
+ * 对比期文案：跟随所选统计周期动态变化。
+ * 早期版本恒写「上周」，选 30/90 天或自定义区间时会误导。
+ */
+const periodLabel = computed(() => {
+  if (filters.rangeDays === 7) return '上周'
+  if (filters.rangeDays === 30) return '上月'
+  if (filters.rangeDays === 90) return '上季度'
+  return '上一周期'
+})
 
 /** 自适应窗口 */
 function resizeCharts() {
@@ -748,12 +751,15 @@ function refreshHandler() {
 
     <section class="overview-grid">
       <article class="metric-card" :style="{ '--accent': chartTheme.primary }">
-        <div class="metric-head">{{ typeLabel }}数量</div>
+        <div
+          class="metric-head"
+          :title="`统计周期内「有效」${typeLabel}数：存在用户已安装成功且未卸载`"
+        >{{ typeLabel }}数量</div>
         <div class="metric-value">{{ fmtNumber(overview?.count) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.weekRatio)">
           <span class="arrow">{{ (overview?.weekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
           {{ deltaText(overview?.weekRatio, '%') }}
-          <span class="metric-period">较上周新增</span>
+          <span v-if="overview?.weekRatio != null" class="metric-period">较{{ periodLabel }}</span>
         </div>
         <span class="card-icon">⚡</span>
       </article>
@@ -764,7 +770,7 @@ function refreshHandler() {
         <div class="metric-delta" :class="deltaTone(overview?.installWeekRatio)">
           <span class="arrow">{{ (overview?.installWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
           {{ deltaText(overview?.installWeekRatio, '%') }}
-          <span class="metric-period">较上周新增</span>
+          <span v-if="overview?.installWeekRatio != null" class="metric-period">较{{ periodLabel }}</span>
         </div>
         <span class="card-icon">⬇</span>
       </article>
@@ -775,18 +781,18 @@ function refreshHandler() {
         <div class="metric-delta" :class="deltaTone(overview?.invokeWeekRatio)">
           <span class="arrow">{{ (overview?.invokeWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
           {{ deltaText(overview?.invokeWeekRatio, '%') }}
-          <span class="metric-period">较上周新增</span>
+          <span v-if="overview?.invokeWeekRatio != null" class="metric-period">较{{ periodLabel }}</span>
         </div>
         <span class="card-icon">⚡</span>
       </article>
 
       <article class="metric-card" :style="{ '--accent': chartTheme.primary }">
-        <div class="metric-head">安装成功率</div>
+        <div class="metric-head" title="整体安装成功率：安装成功次数 ÷ 安装操作次数">整体安装成功率</div>
         <div class="metric-value">{{ fmtPercent(overview?.useRatio) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.useRatioWeekRatio)">
           <span class="arrow">{{ (overview?.useRatioWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.useRatioWeekRatio, '%') }}
-          <span class="metric-period">{{ (overview?.useRatioWeekRatio ?? 0) >= 0 ? '较上周上升' : '较上周下降' }}</span>
+          {{ deltaPointText(overview?.useRatioWeekRatio) }}
+          <span v-if="overview?.useRatioWeekRatio != null" class="metric-period">较{{ periodLabel }}</span>
         </div>
         <span class="card-icon">✓</span>
       </article>
@@ -938,7 +944,7 @@ function refreshHandler() {
                 stroke-linecap="round"
               />
             </svg>
-            <span>{{ distributionMetric === 'INSTALL_TREND' ? '安装用户数' : '安装人数' }}</span>
+            <span>用户数</span>
           </button>
         </div>
         <div ref="distributionChartRef" class="chart-body" />

@@ -82,29 +82,30 @@ export interface ExceptionSession extends OnlineSession {}
 /**
  * 能力生态分析 · 核心指标卡
  *  - count / installCount / invokeCount 与 useRatio 联合作为 4 块指标卡数据源
- *  - weekRatio / monthRatio / quarterRatio：与上一周期（上一周 / 上一月 / 上一季度）的环比百分比
- *    正值表示上升，负值表示下降；保留两位小数（如 6.5 / -6.7）。前端展示时附加"上升/下降"提示文案。
+ *  - weekRatio / installWeekRatio / invokeWeekRatio：与上一周期（等长且紧邻）的环比百分比
+ *    正值表示上升，负值表示下降；上期为 0 时为 null，前端应显示「新增」而非 0%。
+ *  - useRatioWeekRatio：安装成功率的**百分点差**（非相对增长率），单位也是「个百分点」。
  *  - type 字段决定显示"插件"还是"技能"语义。
  */
 export interface CapabilityOverview {
   /** 统计类型：PLUGIN 插件 / SKILL 技能 */
   type: 'PLUGIN' | 'SKILL'
-  /** 数量：当前上线的插件/技能总数 */
+  /** 数量：统计周期内「有效」的插件/技能数（存在用户已安装成功且未卸载），随周期变化 */
   count: number
-  /** 安装次数：统计周期内的累计安装次数 */
+  /** 安装次数：统计周期内的累计安装操作次数（含失败） */
   installCount: number
-  /** 调用次数：统计周期内的累计调用次数 */
+  /** 调用次数：统计周期内的累计调用次数（含失败，与安装次数口径对称） */
   invokeCount: number
-  /** 安装成功率：安装成功次数 / 安装尝试次数 × 100%（百分比 0~100） */
-  useRatio: number
-  /** 数量 · 周环比 */
-  weekRatio: number
-  /** 安装次数 · 周环比 */
-  installWeekRatio: number
-  /** 调用次数 · 周环比 */
-  invokeWeekRatio: number
-  /** 安装成功率 · 周环比（可能为负值，表示成功率下滑） */
-  useRatioWeekRatio: number
+  /** 安装成功率：安装成功次数 / 安装操作次数 × 100%（百分比 0~100；周期内无安装时为 null） */
+  useRatio: number | null
+  /** 有效数量 · 环比 %（上期为 0 时为 null，表示「新增」而非持平） */
+  weekRatio: number | null
+  /** 安装次数 · 环比 %（上期为 0 时为 null） */
+  installWeekRatio: number | null
+  /** 调用次数 · 环比 %（上期为 0 时为 null） */
+  invokeWeekRatio: number | null
+  /** 安装成功率 · 百分点差（如 94.2 → 95.6 记为 +1.4；不是相对增长率） */
+  useRatioWeekRatio: number | null
 }
 
 /**
@@ -170,8 +171,8 @@ export interface CapabilityDetailRow {
   invokeCount: number
   /** 使用用户数 */
   userCount: number
-  /** 安装成功率（百分比 0~100） */
-  useRatio: number
+  /** 安装成功率（百分比 0~100；周期内无安装记录时为 null，区别于「装了但全部失败」的 0） */
+  useRatio: number | null
 }
 
 /**

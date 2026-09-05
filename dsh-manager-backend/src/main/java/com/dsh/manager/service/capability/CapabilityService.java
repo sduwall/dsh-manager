@@ -15,11 +15,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 
 /**
  * 能力生态分析（插件 / 技能）服务。
@@ -29,11 +31,20 @@ import java.util.Objects;
  * 插件与技能分别建表（tbl_plugin_info / tbl_skill_info 等），按 type 路由，避免单表数据量过大。
  *
  * <p>日期区间：{@code rangeDays}(7/30/90) 或 {@code startTime/endTime} 二选一；
- * 上一周期取与当前周期等长、紧邻其前的窗口，用于周/期环比。
+ * 上一周期取与当前周期等长、紧邻其前的窗口，用于周期环比。
  *
- * <p>数据来源统一为这几张日志表：客户端上传接口直接写入，埋点链路则由
- * {@code CapabilityTrackConsumer} 解析 tbl_track_events 后写回同样的表，
- * 不额外建预聚合展示表。
+ * <p><b>时间过滤一律用半开区间</b>（{@code >= start AND < end+1天}），
+ * 禁止写成 {@code DATE(col) BETWEEN ? AND ?} —— 对索引列套函数会让
+ * idx_install_time / idx_invoke_time 彻底失效（实测全表扫描，行数差 90 倍以上）。
+ *
+ * <p>口径约定（2026-09-06 对齐）：
+ * <ul>
+ *   <li>「能力数量」= 窗口内<b>有效</b>能力项数：存在用户「安装成功且之后未卸载」即计 1 个，随窗口变化；</li>
+ *   <li>「安装次数」= 窗口内全部安装操作（ins_op=1，<b>含失败</b>）；</li>
+ *   <li>「调用次数」= 窗口内全部调用事件（<b>含失败</b>，与安装次数口径对称）；</li>
+ *   <li>「安装成功率」= 安装成功次数 / 安装操作次数；</li>
+ *   <li>各卡环比为「相对上周期的变化率」，仅安装成功率用<b>百分点差</b>（避免 94%→95% 被读成 +1%）。</li>
+ * </ul>
  */
 @Service
 @RequiredArgsConstructor
@@ -44,6 +55,9 @@ public class CapabilityService {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE; // yyyy-MM-dd
     private static final DateTimeFormatter MM_DD = DateTimeFormatter.ofPattern("MM-dd");
 
+    /** 业务时区固定为北京时间，不依赖 JVM 默认时区（容器常为 UTC，会导致"今天"差 8 小时）。 */
+    private static final ZoneId BIZ_ZONE = ZoneId.of("Asia/Shanghai");
+
     // ---------------------------------------------------------------------
     // 公共辅助
     // ---------------------------------------------------------------------
@@ -53,7 +67,15 @@ public class CapabilityService {
         return "SKILL".equalsIgnoreCase(type) ? "SKILL" : "PLUGIN";
     }
 
-    /** 解析日期区间为「当前周期 + 上一周期（等长、紧邻）」。 */
+    /**
+     * 解析日期区间为「当前周期 + 上一周期（等长、紧邻）」。
+     *
+     * <p>对外暴露三个边界：{@code prevStart} / {@code start} / {@code endPlus1}，
+     * 当前周期 = [start, endPlus1)，上一周期 = [prevStart, start)；
+     * 两者拼接正好是 [prevStart, endPlus1)，一条 SQL 一次索引范围扫描即可同时算出 cur 与 prev。
+     *
+     * <p>另保留 {@code end}（含尾日）用于趋势图按日补零。
+     */
     private Range resolveRange(CapabilityFilter f) {
         LocalDate start;
         LocalDate end;
@@ -65,7 +87,7 @@ public class CapabilityService {
             int days = (f.getRangeDays() != null
                     && (f.getRangeDays() == 7 || f.getRangeDays() == 30 || f.getRangeDays() == 90))
                     ? f.getRangeDays() : 7;
-            end = LocalDate.now();
+            end = LocalDate.now(BIZ_ZONE);
             start = end.minusDays(days - 1L);
         }
         if (start.isAfter(end)) {
@@ -77,7 +99,7 @@ public class CapabilityService {
         long len = ChronoUnit.DAYS.between(start, end) + 1;
         LocalDate prevEnd = start.minusDays(1);
         LocalDate prevStart = prevEnd.minusDays(len - 1);
-        return new Range(start, end, prevStart, prevEnd);
+        return new Range(start, end, end.plusDays(1), prevStart, prevEnd);
     }
 
     private LocalDate parseDate(String s) {
@@ -88,10 +110,15 @@ public class CapabilityService {
         return LocalDate.parse(t, DATE_FMT);
     }
 
-    /** 环比百分比（cur 相对 prev 的增长率，保留 1 位小数）。 */
-    private static double pct(double cur, double prev) {
+    /**
+     * 环比百分比（cur 相对 prev 的增长率，保留 1 位小数）。
+     *
+     * <p>{@code prev <= 0} 时返回 {@code null}（语义：上期无数据，属"新增"，无法计算增长率），
+     * 由前端显示「新增」；早期版本返回 0.0 会把"0 → 50"显示成持平。
+     */
+    private static Double pct(double cur, double prev) {
         if (prev <= 0) {
-            return 0.0;
+            return null;
         }
         return round1((cur - prev) / prev * 100.0);
     }
@@ -100,7 +127,19 @@ public class CapabilityService {
         return Math.round(v * 10.0) / 10.0;
     }
 
-    /** 每日聚合 → 趋势点（withInstallGrowth 时计算日环比增长率）。 */
+    /** 百分点差（两个百分比相减）：90.0% → 95.0% 记为 +5.0，用于成功率这类本身就是百分比的指标。 */
+    private static Double deltaPoint(Double cur, Double prev) {
+        if (cur == null || prev == null) {
+            return null;
+        }
+        return round1(cur - prev);
+    }
+
+    /**
+     * 每日聚合 → 趋势点（withInstallGrowth 时计算日环比增长率）。
+     *
+     * <p>入参必须是已按日补零的完整序列，否则"日环比"会退化成"相对上一个有数据的日子"。
+     */
     private List<TrendItemVO> toTrendItems(List<CapabilityDailyAggVO> aggs, boolean withInstallGrowth) {
         List<TrendItemVO> items = new ArrayList<>();
         Long prevInstall = null;
@@ -111,7 +150,15 @@ public class CapabilityService {
             t.setInvokeCount(toInt(a.getInvokeCount()));
             t.setUserCount(a.getUserCount());
             if (withInstallGrowth) {
-                t.setInstallGrowth(prevInstall == null ? 0.0 : pct(a.getInstallCount(), prevInstall));
+                // 注意：不能写成 `prevInstall == null ? 0.0 : pct(...)` —— 三元两侧一个是
+                // double 一个是 Double，Java 会做二进制数值提升把 pct 的结果拆箱，返回 null 时直接 NPE。
+                Double growth;
+                if (prevInstall == null) {
+                    growth = Double.valueOf(0.0);
+                } else {
+                    growth = pct(a.getInstallCount(), prevInstall);
+                }
+                t.setInstallGrowth(growth);
                 prevInstall = a.getInstallCount();
             }
             items.add(t);
@@ -123,7 +170,8 @@ public class CapabilityService {
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, v));
     }
 
-    private record Range(LocalDate start, LocalDate end, LocalDate prevStart, LocalDate prevEnd) {
+    private record Range(LocalDate start, LocalDate end, LocalDate endPlus1,
+                         LocalDate prevStart, LocalDate prevEnd) {
     }
 
     // ---------------------------------------------------------------------
@@ -137,25 +185,32 @@ public class CapabilityService {
 
         CapabilityOverviewVO vo = new CapabilityOverviewVO();
         vo.setType(type);
-        vo.setCount(mapper.countItems(type, f.getTenantId()));
 
-        CapabilityPeriodAggVO period =
-                mapper.sumDailyRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
-        vo.setInstallCount(period.getInstallCur());
-        vo.setInvokeCount(period.getInvokeCur());
+        // ① 能力数量 = 窗口内「有效」能力项数（存在用户已安装成功且未卸载）
+        CapabilityActiveAggVO eff = mapper.effectiveItemCountRange(
+                type, f.getTenantId(), f.getName(), r.prevStart, r.start, r.endPlus1);
+        vo.setCount((int) eff.getActiveCur());
+        vo.setWeekRatio(pct(eff.getActiveCur(), eff.getActivePrev()));
 
-        CapabilityUseRatioAggVO ur =
-                mapper.weightedUseRatioRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
-        double useRatioCur = Objects.nonNull(ur) && ur.getCur() != null ? round1(ur.getCur()) : 0.0;
-        double useRatioPrev = Objects.nonNull(ur) && ur.getPrev() != null ? ur.getPrev() : 0.0;
-        vo.setUseRatio(useRatioCur);
+        // ② 安装次数（ins_op=1，含失败）
+        CapabilityPeriodAggVO inst = mapper.sumInstallRange(
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+        vo.setInstallCount(inst.getInstallCur());
+        vo.setInstallWeekRatio(pct(inst.getInstallCur(), inst.getInstallPrev()));
 
-        CapabilityActiveAggVO active =
-                mapper.activeCountRange(type, f.getTenantId(), r.start, r.end, r.prevStart, r.prevEnd);
-        vo.setWeekRatio(pct(active.getActiveCur(), active.getActivePrev()));
-        vo.setInstallWeekRatio(pct(period.getInstallCur(), period.getInstallPrev()));
-        vo.setInvokeWeekRatio(pct(period.getInvokeCur(), period.getInvokePrev()));
-        vo.setUseRatioWeekRatio(pct(useRatioCur, useRatioPrev));
+        // ③ 调用次数（全部调用，含失败，与安装次数口径对称）
+        CapabilityPeriodAggVO inv = mapper.sumInvokeRange(
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+        vo.setInvokeCount(inv.getInvokeCur());
+        vo.setInvokeWeekRatio(pct(inv.getInvokeCur(), inv.getInvokePrev()));
+
+        // ④ 安装成功率 + 百分点差
+        CapabilityUseRatioAggVO ur = mapper.installSuccessRatioRange(
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+        Double curRatio = ur != null ? ur.getCur() : null;
+        Double prevRatio = ur != null ? ur.getPrev() : null;
+        vo.setUseRatio(curRatio);
+        vo.setUseRatioWeekRatio(deltaPoint(curRatio, prevRatio));
         return vo;
     }
 
@@ -164,7 +219,8 @@ public class CapabilityService {
         String type = normalizeType(f.getType());
         String m = "userCount".equals(metric) ? "userCount" : "invokeCount";
         Range range = resolveRange(f);
-        List<TopItemVO> rows = mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10, range.start, range.end);
+        List<TopItemVO> rows = mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10,
+                range.start, range.endPlus1);
         int rank = 1;
         for (TopItemVO r : rows) {
             r.setRank(rank++);
@@ -196,9 +252,30 @@ public class CapabilityService {
         return vo;
     }
 
-    /** 取每日聚合。 */
+    /**
+     * 取每日聚合，并<b>按日补零</b>。
+     *
+     * <p>SQL 只会返回有事件的日期；不补零会导致：① 图表点位凭空缺失，看起来像数据断更；
+     * ② 日环比的分母变成"上一个有数据的日子"，跨了好几天仍标称"日环比"。
+     */
     private List<CapabilityDailyAggVO> dailyTrend(String type, String tenantId, Range r) {
-        return mapper.selectDailyTrend(type, tenantId, r.start, r.end);
+        List<CapabilityDailyAggVO> aggs = mapper.selectDailyTrend(type, tenantId, r.start, r.endPlus1);
+        Map<LocalDate, CapabilityDailyAggVO> byDate = new LinkedHashMap<>();
+        for (CapabilityDailyAggVO a : aggs) {
+            if (a.getStatDate() != null) {
+                byDate.put(a.getStatDate(), a);
+            }
+        }
+        List<CapabilityDailyAggVO> filled = new ArrayList<>();
+        for (LocalDate d = r.start; !d.isAfter(r.end); d = d.plusDays(1)) {
+            CapabilityDailyAggVO a = byDate.get(d);
+            if (a == null) {
+                a = new CapabilityDailyAggVO();
+                a.setStatDate(d);
+            }
+            filled.add(a);
+        }
+        return filled;
     }
 
     /** 本地安装分布（INSTALL_DIST 区间 / INSTALL_TREND 按日）。 */
@@ -221,7 +298,9 @@ public class CapabilityService {
         } else {
             vo.setMetric("INSTALL_DIST");
             Range r = resolveRange(f);
-            vo.setBuckets(mapper.selectInstallDist(type, r.start, r.end));
+            // 与 INSTALL_TREND 保持同一套筛选：租户 + 名称都要传，否则两个模式数字对不上
+            vo.setBuckets(mapper.selectInstallDist(type, f.getTenantId(), f.getName(),
+                    r.start, r.endPlus1));
         }
         return vo;
     }
@@ -238,7 +317,8 @@ public class CapabilityService {
         // 时间窗口统一由 resolveRange 解析：支持 startTime/endTime 与 rangeDays 两种写法
         Range r = resolveRange(q);
         List<CapabilityDetailRowVO> list =
-                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), r.start, r.end, sortBy, sortDir, offset, size);
+                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), r.start, r.endPlus1,
+                        sortBy, sortDir, offset, size);
         long total = mapper.countDetail(type, q.getTenantId(), q.getName());
         return new PageResult<>(list, total, page, size);
     }
@@ -249,11 +329,13 @@ public class CapabilityService {
     public CapabilityDetailInfoVO detailByName(CapabilityFilter f) {
         String type = normalizeType(f.getType());
         Range r = resolveRange(f);
-        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName(), f.getCapCode(), r.start, r.end);
+        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName(),
+                f.getCapCode(), r.start, r.endPlus1);
         if (base == null) {
             return null;
         }
-        List<CapabilityDailyAggVO> aggs = mapper.selectItemDaily(base.getId(), type, r.start, r.end);
+        List<CapabilityDailyAggVO> aggs = fillItemDaily(
+                mapper.selectItemDaily(base.getId(), type, r.start, r.endPlus1), r);
 
         CapabilityDetailInfoVO info = new CapabilityDetailInfoVO();
         info.setCapCode(base.getCapCode());
@@ -266,6 +348,26 @@ public class CapabilityService {
         info.setRecentActiveTime(base.getRecentActiveTime());
         info.setDaily(toTrendItems(aggs, false));
         return info;
+    }
+
+    /** 单条能力项的每日趋势同样按日补零。 */
+    private List<CapabilityDailyAggVO> fillItemDaily(List<CapabilityDailyAggVO> aggs, Range r) {
+        Map<LocalDate, CapabilityDailyAggVO> byDate = new LinkedHashMap<>();
+        for (CapabilityDailyAggVO a : aggs) {
+            if (a.getStatDate() != null) {
+                byDate.put(a.getStatDate(), a);
+            }
+        }
+        List<CapabilityDailyAggVO> filled = new ArrayList<>();
+        for (LocalDate d = r.start; !d.isAfter(r.end); d = d.plusDays(1)) {
+            CapabilityDailyAggVO a = byDate.get(d);
+            if (a == null) {
+                a = new CapabilityDailyAggVO();
+                a.setStatDate(d);
+            }
+            filled.add(a);
+        }
+        return filled;
     }
 
     /** 租户下拉选项（首项为「全部租户」）。 */
