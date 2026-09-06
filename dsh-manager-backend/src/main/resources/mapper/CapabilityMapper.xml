@@ -114,14 +114,22 @@
           <include refid="tenantL"/>
     </select>
 
-    <!-- 按日聚合（安装/调用/用户）。日期补零在 Service 层做（fillDaily），SQL 只返回有事件的日子。 -->
+    <!-- 按日聚合（安装/调用/用户）。日期补零在 Service 层做（fillDaily），SQL 只返回有事件的日子。
+         注意两个用户数口径不同，不可互换：
+           userCount        = 当日「调用」去重用户数（invoke_log）→ 使用趋势
+           installUserCount = 当日「安装成功」去重用户数（install_log, ins_op=1 AND install_status=1）→ 安装趋势
+         早期版本安装趋势错用了 userCount（调用用户数），语义与图表标题不符。 -->
     <select id="selectDailyTrend" resultType="com.dsh.manager.domain.vo.CapabilityDailyAggVO">
         SELECT d.stat_date AS statDate,
-               COALESCE(SUM(d.install_count), 0) AS installCount,
-               COALESCE(SUM(d.invoke_count), 0)  AS invokeCount,
-               COALESCE(SUM(d.user_count), 0)    AS userCount
+               COALESCE(SUM(d.install_count), 0)      AS installCount,
+               COALESCE(SUM(d.invoke_count), 0)       AS invokeCount,
+               COALESCE(SUM(d.user_count), 0)         AS userCount,
+               COALESCE(SUM(d.install_user_count), 0) AS installUserCount
         FROM (
-            SELECT DATE(l.install_time) AS stat_date, COUNT(*) AS install_count, 0 AS invoke_count, 0 AS user_count
+            SELECT DATE(l.install_time) AS stat_date, COUNT(*) AS install_count,
+                   0 AS invoke_count, 0 AS user_count,
+                   COUNT(DISTINCT CASE WHEN l.install_status = 1
+                                       THEN <include refid="userKeyL"/> END) AS install_user_count
             FROM <include refid="installTbl"/> l
             WHERE l.ins_op = 1
               AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
@@ -129,7 +137,8 @@
             GROUP BY DATE(l.install_time)
             UNION ALL
             SELECT DATE(v.invoke_time) AS stat_date, 0 AS install_count, COUNT(*) AS invoke_count,
-                   COUNT(DISTINCT <include refid="userKeyV"/>) AS user_count
+                   COUNT(DISTINCT <include refid="userKeyV"/>) AS user_count,
+                   0 AS install_user_count
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
               <include refid="tenantV"/>

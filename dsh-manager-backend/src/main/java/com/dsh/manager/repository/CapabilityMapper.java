@@ -65,7 +65,16 @@ public interface CapabilityMapper {
                                                      @Param("start") LocalDate start,
                                                      @Param("endPlus1") LocalDate endPlus1);
 
-    /** 按日聚合（安装/调用/用户），用于安装趋势、使用趋势、安装分布-趋势模式。 */
+    /**
+     * 按日聚合，用于安装趋势、使用趋势、安装分布-趋势模式。
+     *
+     * <p>返回两个口径不同的用户数，消费方按图表语义选用，<b>不可互换</b>：
+     * <ul>
+     *   <li>{@code userCount}：当日调用去重用户数（invoke_log）→「使用趋势」</li>
+     *   <li>{@code installUserCount}：当日安装成功去重用户数（install_log, ins_op=1 AND install_status=1）
+     *       →「本地安装分布 - 安装趋势」</li>
+     * </ul>
+     */
     List<CapabilityDailyAggVO> selectDailyTrend(@Param("type") String type,
                                                 @Param("tenantId") String tenantId,
                                                 @Param("start") LocalDate start,

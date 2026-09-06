@@ -45,6 +45,29 @@ const detailLoading = ref(false)
 const trendChartRef = ref<HTMLDivElement>()
 let trendChart: echarts.ECharts | null = null
 
+/** 右侧「每日明细」表格前端分页（daily 数据一次性随详情返回，故本地切片即可，无需再请求后端） */
+const dailyPage = ref(1)
+const dailyPageSize = ref(10)
+/** 明细总天数（分页 total） */
+const dailyTotal = computed(() => detailInfo.value?.daily?.length ?? 0)
+/** 当前页的每日明细切片 */
+const dailyPageRows = computed(() => {
+  const all = detailInfo.value?.daily ?? []
+  const start = (dailyPage.value - 1) * dailyPageSize.value
+  return all.slice(start, start + dailyPageSize.value)
+})
+/** 序号列跨页连续：显示全局序号而非当前页内序号 */
+function dailyIndex(i: number) {
+  return (dailyPage.value - 1) * dailyPageSize.value + i + 1
+}
+function onDailyPageChange(p: number) {
+  dailyPage.value = p
+}
+function onDailySizeChange(s: number) {
+  dailyPageSize.value = s
+  dailyPage.value = 1
+}
+
 function buildQuery(): CapabilityDetailQuery {
   return {
     type: activeType.value,
@@ -108,6 +131,8 @@ async function fetchDetail(row: CapabilityDetailRow) {
       tenantId: filters.tenantId || undefined,
     })
     detailInfo.value = info
+    // 切换能力项或时间窗口后天数变化，分页必须回到第 1 页，否则可能停在越界页显示空白
+    dailyPage.value = 1
     await nextTick()
     renderTrendChart(info)
   } catch {
@@ -171,6 +196,8 @@ function goBack() {
   })
 }
 
+/** 页面级刷新：由顶部菜单「刷新」按钮（workbuddy:refresh-page 事件）触发。
+ *  本页不再自带刷新按钮，避免与顶部全局刷新重复。 */
 function refreshAll() {
   void fetchList()
 }
@@ -184,7 +211,8 @@ function renderTrendChart(info: CapabilityDetailInfo) {
   trendChart.setOption(
     {
       tooltip: { trigger: 'axis' },
-      legend: { data: ['每日调用', '每日用户'], top: 0 },
+      // legend.data 必须与下方 series.name 完全一致，否则图例点击失效
+      legend: { data: ['每日调用', '每日使用用户'], top: 0 },
       grid: { left: 40, right: 40, top: 36, bottom: 30 },
       xAxis: { type: 'category', data: info.daily.map((d) => d.date.slice(5)), axisLine: { lineStyle: { color: '#e6efff' } } },
       yAxis: [
@@ -203,7 +231,7 @@ function renderTrendChart(info: CapabilityDetailInfo) {
           data: info.daily.map((d) => d.invokeCount ?? 0),
         },
         {
-          name: '每日用户',
+          name: '每日使用用户',
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
@@ -267,9 +295,12 @@ onMounted(async () => {
   }
   await fetchList()
   window.addEventListener('resize', resizeChart)
+  // 顶部菜单的「刷新」按钮触发本页重新查询（本页已移除自带刷新按钮）
+  window.addEventListener('workbuddy:refresh-page', refreshAll)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resizeChart)
+  window.removeEventListener('workbuddy:refresh-page', refreshAll)
   trendChart?.dispose()
   trendChart = null
 })
@@ -290,7 +321,6 @@ watch(activeType, () => {
   <div class="capability-detail-page">
     <header class="header-row">
       <el-button link :icon="ArrowLeft" type="primary" @click="goBack">返回分析总览</el-button>
-      <el-button :icon="Refresh" @click="refreshAll">刷新</el-button>
     </header>
 
     <section class="filter-bar-card">
@@ -429,16 +459,30 @@ watch(activeType, () => {
             <header class="chart-header">
               <span class="chart-title">最近 {{ detailInfo.daily?.length ?? 0 }} 日明细</span>
             </header>
-            <el-table :data="detailInfo.daily ?? []" size="small" stripe border>
-              <el-table-column type="index" label="序号" width="80" align="center" />
+            <el-table :data="dailyPageRows" size="small" stripe border>
+              <el-table-column label="序号" width="80" align="center">
+                <template #default="{ $index }">{{ dailyIndex($index) }}</template>
+              </el-table-column>
               <el-table-column prop="date" label="日期" min-width="180" />
               <el-table-column prop="invokeCount" label="每日调用次数" min-width="160">
                 <template #default="{ row }">{{ fmtNumber(row.invokeCount) }}</template>
               </el-table-column>
-              <el-table-column prop="userCount" label="每日用户数" min-width="160">
+              <el-table-column prop="userCount" label="每日使用用户数" min-width="160">
                 <template #default="{ row }">{{ fmtNumber(row.userCount) }}</template>
               </el-table-column>
             </el-table>
+            <div class="daily-pager">
+              <el-pagination
+                layout="total, prev, pager, next, sizes"
+                :page-size="dailyPageSize"
+                :total="dailyTotal"
+                :current-page="dailyPage"
+                :page-sizes="[5, 10, 20, 50]"
+                small
+                @current-change="onDailyPageChange"
+                @size-change="onDailySizeChange"
+              />
+            </div>
           </section>
         </div>
 
@@ -670,6 +714,13 @@ watch(activeType, () => {
 .chart-title { color: #1f2a44; font-weight: 600; font-size: 14px; }
 .chart-sub { color: #9ca3af; font-size: 12px; }
 .chart-body { height: 260px; }
+
+/* 右侧「每日明细」表格分页 */
+.daily-pager {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 0 2px;
+}
 
 .detail-empty {
   min-height: 400px;

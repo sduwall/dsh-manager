@@ -8,6 +8,8 @@ import com.dsh.manager.domain.vo.CapabilityOverviewVO;
 import com.dsh.manager.domain.vo.CapabilityPeriodAggVO;
 import com.dsh.manager.domain.vo.CapabilityUseRatioAggVO;
 import com.dsh.manager.domain.vo.CapabilityTenantResultVO;
+import com.dsh.manager.domain.vo.DistributionBucketVO;
+import com.dsh.manager.domain.vo.DistributionResultVO;
 import com.dsh.manager.domain.vo.InstallTrendResultVO;
 import com.dsh.manager.domain.vo.TrendItemVO;
 import com.dsh.manager.repository.CapabilityMapper;
@@ -49,6 +51,14 @@ class CapabilityServiceTest {
         a.setInstallCount(install);
         a.setInvokeCount(invoke);
         a.setUserCount(user);
+        return a;
+    }
+
+    /** 同上，额外指定安装去重用户数（installUserCount），用于安装趋势口径校验。 */
+    private static CapabilityDailyAggVO agg(LocalDate date, long install, long invoke,
+                                            int invokeUser, int installUser) {
+        CapabilityDailyAggVO a = agg(date, install, invoke, invokeUser);
+        a.setInstallUserCount(installUser);
         return a;
     }
 
@@ -154,6 +164,33 @@ class CapabilityServiceTest {
         assertThat(items.get(1).getInstallGrowth()).isEqualTo(-100.0);   // (0-10)/10*100
         // 若不补零，这里会拿 09-03 与 09-01 相比得到 +50；补零后正确为「无前值→新增」
         assertThat(items.get(2).getInstallGrowth()).isNull();
+    }
+
+    /**
+     * 安装分布-INSTALL_TREND 的 userCount 必须取「安装成功去重用户数」（installUserCount），
+     * 而不是「调用去重用户数」（userCount）——前端 Y 轴标注的是「安装用户数」。
+     * 早期版本错取 userCount，图表语义与标题不符。
+     */
+    @Test
+    void distribution_安装趋势用安装用户数而非调用用户数() {
+        CapabilityFilter f = filter();
+        // 刻意让两个口径不同：调用用户 50/60/70，安装用户 5/6/7
+        when(mapper.selectDailyTrend(eq("PLUGIN"), isNull(), any(), any()))
+                .thenReturn(List.of(
+                        agg(LocalDate.of(2026, 9, 1), 10, 100, 50, 5),
+                        agg(LocalDate.of(2026, 9, 2), 12, 120, 60, 6),
+                        agg(LocalDate.of(2026, 9, 3), 15, 150, 70, 7)));
+
+        DistributionResultVO vo = service.distribution(f, "INSTALL_TREND");
+
+        assertThat(vo.getMetric()).isEqualTo("INSTALL_TREND");
+        assertThat(vo.getBuckets()).hasSize(3);
+        // userCount 必须是安装用户数 5/6/7，绝不能是调用用户数 50/60/70
+        assertThat(vo.getBuckets()).extracting(DistributionBucketVO::getUserCount)
+                .containsExactly(5, 6, 7);
+        // installCount 仍为当日安装操作数
+        assertThat(vo.getBuckets()).extracting(DistributionBucketVO::getInstallCount)
+                .containsExactly(10, 12, 15);
     }
 
     @Test

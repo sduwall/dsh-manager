@@ -290,7 +290,9 @@ public class CapabilityService {
             for (CapabilityDailyAggVO a : aggs) {
                 DistributionBucketVO b = new DistributionBucketVO();
                 b.setLabel(a.getStatDate().format(MM_DD));
-                b.setUserCount(a.getUserCount());
+                // 注意：此处用 installUserCount（安装成功去重用户数），不是 userCount（调用去重用户数）
+                // 早期版本错用了 userCount，导致「安装趋势」图里画的其实是调用用户数。
+                b.setUserCount(a.getInstallUserCount());
                 b.setInstallCount(toInt(a.getInstallCount()));
                 buckets.add(b);
             }

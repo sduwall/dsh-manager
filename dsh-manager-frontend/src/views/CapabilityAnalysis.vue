@@ -250,7 +250,7 @@ function renderInstallTrendChart(items: { date: string; installCount?: number }[
   installTrendChart.setOption({
     tooltip: { trigger: 'axis' },
     legend: { show: false },
-    // grid.left 加宽，用于容纳左侧 Y 轴的"数量"名称
+    // grid.left 加宽，用于容纳左侧 Y 轴的"安装数量"名称
     grid: { left: 64, right: 24, top: 24, bottom: 30 },
     xAxis: {
       type: 'category',
@@ -262,7 +262,8 @@ function renderInstallTrendChart(items: { date: string; installCount?: number }[
     yAxis: [
       {
         type: 'value',
-        name: '数量',
+        // Y 轴名称与 series name、图例文案统一为「安装数量」，避免笼统的「数量」引发歧义
+        name: '安装数量',
         position: 'left',
         // nameLocation: 'middle' 让名称垂直居中显示在 Y 轴中部（最常见的样式）
         // nameGap 控制名称与轴的距离，避免被裁剪
@@ -327,7 +328,8 @@ function toggleInvokeSeries(key: 'invokeCount' | 'userCount') {
         data: invokeSeriesVisible.invokeCount ? items.map((it) => it.invokeCount ?? 0) : [],
       },
       {
-        name: '用户数',
+        // name 必须与 renderInvokeTrendChartWithVisibility 中的 series name 一致，否则 patch 匹配不到
+        name: '使用用户数',
         data: invokeSeriesVisible.userCount ? items.map((it) => it.userCount ?? 0) : [],
       },
     ],
@@ -369,7 +371,9 @@ function renderInvokeTrendChartWithVisibility(
         },
         {
           type: 'value',
-          name: '用户数',
+          // 右轴口径：调用日志去重用户数（invoke_log），即「使用过的人数」，
+          // 与「本地安装分布」的「安装用户数」是两个不同口径，命名上必须区分开。
+          name: '使用用户数',
           position: 'right',
           nameLocation: 'middle',
           nameGap: 40,
@@ -403,7 +407,7 @@ function renderInvokeTrendChartWithVisibility(
           data: items.map((it) => it.invokeCount ?? 0),
         },
         {
-          name: '用户数',
+          name: '使用用户数',
           type: 'line',
           show: invokeSeriesVisible.userCount,
           yAxisIndex: 1,
@@ -441,9 +445,10 @@ const lastDistributionBuckets = ref<
 const distributionInstallVisible = ref(true)
 
 /** 安装分布：INSTALL_DIST（区间柱状图）/ INSTALL_TREND（时间折线图）
- *  两种模式 Y 轴统一为「用户数」（已去重）：
+ *  两种模式 Y 轴统一为「安装用户数」（已去重）：
  *  - INSTALL_DIST: X=安装数量区间，Y=落在该区间的去重用户数
- *  - INSTALL_TREND: X=日期，Y=当日去重用户数（installCount 仅在 tooltip 作为辅助信息）
+ *  - INSTALL_TREND: X=日期，Y=当日安装成功去重用户数（后端取 installUserCount，
+ *    不是调用用户数；installCount 仅在 tooltip 作为辅助信息）
  *  早期版本 INSTALL_DIST 画的是 installCount（各能力项安装次数加总），既不是人数也不是台数。
  */
 function renderDistributionChart(
@@ -457,9 +462,9 @@ function renderDistributionChart(
   if (!distributionChart) return
 
   const isTrend = metric === 'INSTALL_TREND'
-  // 两种模式一律画 userCount（去重用户数），语义与 Y 轴名称一致
-  const seriesName = '用户数'
-  const yAxisName = '用户数'
+  // 两种模式一律画 userCount（安装成功去重用户数），语义与 Y 轴名称一致
+  const seriesName = '安装用户数'
+  const yAxisName = '安装用户数'
   const data = buckets.map((b) => b.userCount)
 
   distributionChart.setOption(
@@ -563,7 +568,8 @@ function toggleDistributionInstall() {
   distributionChart.setOption({
     series: [
       {
-        name: '用户数',
+        // name 必须与 renderDistributionChart 中的 seriesName 完全一致，否则 patch 匹配不到该 series
+        name: '安装用户数',
         data: distributionInstallVisible.value ? buckets.map((b) => b.userCount) : [],
       },
     ],
@@ -899,7 +905,7 @@ function refreshHandler() {
               <circle cx="12" cy="6" r="3.5" fill="#ffffff" :stroke="chartTheme.accent" stroke-width="1.5" />
               <line x1="16" y1="6" x2="24" y2="6" :stroke="chartTheme.accent" stroke-width="1.5" stroke-linecap="round" />
             </svg>
-            <span>用户数</span>
+            <span>使用用户数</span>
           </button>
         </div>
         <div ref="invokeTrendChartRef" class="chart-body" />
@@ -958,7 +964,7 @@ function refreshHandler() {
                 stroke-linecap="round"
               />
             </svg>
-            <span>用户数</span>
+            <span>安装用户数</span>
           </button>
         </div>
         <div ref="distributionChartRef" class="chart-body" />
