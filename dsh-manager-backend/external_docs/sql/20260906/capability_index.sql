@@ -43,6 +43,7 @@ ALTER TABLE tbl_skill_invoke_log
   DROP INDEX idx_cap_code;
 
 -- idx_tenant / idx_client_id / idx_user_id 保留：租户过滤、快照查询、用户去重仍需使用。
+-- （tenant 为物理列名，语义即 tenant_id，与 tbl_client_session_report.tenant_id 同义）
 
 -- ---------- 验证（可选） ----------
 -- EXPLAIN SELECT COUNT(*) FROM tbl_plugin_invoke_log

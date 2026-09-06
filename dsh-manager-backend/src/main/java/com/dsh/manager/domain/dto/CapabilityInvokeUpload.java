@@ -37,7 +37,7 @@ public class CapabilityInvokeUpload {
     /** 调用时间（yyyy-MM-dd HH:mm:ss，可选，默认当前） */
     private String invokeTime;
 
-    /** 租户（选填） */
+    /** 租户ID（选填；对应数据库列名 tenant，语义等同 tenant_id） */
     private String tenant;
 
     /** 云桌面账号（选填） */

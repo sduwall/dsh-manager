@@ -498,4 +498,16 @@
         ORDER BY capKind, capCode
     </select>
 
+    <!-- 租户下拉：plugin/skill 四张事件日志表真实出现过的 tenant（物理列名 tenant，语义即 tenant_id；排除 NULL/空），UNION 去重。
+         各表 WHERE 条件走 idx_tenant 覆盖索引，仅扫索引不扫数据行；结果集极小（租户数有限）。 -->
+    <select id="selectTenantOptions" resultType="string">
+        SELECT tenant FROM tbl_plugin_install_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+        UNION
+        SELECT tenant FROM tbl_plugin_invoke_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+        UNION
+        SELECT tenant FROM tbl_skill_install_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+        UNION
+        SELECT tenant FROM tbl_skill_invoke_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+    </select>
+
 </mapper>

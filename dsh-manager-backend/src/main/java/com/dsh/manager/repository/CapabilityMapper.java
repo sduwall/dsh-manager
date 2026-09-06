@@ -162,7 +162,7 @@ public interface CapabilityMapper {
                                @Param("capKind") String capKind,
                                @Param("clientId") String clientId,
                                @Param("capVersion") String capVersion,
-                               @Param("tenant") String tenant,
+                               @Param("tenant") String tenant, // 租户ID（对应列名 tenant，语义=tenant_id）
                                @Param("userId") String userId,
                                @Param("userName") String userName,
                                @Param("clientIp") String clientIp,
@@ -172,4 +172,12 @@ public interface CapabilityMapper {
     /** 按 clientId 查询当前客户端在用 / 调用快照（UNION 插件 + 技能）。 */
     List<ClientUsageItemVO> selectClientUsage(@Param("clientId") String clientId,
                                               @Param("onlyUsed") boolean onlyUsed);
+
+    /**
+     * 租户下拉选项：plugin/skill 四张事件日志表真实出现过的 tenant_id（排除 NULL/空），去重。
+     *
+     * <p>注意：这里取的是<b>上报时携带且已落库</b>的租户，不是写死列表；数据库没有独立的租户名表，
+     * 故下拉的 id 与 name 均用 tenant_id 原值（前端标签即展示 tenant_id）。
+     */
+    List<String> selectTenantOptions();
 }

@@ -19,7 +19,7 @@ public class CapabilityUsageUpload {
     /** 客户端 IP（必填） */
     private String clientIp;
 
-    /** 租户（选填） */
+    /** 租户ID（选填；对应数据库列名 tenant，语义等同 tenant_id） */
     private String tenant;
 
     /** 云桌面账号（选填） */

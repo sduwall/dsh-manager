@@ -82,6 +82,9 @@ async function fetchList() {
       const stillSelected = selectedRow.value && res.list.some((r) => rowKey(r) === rowKey(selectedRow.value!))
       if (!stillSelected) {
         selectRow(res.list[0])
+      } else {
+        // 时间/租户筛选变化后，已选中项仍在列表中，但其明细仍属旧窗口，需同步刷新右侧数据
+        void fetchDetail(selectedRow.value!)
       }
     } else {
       selectedRow.value = null

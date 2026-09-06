@@ -34,7 +34,7 @@
             update_time        = NOW()
     </insert>
 
-    <!-- HEARTBEAT 上报：更新在线时长/心跳时间/IP漂移刷新 -->
+    <!-- HEARTBEAT 上报：更新在线时长/心跳时间/IP漂移刷新；身份字段首次写入优先（COALESCE 避免把已有值覆盖成空） -->
     <update id="updateOnHeartbeat">
         UPDATE tbl_client_session_report
         SET online_duration     = #{onlineDuration},
@@ -43,11 +43,15 @@
             report_time         = #{reportTime},
             user_ip             = COALESCE(#{userIp}, user_ip),
             client_version      = COALESCE(#{clientVersion}, client_version),
+            user_id            = COALESCE(#{userId}, user_id),
+            user_name          = COALESCE(#{userName}, user_name),
+            department         = COALESCE(#{department}, department),
+            tenant_id          = COALESCE(#{tenantId}, tenant_id),
             update_time         = NOW()
         WHERE client_id = #{clientId} AND login_time = #{loginTime}
     </update>
 
-    <!-- CLOSE 上报：更新关闭信息，dsh_status=CLOSED -->
+    <!-- CLOSE 上报：更新关闭信息，dsh_status=CLOSED；身份字段首次写入优先（COALESCE） -->
     <update id="updateOnClose">
         UPDATE tbl_client_session_report
         SET close_time      = #{closeTime},
@@ -57,7 +61,11 @@
             dsh_status      = 'CLOSED',
             report_time     = #{reportTime},
             user_ip         = COALESCE(#{userIp}, user_ip),
-            update_time     = NOW()
+            user_id            = COALESCE(#{userId}, user_id),
+            user_name          = COALESCE(#{userName}, user_name),
+            department         = COALESCE(#{department}, department),
+            tenant_id          = COALESCE(#{tenantId}, tenant_id),
+            update_time         = NOW()
         WHERE client_id = #{clientId} AND login_time = #{loginTime}
     </update>
 

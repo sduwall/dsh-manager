@@ -59,7 +59,8 @@ CREATE TABLE tbl_plugin_install_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  tenant        VARCHAR(64) DEFAULT '',
+  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
+  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
@@ -86,7 +87,8 @@ CREATE TABLE tbl_plugin_invoke_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  tenant        VARCHAR(64) DEFAULT '',
+  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
+  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
@@ -111,7 +113,8 @@ CREATE TABLE tbl_skill_install_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  tenant        VARCHAR(64) DEFAULT '',
+  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
+  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
@@ -138,7 +141,8 @@ CREATE TABLE tbl_skill_invoke_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  tenant        VARCHAR(64) DEFAULT '',
+  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
+  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,

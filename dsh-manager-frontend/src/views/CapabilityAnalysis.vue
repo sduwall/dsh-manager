@@ -625,11 +625,25 @@ function deltaTone(n?: number | null) {
 /**
  * 对比期文案：跟随所选统计周期动态变化。
  * 早期版本恒写「上周」，选 30/90 天或自定义区间时会误导。
+ * 自定义区间展示实际对比窗口（上一等长紧邻窗口），明确与所选时间同步。
  */
+function shiftDays(iso: string, delta: number): string {
+  const d = new Date(iso + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + delta)
+  return d.toISOString().slice(0, 10)
+}
 const periodLabel = computed(() => {
   if (filters.rangeDays === 7) return '上周'
   if (filters.rangeDays === 30) return '上月'
   if (filters.rangeDays === 90) return '上季度'
+  if (filters.startTime && filters.endTime) {
+    const start = new Date(filters.startTime + 'T00:00:00Z')
+    const end = new Date(filters.endTime + 'T00:00:00Z')
+    const len = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000) + 1)
+    const prevEnd = shiftDays(filters.startTime, -1)
+    const prevStart = shiftDays(prevEnd, -(len - 1))
+    return `${prevStart.slice(5)}~${prevEnd.slice(5)}`
+  }
   return '上一周期'
 })
 

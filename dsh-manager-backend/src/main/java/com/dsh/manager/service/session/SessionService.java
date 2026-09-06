@@ -29,16 +29,25 @@ public class SessionService {
     /**
      * LOGIN 上报：插入或更新基本信息，status=ONLINE，last_heartbeat_time=reportTime。
      *
+     * <p>身份字段（user_id / user_name / tenant_id / department）<b>首次写入优先</b>：
+     * 入参为空不覆盖已有值；入参非空且与已有值冲突则打 warning 日志并保留首次写入值，
+     * 避免后续事件（如心跳补建、重复登录）携带空/错误身份把已落库的好数据抹掉。
+     * 在线时长 / 心跳时间 / 关闭时间等生命周期字段按事件每次重算，不在此保护范围内。
+     *
      * @return 落库后含 id 的会话实体（供明细写入关联）
      */
     public ClientSessionReport upsertOnLogin(ReportRequest req) {
+        // 先查已有会话：决定是否走「插入」还是「合并更新」
+        ClientSessionReport existing = sessionMapper.selectByClientLogin(req.getClientId(), req.getLoginTime());
+        boolean isNew = existing == null;
+
         ClientSessionReport entity = new ClientSessionReport();
         entity.setClientId(req.getClientId());
         entity.setApiKey(req.getApiKey());
-        entity.setUserId(req.getUserId());
-        entity.setUserName(req.getUserName());
-        entity.setDepartment(req.getDepartment());
-        entity.setTenantId(req.getTenantId());
+        entity.setUserId(mergeProfile(req.getUserId(), isNew ? null : existing.getUserId(), "user_id", req));
+        entity.setUserName(mergeProfile(req.getUserName(), isNew ? null : existing.getUserName(), "user_name", req));
+        entity.setDepartment(mergeProfile(req.getDepartment(), isNew ? null : existing.getDepartment(), "department", req));
+        entity.setTenantId(mergeProfile(req.getTenantId(), isNew ? null : existing.getTenantId(), "tenant_id", req));
         entity.setUserIp(req.getUserIp());
         entity.setClientVersion(req.getClientVersion());
         entity.setLoginTime(req.getLoginTime());
@@ -48,8 +57,10 @@ public class SessionService {
         entity.setReportTime(req.getReportTime());
 
         sessionMapper.upsertOnLogin(entity);
-        // ON DUPLICATE KEY UPDATE 主键不可靠，回查获取 id
-        ClientSessionReport persisted = sessionMapper.selectByClientLogin(req.getClientId(), req.getLoginTime());
+        // 插入路径需回查 id；重复登录路径直接复用合并前的 existing（id 不变）
+        ClientSessionReport persisted = isNew
+                ? sessionMapper.selectByClientLogin(req.getClientId(), req.getLoginTime())
+                : existing;
         if (persisted == null) {
             // 极端并发：插入后立即被清理，按异常处理
             throw new IllegalStateException("LOGIN upsert 后查不到会话: " + req.getClientId() + "#" + req.getLoginTime());
@@ -58,28 +69,100 @@ public class SessionService {
     }
 
     /**
+     * 身份字段合并策略（首次写入优先）。
+     *
+     * <ul>
+     *   <li>入参为空 → 保留已有值（不覆盖）；</li>
+     *   <li>已有值为空 → 采用入参；</li>
+     *   <li>两者都非空且相等 → 采用入参（无副作用）；</li>
+     *   <li>两者都非空且不同 → 打 warning 并<b>保留首次写入值</b>（不覆盖），交由运维排查数据不一致。</li>
+     * </ul>
+     */
+    private String mergeProfile(String incoming, String existing, String field, ReportRequest req) {
+        if (isBlank(incoming)) {
+            return existing;
+        }
+        if (isBlank(existing)) {
+            return incoming;
+        }
+        if (incoming.equals(existing)) {
+            return incoming;
+        }
+        log.warn("[SESSION] 会话身份字段不一致，保留首次写入值 clientId={} loginTime={} field={} firstWrite='{}' incoming='{}'",
+                req.getClientId(), req.getLoginTime(), field, existing, incoming);
+        return existing;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** 任一身份字段非空即视为「携带身份」，需要走合并逻辑。 */
+    private static boolean hasAnyProfile(String... vals) {
+        for (String v : vals) {
+            if (!isBlank(v)) return true;
+        }
+        return false;
+    }
+
+    /**
      * HEARTBEAT 上报：更新 online_duration/last_heartbeat_time，IP 漂移刷新，status=ONLINE。
+     *
+     * <p>若上报携带身份字段（user_id/user_name/department/tenant_id），按「首次写入优先」补更新：
+     * 库内为空则补入；已有非空且与入参冲突则打 warning 日志并保留首次写入值，不覆盖好数据。
+     * 仅当上报确实携带身份字段时才多查一次 {@code selectByClientLogin}（命中唯一索引，开销极小），
+     * 避免给无身份的心跳额外增加查询压力。
      *
      * @return 受影响行数；0 表示会话不存在
      */
     public int updateOnHeartbeat(ReportRequest req) {
+        String userId = req.getUserId();
+        String userName = req.getUserName();
+        String department = req.getDepartment();
+        String tenantId = req.getTenantId();
+        if (hasAnyProfile(userId, userName, department, tenantId)) {
+            ClientSessionReport existing = sessionMapper.selectByClientLogin(req.getClientId(), req.getLoginTime());
+            if (existing != null) {
+                userId = mergeProfile(userId, existing.getUserId(), "user_id", req);
+                userName = mergeProfile(userName, existing.getUserName(), "user_name", req);
+                department = mergeProfile(department, existing.getDepartment(), "department", req);
+                tenantId = mergeProfile(tenantId, existing.getTenantId(), "tenant_id", req);
+            }
+        }
         return sessionMapper.updateOnHeartbeat(
                 req.getClientId(), req.getLoginTime(),
                 onlineDurationResolver.resolve(req, req.getReportTime()),
-                req.getReportTime(), req.getUserIp(), req.getClientVersion());
+                req.getReportTime(), req.getUserIp(), req.getClientVersion(),
+                userId, userName, department, tenantId);
     }
 
     /**
      * CLOSE 上报：更新 close_time/online_duration/exception_info/IP，status=CLOSED。
      *
+     * <p>身份字段补更新规则与 {@link #updateOnHeartbeat} 一致（首次写入优先）。
+     *
      * @return 受影响行数；0 表示会话不存在
      */
     public int updateOnClose(ReportRequest req) {
+        String userId = req.getUserId();
+        String userName = req.getUserName();
+        String department = req.getDepartment();
+        String tenantId = req.getTenantId();
+        if (hasAnyProfile(userId, userName, department, tenantId)) {
+            ClientSessionReport existing = sessionMapper.selectByClientLogin(req.getClientId(), req.getLoginTime());
+            if (existing != null) {
+                userId = mergeProfile(userId, existing.getUserId(), "user_id", req);
+                userName = mergeProfile(userName, existing.getUserName(), "user_name", req);
+                department = mergeProfile(department, existing.getDepartment(), "department", req);
+                tenantId = mergeProfile(tenantId, existing.getTenantId(), "tenant_id", req);
+            }
+        }
         return sessionMapper.updateOnClose(
                 req.getClientId(), req.getLoginTime(),
                 req.getCloseTime(),
                 onlineDurationResolver.resolve(req, req.getCloseTime()),
-                req.getExceptionInfo(), req.getUserIp(), req.getReportTime());
+                req.getExceptionInfo(), req.getUserIp(), req.getReportTime(),
+                userId, userName, department, tenantId);
     }
 
     /**

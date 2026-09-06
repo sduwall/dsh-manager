@@ -7,6 +7,7 @@ import com.dsh.manager.domain.vo.CapabilityDetailInfoVO;
 import com.dsh.manager.domain.vo.CapabilityOverviewVO;
 import com.dsh.manager.domain.vo.CapabilityPeriodAggVO;
 import com.dsh.manager.domain.vo.CapabilityUseRatioAggVO;
+import com.dsh.manager.domain.vo.CapabilityTenantResultVO;
 import com.dsh.manager.domain.vo.InstallTrendResultVO;
 import com.dsh.manager.domain.vo.TrendItemVO;
 import com.dsh.manager.repository.CapabilityMapper;
@@ -23,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -178,5 +180,23 @@ class CapabilityServiceTest {
                 .thenReturn(new CapabilityUseRatioAggVO());
 
         assertThat(service.overview(f).getType()).isEqualTo("PLUGIN");
+    }
+
+    @Test
+    void tenants_返回真实租户而非写死示例() {
+        when(mapper.selectTenantOptions()).thenReturn(List.of("tenant_real_1", "tenant_real_2"));
+
+        CapabilityTenantResultVO vo = service.tenants();
+
+        // 首项固定为「全部租户」
+        assertThat(vo.getList().get(0).getId()).isEqualTo("");
+        assertThat(vo.getList().get(0).getName()).isEqualTo("全部租户");
+        // 不含早期写死的示例租户
+        assertThat(vo.getList()).noneMatch(t -> "t_001".equals(t.getId()) || "t_002".equals(t.getId()));
+        // 包含真实查询到的租户（id 与 name 均为 tenant_id 原值）
+        assertThat(vo.getList()).anyMatch(t -> "tenant_real_1".equals(t.getId()) && "tenant_real_1".equals(t.getName()));
+        assertThat(vo.getList()).anyMatch(t -> "tenant_real_2".equals(t.getId()));
+        // 确实走了真实查询，而非内部写死列表
+        verify(mapper).selectTenantOptions();
     }
 }
