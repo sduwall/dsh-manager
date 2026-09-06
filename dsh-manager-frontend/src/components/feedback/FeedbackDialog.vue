@@ -30,6 +30,13 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore()
 
+/**
+ * 管控台为共享 Token 单管理员模型，WEB 反馈的提交人即 console 操作员。
+ * 登录时已记录用户名时优先用之；对「改动前已登录、未重新登录」的旧会话，
+ * 以 CONSOLE_OPERATOR 兜底，避免必须重新登录才能署名（单管理员下等同）。
+ */
+const CONSOLE_OPERATOR = 'admin'
+
 const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit('update:modelValue', value),
@@ -113,8 +120,8 @@ async function onSubmit(): Promise<void> {
       source: 'WEB',
       envInfo: withEnvInfo.value ? collectEnvInfo() : undefined,
       fingerprint: fingerprint.value || undefined,
-      // 署名：共享 Token 模型下服务端不知道操作人，由前端把登录用户名带上；为空则不上报
-      userName: authStore.username || undefined,
+      // 署名：优先用登录时记录的用户名；旧会话未记录时兜底为 console 操作员，无需重新登录
+      userName: authStore.username || CONSOLE_OPERATOR,
     })
     ElMessage.success(result.duplicated ? '该反馈已提交，感谢支持' : '感谢反馈，我们会认真对待每一条建议')
     emit('submitted', result.id)

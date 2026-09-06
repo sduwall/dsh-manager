@@ -69,10 +69,10 @@
 | --- | --- | --- | --- | --- | --- |
 | 客户端埋点（`/api/v1/track`，entry_key=`user_feedback`）| ✅ | ✅ | ✅ | ✅ | `FeedbackTrackConsumer.writeBack()` 从 track 事件顶层取 `userId/userName/tenantId`，从 `entry_detail` 的 props 取 `department` |
 | 客户端直传（`/feedback/submit`，`source=CLIENT`）| ✅ | ✅ | ✅ | ✅ | 由客户端登录态填充 |
-| **管控台内嵌反馈弹窗**（`source=WEB`）| ❌ | ✅ | ❌ | ❌ | 管控台是**共享 Token 鉴权、无用户档案**，只有登录时输入的用户名可用；`department` / `tenantId` 无来源，列表页显示 `-` 属预期 |
+| **管控台内嵌反馈弹窗**（`source=WEB`）| ❌ | ✅ | ❌ | ❌ | 管控台是**共享 Token 鉴权、无用户档案**：`userName` 优先取登录时保存的用户名，未记录时兜底为 console 操作员 `admin`（单管理员模型下等同，无需重新登录）；`department` / `tenantId` 无来源，列表页显示 `-` 属预期 |
 
 > 管控台的 `userName` 取自 `stores/auth.ts` 登录时保存的用户名（仅存在 localStorage，服务端不维护会话）。
-> 该字段**只用于反馈署名区分提交人，不作为任何权限判断依据**；老版本登录残留的缓存无此字段，读出为空则不上报，功能自动降级。
+> 该字段**只用于反馈署名区分提交人，不作为任何权限判断依据**；对于「改动前已登录、未重新登录」的旧会话，用户名未落库，此时兜底为 `admin`，功能不降级、无需重新登录即可署名。
 
 
 ### 3.2 提交反馈
