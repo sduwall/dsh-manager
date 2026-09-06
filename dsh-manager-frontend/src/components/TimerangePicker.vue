@@ -55,7 +55,6 @@ function applyShortcut(hours: number) {
       <el-button v-for="s in SHORTCUTS" :key="s.text" @click="applyShortcut(s.hours)">
         {{ s.text }}
       </el-button>
-      <el-button @click="onPick(null)">清除</el-button>
     </el-button-group>
   </div>
 </template>
