@@ -7,12 +7,15 @@
  * - 建议文本框 placeholder 为「错过您的建议，我们可能失去优化机会！」，上限 500 字
  * - 默认附带环境信息（UA/分辨率/页面地址），降低问题定位成本
  * - fingerprint 在一次弹窗生命周期内固定，重复点击/网络重试不会产生重复记录
+ * - 提交时携带当前登录用户名（userName），便于在反馈列表区分提交人；
+ *   管控台为共享 Token 鉴权、无用户档案，故 department / tenantId 无来源，不上报
  */
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { submitFeedback } from '@/api/feedback'
 import type { FeedbackIssueType } from '@/types/api'
 import StarRating from '@/components/StarRating.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
   modelValue: boolean
@@ -24,6 +27,8 @@ const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
   (e: 'submitted', id: number): void
 }>()
+
+const authStore = useAuthStore()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -108,6 +113,8 @@ async function onSubmit(): Promise<void> {
       source: 'WEB',
       envInfo: withEnvInfo.value ? collectEnvInfo() : undefined,
       fingerprint: fingerprint.value || undefined,
+      // 署名：共享 Token 模型下服务端不知道操作人，由前端把登录用户名带上；为空则不上报
+      userName: authStore.username || undefined,
     })
     ElMessage.success(result.duplicated ? '该反馈已提交，感谢支持' : '感谢反馈，我们会认真对待每一条建议')
     emit('submitted', result.id)

@@ -55,10 +55,25 @@
 | `issueTypes` | 选填，枚举值集合，最多 6 项 |
 | `envInfo` | 选填，≤ 1000 字符（由前端采集，服务端再截断兜底） |
 | `fingerprint` | 选填，前端生成的幂等键（UUID），用于网络重试去重 |
+| `userId` / `userName` / `department` / `tenantId` | 选填，提交方身份。**服务端不推导、不校验，原样落库** |
 
 评分档位（与前端展示文案一致，`rating_label` 落库为快照）：1 很糟糕 / 2 不满意 / 3 一般般 / 4 满意 / 5 超级赞。
 
 问题类型枚举：崩溃闪退 / 卡顿性能 / 功能异常 / 数据错误 / 界面体验 / 其他。
+
+#### 3.1.1 提交方身份字段的来源差异（重要）
+
+反馈列表页的「用户 / 部门」列是否有值，完全取决于**提交方带没带**，服务端不会补：
+
+| 提交来源 | userId | userName | department | tenantId | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| 客户端埋点（`/api/v1/track`，entry_key=`user_feedback`）| ✅ | ✅ | ✅ | ✅ | `FeedbackTrackConsumer.writeBack()` 从 track 事件顶层取 `userId/userName/tenantId`，从 `entry_detail` 的 props 取 `department` |
+| 客户端直传（`/feedback/submit`，`source=CLIENT`）| ✅ | ✅ | ✅ | ✅ | 由客户端登录态填充 |
+| **管控台内嵌反馈弹窗**（`source=WEB`）| ❌ | ✅ | ❌ | ❌ | 管控台是**共享 Token 鉴权、无用户档案**，只有登录时输入的用户名可用；`department` / `tenantId` 无来源，列表页显示 `-` 属预期 |
+
+> 管控台的 `userName` 取自 `stores/auth.ts` 登录时保存的用户名（仅存在 localStorage，服务端不维护会话）。
+> 该字段**只用于反馈署名区分提交人，不作为任何权限判断依据**；老版本登录残留的缓存无此字段，读出为空则不上报，功能自动降级。
+
 
 ### 3.2 提交反馈
 
@@ -74,7 +89,8 @@
   "clientVersion": "0.3.10",
   "source": "WEB",
   "envInfo": "{\"ua\":\"...\",\"screen\":\"2560x1440\",\"url\":\"/settings\"}",
-  "fingerprint": "b3f1c0e2-..."
+  "fingerprint": "b3f1c0e2-...",
+  "userName": "admin"          // 管控台仅带用户名；客户端还会带 userId/department/tenantId
 }
 // response
 { "code": 0, "message": "success", "data": { "id": 12, "createTime": "2026-09-01 20:10:33" } }

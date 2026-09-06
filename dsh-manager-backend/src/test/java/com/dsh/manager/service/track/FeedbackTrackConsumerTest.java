@@ -110,4 +110,27 @@ class FeedbackTrackConsumerTest {
         assertThat(consumer.consume()).isZero();
         verify(offsetMapper, never()).upsertOffset(any(), anyLong());
     }
+
+    @Test
+    void consume_shouldFallbackRandomFingerprintWhenMessageIdBlank() {
+        // 复现隐患：埋点 messageId 为空（客户端未传或传空串）时，消费侧必须兜底随机 UUID，
+        // 否则后续反馈会被 uk_fingerprint 重复键（空串冲突）静默吞掉，造成数据丢失。
+        TrackEvent blank = new TrackEvent();
+        blank.setId(7L);
+        blank.setMessageId("");
+        blank.setEntryKey("user_feedback");
+        blank.setClientIp("10.0.0.2");
+        blank.setEntryDetail("{\"rating\":5,\"content\":\"很好\"}");
+
+        when(offsetMapper.selectOffset(FeedbackTrackConsumer.CONSUMER_NAME)).thenReturn(5L);
+        when(trackEventMapper.selectAfterId(anyLong(), anyList(), anyInt()))
+                .thenReturn(List.of(blank));
+
+        assertThat(consumer.consume()).isEqualTo(1);
+        ArgumentCaptor<Feedback> captor = ArgumentCaptor.forClass(Feedback.class);
+        verify(feedbackMapper).insertFeedbackIgnore(captor.capture());
+        String fp = captor.getValue().getFingerprint();
+        assertThat(fp).isNotBlank();   // 非空：不会触发 uk_fingerprint 空串冲突导致丢数据
+        assertThat(fp).hasSize(36);    // UUID.randomUUID().toString() 固定 36 位
+    }
 }

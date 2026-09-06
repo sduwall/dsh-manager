@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 用户反馈业务消费任务：增量消费原始埋点明细，解析后写回既有反馈表 {@code tbl_feedback}。
@@ -107,8 +108,11 @@ public class FeedbackTrackConsumer {
         entity.setEnvInfo(truncate(text(props, "envInfo"), MAX_ENV_INFO));
         entity.setIp(row.getClientIp());
         entity.setStatus(FeedbackStatus.PENDING.name());
-        // 幂等键复用埋点 messageId，命中 uk_fingerprint 时 INSERT IGNORE 静默跳过
-        entity.setFingerprint(row.getMessageId());
+        // 幂等键复用埋点 messageId，命中 uk_fingerprint 时 INSERT IGNORE 静默跳过。
+        // messageId 为空时兜底随机 UUID（与 WEB 提交链路 FeedbackService.resolveFingerprint 对齐），
+        // 避免空串被 uk_fingerprint 重复键静默吞掉后续反馈、或 null 时失去去重能力。
+        String messageId = row.getMessageId();
+        entity.setFingerprint(messageId != null && !messageId.isBlank() ? messageId : UUID.randomUUID().toString());
         entity.setUserId(row.getUserId());
         entity.setUserName(row.getUserName());
         entity.setDepartment(truncate(text(props, "department"), MAX_DEPARTMENT));
