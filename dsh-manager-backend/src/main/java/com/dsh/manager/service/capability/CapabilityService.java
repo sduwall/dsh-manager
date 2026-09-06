@@ -378,7 +378,6 @@ public class CapabilityService {
      * <p>早期版本写死返回 {@code t_001/示例租户A}、{@code t_002/示例租户B}，下拉显示的是假数据；
      * 现改为从 plugin/skill 四张事件日志表真实 distinct 查询（见 {@code CapabilityMapper.selectTenantOptions}）。
      * 数据库没有独立的租户名表，故 id 与 name 均用 tenant_id 原值。
-     * 注：capability 各日志表物理列名仍为 {@code tenant}（语义即 tenant_id），详见 CapabilityTenantVO。
      */
     public CapabilityTenantResultVO tenants() {
         List<CapabilityTenantVO> list = new ArrayList<>();

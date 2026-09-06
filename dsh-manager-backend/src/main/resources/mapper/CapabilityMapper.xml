@@ -14,16 +14,16 @@
     </sql>
 
     <!-- 租户口径：空 tenantId = 全部（含全局共享 '' 与 NULL）；指定租户 = 全局共享 + 该租户。
-         必须把 tenant IS NULL 也算作全局共享：直传接口未带租户时写入的是 NULL，
+         必须把 tenant_id IS NULL 也算作全局共享：历史直传数据可能为 NULL，
          只判 = '' 会让这批数据在按租户筛选时整体丢失。 -->
     <sql id="tenantL">
         <if test="tenantId != null and tenantId != ''">
-            AND (l.tenant = '' OR l.tenant IS NULL OR l.tenant = #{tenantId})
+            AND (l.tenant_id = '' OR l.tenant_id IS NULL OR l.tenant_id = #{tenantId})
         </if>
     </sql>
     <sql id="tenantV">
         <if test="tenantId != null and tenantId != ''">
-            AND (v.tenant = '' OR v.tenant IS NULL OR v.tenant = #{tenantId})
+            AND (v.tenant_id = '' OR v.tenant_id IS NULL OR v.tenant_id = #{tenantId})
         </if>
     </sql>
 
@@ -368,18 +368,18 @@
     </insert>
 
     <!-- 安装/卸载事件；message_id 唯一，埋点重放时静默跳过。
-         tenant 未上报时落 ''（NULL 会被租户口径过滤掉，导致该批数据按租户查不到）。 -->
+         tenant_id 未上报时落 ''（NULL 会被租户口径过滤掉，导致该批数据按租户查不到）。 -->
     <insert id="insertInstallLog">
         INSERT IGNORE INTO
             <choose>
                 <when test="d.capKind == 'SKILL'">tbl_skill_install_log</when>
                 <otherwise>tbl_plugin_install_log</otherwise>
             </choose>
-            (message_id, cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
+            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
         VALUES (#{d.messageId},
             #{d.capCode},
             #{d.capVersion},
-            COALESCE(#{d.tenant}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.installAction}, 1),
             COALESCE(#{d.installStatus}, 1),
             COALESCE(STR_TO_DATE(#{d.installTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
@@ -388,18 +388,18 @@
             NOW())
     </insert>
 
-    <!-- 调用事件；message_id 唯一，埋点重放时静默跳过。tenant 同上兜底为空串。 -->
+    <!-- 调用事件；message_id 唯一，埋点重放时静默跳过。tenant_id 同上兜底为空串。 -->
     <insert id="insertInvokeLog">
         INSERT IGNORE INTO
             <choose>
                 <when test="d.capKind == 'SKILL'">tbl_skill_invoke_log</when>
                 <otherwise>tbl_plugin_invoke_log</otherwise>
             </choose>
-            (message_id, cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
+            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
         VALUES (#{d.messageId},
             #{d.capCode},
             #{d.capVersion},
-            COALESCE(#{d.tenant}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.invokeStatus}, 1),
             #{d.durationMs}, #{d.responseCode},
             COALESCE(STR_TO_DATE(#{d.invokeTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
@@ -413,16 +413,16 @@
                 <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
                 <otherwise>tbl_plugin_client_usage</otherwise>
             </choose>
-            (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
+            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
         VALUES (#{capCode},
             #{capVersion},
-            COALESCE(#{d.tenant}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             CASE #{flag} WHEN 'used' THEN 1 ELSE 0 END,
             CASE #{flag} WHEN 'called' THEN 1 ELSE 0 END,
             NOW(), NOW(), NOW())
         ON DUPLICATE KEY UPDATE
             cap_version = COALESCE(VALUES(cap_version), cap_version),
-            tenant = VALUES(tenant),
+            tenant_id = VALUES(tenant_id),
             user_id = VALUES(user_id),
             user_name = VALUES(user_name),
             client_ip = VALUES(client_ip),
@@ -459,16 +459,16 @@
                 <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
                 <otherwise>tbl_plugin_client_usage</otherwise>
             </choose>
-            (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
+            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
         VALUES (#{capCode},
             #{capVersion},
-            COALESCE(#{tenant}, ''), #{userId}, #{userName}, #{clientId}, #{clientIp},
+            COALESCE(#{tenantId}, ''), #{userId}, #{userName}, #{clientId}, #{clientIp},
             CASE #{flag} WHEN 'used' THEN #{value} ELSE 0 END,
             CASE #{flag} WHEN 'called' THEN #{value} ELSE 0 END,
             NOW(), NOW(), NOW())
         ON DUPLICATE KEY UPDATE
             cap_version = COALESCE(VALUES(cap_version), cap_version),
-            tenant = VALUES(tenant),
+            tenant_id = VALUES(tenant_id),
             user_id = VALUES(user_id),
             user_name = VALUES(user_name),
             client_ip = VALUES(client_ip),
@@ -507,16 +507,16 @@
         ORDER BY capKind, capCode
     </select>
 
-    <!-- 租户下拉：plugin/skill 四张事件日志表真实出现过的 tenant（物理列名 tenant，语义即 tenant_id；排除 NULL/空），UNION 去重。
-         各表 WHERE 条件走 idx_tenant 覆盖索引，仅扫索引不扫数据行；结果集极小（租户数有限）。 -->
+    <!-- 租户下拉：plugin/skill 四张事件日志表真实出现过的 tenant_id（排除 NULL/空），UNION 去重。
+         各表 WHERE 条件走 idx_tenant_id 覆盖索引，仅扫索引不扫数据行；结果集极小（租户数有限）。 -->
     <select id="selectTenantOptions" resultType="string">
-        SELECT tenant FROM tbl_plugin_install_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+        SELECT tenant_id FROM tbl_plugin_install_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
         UNION
-        SELECT tenant FROM tbl_plugin_invoke_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+        SELECT tenant_id FROM tbl_plugin_invoke_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
         UNION
-        SELECT tenant FROM tbl_skill_install_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+        SELECT tenant_id FROM tbl_skill_install_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
         UNION
-        SELECT tenant FROM tbl_skill_invoke_log WHERE tenant IS NOT NULL AND tenant &lt;&gt; ''
+        SELECT tenant_id FROM tbl_skill_invoke_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
     </select>
 
 </mapper>

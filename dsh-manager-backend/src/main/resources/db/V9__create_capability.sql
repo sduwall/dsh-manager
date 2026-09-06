@@ -59,8 +59,8 @@ CREATE TABLE tbl_plugin_install_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
-  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
+  -- 租户ID：与 tbl_client_session_report.tenant_id 同名同义（未上报时落 ''，不落 NULL）
+  tenant_id     VARCHAR(64) DEFAULT '' COMMENT '租户ID',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
@@ -72,7 +72,7 @@ CREATE TABLE tbl_plugin_install_log (
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
-  KEY idx_tenant     (tenant),
+  KEY idx_tenant_id  (tenant_id),
   KEY idx_client_id  (client_id),
   KEY idx_user_id    (user_id),
   -- 时间范围驱动（趋势 / 概览 / 成功率）：裸列范围扫描，禁止在 SQL 里对 install_time 套 DATE()
@@ -87,8 +87,8 @@ CREATE TABLE tbl_plugin_invoke_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
-  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
+  -- 租户ID：与 tbl_client_session_report.tenant_id 同名同义（未上报时落 ''，不落 NULL）
+  tenant_id     VARCHAR(64) DEFAULT '' COMMENT '租户ID',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
@@ -100,7 +100,7 @@ CREATE TABLE tbl_plugin_invoke_log (
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
-  KEY idx_tenant     (tenant),
+  KEY idx_tenant_id  (tenant_id),
   KEY idx_client_id  (client_id),
   KEY idx_user_id    (user_id),
   KEY idx_time_st    (invoke_time, invoke_status),
@@ -113,8 +113,8 @@ CREATE TABLE tbl_skill_install_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
-  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
+  -- 租户ID：与 tbl_client_session_report.tenant_id 同名同义（未上报时落 ''，不落 NULL）
+  tenant_id     VARCHAR(64) DEFAULT '' COMMENT '租户ID',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
@@ -126,7 +126,7 @@ CREATE TABLE tbl_skill_install_log (
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
-  KEY idx_tenant     (tenant),
+  KEY idx_tenant_id  (tenant_id),
   KEY idx_client_id  (client_id),
   KEY idx_user_id    (user_id),
   -- 时间范围驱动（趋势 / 概览 / 成功率）：裸列范围扫描，禁止在 SQL 里对 install_time 套 DATE()
@@ -141,8 +141,8 @@ CREATE TABLE tbl_skill_invoke_log (
   message_id    VARCHAR(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   cap_code      VARCHAR(64) NOT NULL,
   cap_version   VARCHAR(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  -- 租户ID：物理列名 tenant，语义等同 tenant_id（与 tbl_client_session_report.tenant_id 同义；未上报时落 ''）
-  tenant        VARCHAR(64) DEFAULT '' COMMENT '租户ID（列名 tenant，语义=tenant_id）',
+  -- 租户ID：与 tbl_client_session_report.tenant_id 同名同义（未上报时落 ''，不落 NULL）
+  tenant_id     VARCHAR(64) DEFAULT '' COMMENT '租户ID',
   user_id       VARCHAR(64) DEFAULT NULL,
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
@@ -154,7 +154,7 @@ CREATE TABLE tbl_skill_invoke_log (
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
-  KEY idx_tenant     (tenant),
+  KEY idx_tenant_id  (tenant_id),
   KEY idx_client_id  (client_id),
   KEY idx_user_id    (user_id),
   KEY idx_time_st    (invoke_time, invoke_status),
@@ -166,7 +166,7 @@ CREATE TABLE tbl_plugin_client_usage (
   id              BIGINT      NOT NULL AUTO_INCREMENT,
   cap_code        VARCHAR(64) NOT NULL,
   cap_version     VARCHAR(32) DEFAULT NULL,
-  tenant          VARCHAR(64) DEFAULT '',
+  tenant_id       VARCHAR(64) DEFAULT '' COMMENT '租户ID',
   user_id         VARCHAR(64) DEFAULT NULL,
   user_name       VARCHAR(128) DEFAULT NULL,
   client_id       VARCHAR(128) NOT NULL,
@@ -185,7 +185,7 @@ CREATE TABLE tbl_skill_client_usage (
   id              BIGINT      NOT NULL AUTO_INCREMENT,
   cap_code        VARCHAR(64) NOT NULL,
   cap_version     VARCHAR(32) DEFAULT NULL,
-  tenant          VARCHAR(64) DEFAULT '',
+  tenant_id       VARCHAR(64) DEFAULT '' COMMENT '租户ID',
   user_id         VARCHAR(64) DEFAULT NULL,
   user_name       VARCHAR(128) DEFAULT NULL,
   client_id       VARCHAR(128) NOT NULL,

@@ -27,7 +27,7 @@ import java.util.List;
  * 需要上一周期时额外传 {@code prevStart}，上一周期 = {@code [prevStart, start)}。
  * SQL 内禁止对时间列使用 {@code DATE()} 等函数包裹，否则索引失效。
  *
- * <p>租户口径统一通过 {@code tenantL / tenantV} 片段以「全局共享('' 或 NULL) + 指定租户」过滤。
+ * <p>租户口径统一通过 {@code tenantL / tenantV} 片段以「全局共享('' 或 NULL) + 指定租户」过滤（物理列 tenant_id）。
  */
 @Mapper
 public interface CapabilityMapper {
@@ -171,7 +171,7 @@ public interface CapabilityMapper {
                                @Param("capKind") String capKind,
                                @Param("clientId") String clientId,
                                @Param("capVersion") String capVersion,
-                               @Param("tenant") String tenant, // 租户ID（对应列名 tenant，语义=tenant_id）
+                               @Param("tenantId") String tenantId,
                                @Param("userId") String userId,
                                @Param("userName") String userName,
                                @Param("clientIp") String clientIp,

@@ -681,7 +681,7 @@ POST /api/v1/capability/upload/install
   "capVersion":    "0.1.5",
   "installAction": 1,
   "installStatus": 1,
-  "tenant":        "t_001",
+  "tenantId":      "t_001",                        // 旧字段名 tenant 仍兼容（@JsonAlias）
   "userId":        "u_1001",
   "userName":      "张三",
   "clientId":      "MAC-CURL-0001",
@@ -696,7 +696,7 @@ POST /api/v1/capability/upload/used
 {
   "clientId":  "MAC-CURL-0001",
   "clientIp":  "10.0.0.1",
-  "tenant":    "t_001",
+  "tenantId":  "t_001",
   "userId":    "u_1001",
   "userName":  "张三",
   "items": [

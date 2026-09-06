@@ -1109,7 +1109,7 @@ done
 ```bash
 curl -s -X POST "$BASE/api/v1/capability/upload/install" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","installAction":1,"installStatus":1,"installTime":"2026-09-03 09:00:00","tenant":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
+  -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","installAction":1,"installStatus":1,"installTime":"2026-09-03 09:00:00","tenantId":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
 ```
 
 **预期** HTTP 200，`{ "code": 0, "message": "success", "data": null }`。
@@ -1121,7 +1121,7 @@ curl -s -X POST "$BASE/api/v1/capability/upload/install" \
 ```bash
 curl -s -X POST "$BASE/api/v1/capability/upload/install" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"capCode":"skill-excel-report","capName":"Excel 报表技能","capKind":"SKILL","capVersion":"1.2.0","installAction":1,"installStatus":0,"installTime":"2026-09-03 09:05:00","tenant":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
+  -d '{"capCode":"skill-excel-report","capName":"Excel 报表技能","capKind":"SKILL","capVersion":"1.2.0","installAction":1,"installStatus":0,"installTime":"2026-09-03 09:05:00","tenantId":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
 ```
 
 **预期** HTTP 200，`code=0`。**校验点**：`tbl_skill_install_log.install_status=0`。
@@ -1131,7 +1131,7 @@ curl -s -X POST "$BASE/api/v1/capability/upload/install" \
 ```bash
 curl -s -X POST "$BASE/api/v1/capability/upload/install" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"capCode":"skill-excel-report","capName":"Excel 报表技能","capKind":"SKILL","capVersion":"1.2.0","installAction":0,"installStatus":1,"installTime":"2026-09-03 09:05:00","uninstallTime":"2026-09-03 09:30:00","tenant":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
+  -d '{"capCode":"skill-excel-report","capName":"Excel 报表技能","capKind":"SKILL","capVersion":"1.2.0","installAction":0,"installStatus":1,"installTime":"2026-09-03 09:05:00","uninstallTime":"2026-09-03 09:30:00","tenantId":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
 ```
 
 **预期** HTTP 200，`code=0`。**校验点**：`ins_op=0`、`uninstall_time` 落库。
@@ -1160,7 +1160,7 @@ curl -s -X POST "$BASE/api/v1/capability/upload/install" \
 ```bash
 curl -s -X POST "$BASE/api/v1/capability/upload/invoke" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","invokeStatus":1,"durationMs":238,"responseCode":"200","invokeTime":"2026-09-03 09:10:00","tenant":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
+  -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","invokeStatus":1,"durationMs":238,"responseCode":"200","invokeTime":"2026-09-03 09:10:00","tenantId":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
 ```
 
 **预期** HTTP 200，`code=0`。**校验点**：`duration_ms=238`、`response_code=200` 落库。
@@ -1170,7 +1170,7 @@ curl -s -X POST "$BASE/api/v1/capability/upload/invoke" \
 ```bash
 curl -s -X POST "$BASE/api/v1/capability/upload/invoke" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","invokeStatus":0,"durationMs":5000,"responseCode":"500","invokeTime":"2026-09-03 09:15:00","tenant":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
+  -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","invokeStatus":0,"durationMs":5000,"responseCode":"500","invokeTime":"2026-09-03 09:15:00","tenantId":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
 ```
 
 **预期** HTTP 200，`code=0`。
@@ -1180,7 +1180,7 @@ curl -s -X POST "$BASE/api/v1/capability/upload/invoke" \
 ```bash
 curl -s -X POST "$BASE/api/v1/capability/upload/used" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"clientId":"MAC-CURL-0001","clientIp":"10.0.0.1","tenant":"t_001","userId":"u_1001","userName":"张三","items":[{"capCode":"dsh-wall-notifier","capKind":"PLUGIN","capVersion":"0.1.5"},{"capCode":"skill-excel-report","capKind":"SKILL","capVersion":"1.2.0"}]}'
+  -d '{"clientId":"MAC-CURL-0001","clientIp":"10.0.0.1","tenantId":"t_001","userId":"u_1001","userName":"张三","items":[{"capCode":"dsh-wall-notifier","capKind":"PLUGIN","capVersion":"0.1.5"},{"capCode":"skill-excel-report","capKind":"SKILL","capVersion":"1.2.0"}]}'
 ```
 
 **预期** HTTP 200，`code=0`。**校验点**：该客户端的 `used` 标记按清单 upsert 置 1、**清单外置 0**。
@@ -1190,7 +1190,7 @@ curl -s -X POST "$BASE/api/v1/capability/upload/used" \
 ```bash
 curl -s -X POST "$BASE/api/v1/capability/upload/called" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"clientId":"MAC-CURL-0001","clientIp":"10.0.0.1","tenant":"t_001","userId":"u_1001","userName":"张三","items":[{"capCode":"dsh-wall-notifier","capKind":"PLUGIN","capVersion":"0.1.5"}]}'
+  -d '{"clientId":"MAC-CURL-0001","clientIp":"10.0.0.1","tenantId":"t_001","userId":"u_1001","userName":"张三","items":[{"capCode":"dsh-wall-notifier","capKind":"PLUGIN","capVersion":"0.1.5"}]}'
 ```
 
 **预期** HTTP 200，`code=0`。**校验点**：`called` 与 `used` 相互独立；本次只含插件，技能表 `called` 全部归零。
@@ -1201,7 +1201,7 @@ curl -s -X POST "$BASE/api/v1/capability/upload/called" \
 for i in $(seq 1 5); do
   curl -s -o /dev/null -X POST "$BASE/api/v1/capability/upload/invoke" \
     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-    -d "{\"capCode\":\"dsh-wall-notifier\",\"capKind\":\"PLUGIN\",\"invokeStatus\":1,\"durationMs\":$((100+i*20)),\"responseCode\":\"200\",\"clientId\":\"MAC-CURL-000$i\",\"clientIp\":\"10.0.0.$i\",\"tenant\":\"t_001\",\"userId\":\"u_100$i\"}"
+    -d "{\"capCode\":\"dsh-wall-notifier\",\"capKind\":\"PLUGIN\",\"invokeStatus\":1,\"durationMs\":$((100+i*20)),\"responseCode\":\"200\",\"clientId\":\"MAC-CURL-000$i\",\"clientIp\":\"10.0.0.$i\",\"tenantId\":\"t_001\",\"userId\":\"u_100$i\"}"
 done
 ```
 
@@ -1694,8 +1694,8 @@ curl -s -o /dev/null -X POST "$BASE/api/v1/admin/rate-limit/delete/$RULE_ID" -H 
 hit "LT-12 删除规则 ruleId=$RULE_ID" "done" ""
 
 # 插件与技能
-curl -s -o /dev/null -X POST "$BASE/api/v1/capability/upload/install" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","installAction":1,"installStatus":1,"tenant":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
-curl -s -o /dev/null -X POST "$BASE/api/v1/capability/upload/invoke" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"capCode":"dsh-wall-notifier","capKind":"PLUGIN","invokeStatus":1,"durationMs":238,"responseCode":"200","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1","tenant":"t_001","userId":"u_1001","userName":"张三"}'
+curl -s -o /dev/null -X POST "$BASE/api/v1/capability/upload/install" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"capCode":"dsh-wall-notifier","capName":"Wall 通知插件","capKind":"PLUGIN","capVersion":"0.1.5","installAction":1,"installStatus":1,"tenantId":"t_001","userId":"u_1001","userName":"张三","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1"}'
+curl -s -o /dev/null -X POST "$BASE/api/v1/capability/upload/invoke" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"capCode":"dsh-wall-notifier","capKind":"PLUGIN","invokeStatus":1,"durationMs":238,"responseCode":"200","clientId":"MAC-CURL-0001","clientIp":"10.0.0.1","tenantId":"t_001","userId":"u_1001","userName":"张三"}'
 r=$(curl -s -w '|%{http_code}' "$BASE/api/v1/capability/overview?type=PLUGIN&rangeDays=7" -H "Authorization: Bearer $TOKEN")
 hit "CP-11 overview" "${r##*|}" "${r%%|*}"
 r=$(curl -s -w '|%{http_code}' "$BASE/api/v1/capability/top?type=PLUGIN&metric=invokeCount" -H "Authorization: Bearer $TOKEN")

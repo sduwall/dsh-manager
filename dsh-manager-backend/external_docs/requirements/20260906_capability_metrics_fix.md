@@ -113,12 +113,17 @@ WHERE invoke_status=1 AND invoke_time >= '2026-09-05' AND invoke_time < '2026-09
 - **问题**：同一张图切「安装分布 / 安装趋势」两个模式时，一个受租户筛选影响、另一个不受，数字对不上。
 - **修法**：`selectInstallDist` 增加 `tenantId`、`name` 参数并在 SQL 中过滤。
 
-### A9 [已修 ✅] 直传接口不带 tenant → 数据存 NULL → 按租户筛选时整批丢失
+### A9 [已修 ✅] 直传接口不带租户 → 数据存 NULL → 按租户筛选时整批丢失
 
-- **位置**：`CapabilityInstallUpload.tenant` 默认 `null`，`insertInstallLog` 显式写入 `#{d.tenant}`；查询条件为 `AND (l.tenant = '' OR l.tenant = #{tenantId})`
-- **问题**：`tenant IS NULL` 时两个分支都不成立 → 该批数据在「指定租户」查询下**完全消失**。埋点链路已用 `nullToEmpty` 兜底（`CapabilityTrackConsumer.applyCommon`），只有**直传接口**有此问题。
-- **现状**：本地库 `tenant IS NULL` 为 0 行（全是埋点写入），生产待查。
-- **修法**（双保险）：① 写入侧 `COALESCE(#{d.tenant}, '')`；② 查询侧改为 `AND (l.tenant = '' OR l.tenant IS NULL OR l.tenant = #{tenantId})`。
+- **位置**：`CapabilityInstallUpload.tenantId` 默认 `null`，`insertInstallLog` 显式写入 `#{d.tenantId}`；查询条件为 `AND (l.tenant_id = '' OR l.tenant_id = #{tenantId})`
+- **问题**：`tenant_id IS NULL` 时两个分支都不成立 → 该批数据在「指定租户」查询下**完全消失**。埋点链路已用 `nullToEmpty` 兜底（`CapabilityTrackConsumer.applyCommon`），只有**直传接口**有此问题。
+- **现状**：本地库 `tenant_id IS NULL` 为 0 行（全是埋点写入），生产待查。
+- **修法**（双保险）：① 写入侧 `COALESCE(#{d.tenantId}, '')`；② 查询侧改为 `AND (l.tenant_id = '' OR l.tenant_id IS NULL OR l.tenant_id = #{tenantId})`。
+
+> **列名变更（2026-09-06）**：capability 六张表的租户列已由 `tenant` 统一重命名为 `tenant_id`，
+> 与 `tbl_client_session_report.tenant_id` / `tbl_feedback.tenant_id` 保持一致。
+> 老库迁移脚本：`external_docs/sql/20260906/rename_tenant_column.sql`。
+> 上传接口 JSON 字段同步为 `tenantId`，并保留 `@JsonAlias("tenant")` 兼容老客户端。
 
 ### A10 [已修 ✅] 无事件时「最近活跃时间」显示 1970-01-01
 
@@ -173,7 +178,7 @@ WHERE invoke_status=1 AND invoke_time >= '2026-09-05' AND invoke_time < '2026-09
 
 ### B4 [已修 ✅] 缺少复合索引，分组聚合必然 temporary + filesort
 
-- **现状**：日志表只有单列索引 `idx_cap_code` / `idx_install_time` / `idx_tenant` / `idx_client_id` / `idx_user_id`。
+- **现状**：日志表只有单列索引 `idx_cap_code` / `idx_install_time` / `idx_tenant_id` / `idx_client_id` / `idx_user_id`。
 - **问题**：明细、分布、TOP10 的典型形态是 `WHERE status=? AND time BETWEEN ? GROUP BY cap_code`，单列索引只能二选一：走时间索引就要临时表分组，走 cap_code 索引就要全索引扫描。
 - **实测**（`GROUP BY cap_code` + 时间范围）：`type=index key=idx_cap_code rows=7801`（全索引扫描）。
 - **修法**：新增复合索引（脚本待执行，见第五节）：
@@ -185,7 +190,7 @@ WHERE invoke_status=1 AND invoke_time >= '2026-09-05' AND invoke_time < '2026-09
   | `tbl_*_invoke_log` | `idx_time_st (invoke_time, invoke_status)` | 趋势 / 概览 / TOP10 |
   | `tbl_*_invoke_log` | `idx_cap_time (cap_code, invoke_time, invoke_status)` | 明细 / 单条详情 |
 
-  新增后可**删除**被前缀覆盖的旧单列索引 `idx_cap_code`、`idx_install_time`、`idx_invoke_time`（减少写放大）。`idx_tenant` / `idx_client_id` / `idx_user_id` 保留。
+  新增后可**删除**被前缀覆盖的旧单列索引 `idx_cap_code`、`idx_install_time`、`idx_invoke_time`（减少写放大）。`idx_tenant_id` / `idx_client_id` / `idx_user_id` 保留。
 
 ### B5 [已修 ✅] 死查询：`userCur` / `userPrev` 白跑两次 COUNT DISTINCT
 
@@ -202,14 +207,14 @@ WHERE invoke_status=1 AND invoke_time >= '2026-09-05' AND invoke_time < '2026-09
     stat_date          DATE        NOT NULL,
     cap_kind           VARCHAR(8)  NOT NULL COMMENT 'PLUGIN/SKILL',
     cap_code           VARCHAR(64) NOT NULL,
-    tenant             VARCHAR(64) NOT NULL DEFAULT '',
+    tenant_id             VARCHAR(64) NOT NULL DEFAULT '',
     install_cnt        INT NOT NULL DEFAULT 0 COMMENT '安装操作数(ins_op=1)',
     install_succ_cnt   INT NOT NULL DEFAULT 0,
     uninstall_cnt      INT NOT NULL DEFAULT 0,
     invoke_cnt         INT NOT NULL DEFAULT 0 COMMENT '成功调用数',
     client_cnt         INT NOT NULL DEFAULT 0 COMMENT '当日去重客户端数',
     user_cnt           INT NOT NULL DEFAULT 0 COMMENT '当日去重用户数',
-    PRIMARY KEY (stat_date, cap_kind, cap_code, tenant),
+    PRIMARY KEY (stat_date, cap_kind, cap_code, tenant_id),
     KEY idx_kind_date (cap_kind, stat_date, cap_code)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   ```
@@ -290,7 +295,7 @@ ALTER TABLE tbl_skill_invoke_log
   DROP INDEX idx_cap_code;
 ```
 
-> `idx_tenant` / `idx_client_id` / `idx_user_id` 保留（租户过滤、快照查询、用户去重仍需要）。
+> `idx_tenant_id` / `idx_client_id` / `idx_user_id` 保留（租户过滤、快照查询、用户去重仍需要）。
 
 ---
 

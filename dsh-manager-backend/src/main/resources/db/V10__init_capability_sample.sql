@@ -4,7 +4,7 @@
 -- 并向 4 张事件日志表分别生成近 120 天安装/调用事件（cap_version 快照）。
 -- 安装成功率约 95%、调用成功率约 97%，以保证 useRatio / 环比有合理数值。
 -- 注意：MySQL 5.7.28 不支持 CTE（WITH ... AS），日期序列改用派生表生成。
--- 租户字段：各事件日志表物理列名为 tenant（语义即 tenant_id），种子数据写入 t_001 / t_002 等真实租户值。
+-- 租户字段：各事件日志表物理列名为 tenant_id（语义即 tenant_id），种子数据写入 t_001 / t_002 等真实租户值。
 -- =====================================================================
 
 -- 1) 插件原信息
@@ -40,7 +40,7 @@ INSERT INTO tbl_skill_info (cap_code, cap_name, cap_version, cap_description) VA
 -- 3) 插件安装事件日志（近 120 天，每能力约 2-3 条/天）
 -- 5.7 兼容：日期序列由数字辅助派生表生成（0..119 天）
 INSERT INTO tbl_plugin_install_log
-  (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, create_time)
+  (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, create_time)
 SELECT
   c.cap_code,
   c.cap_version,
@@ -68,7 +68,7 @@ WHERE (1 + n.n + DAYOFMONTH(d.d)) % 4 <> 0;
 
 -- 4) 技能安装事件日志（近 120 天，每能力约 2-3 条/天）
 INSERT INTO tbl_skill_install_log
-  (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, create_time)
+  (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, create_time)
 SELECT
   c.cap_code,
   c.cap_version,
@@ -96,7 +96,7 @@ WHERE (2 + n.n + DAYOFMONTH(d.d)) % 4 <> 0;
 
 -- 5) 插件调用事件日志（近 120 天，每能力约 6-8 条/天）
 INSERT INTO tbl_plugin_invoke_log
-  (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
+  (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
 SELECT
   c.cap_code,
   c.cap_version,
@@ -125,7 +125,7 @@ WHERE (1 + n.n + DAYOFMONTH(d.d)) % 3 <> 0;
 
 -- 6) 技能调用事件日志（近 120 天，每能力约 6-8 条/天）
 INSERT INTO tbl_skill_invoke_log
-  (cap_code, cap_version, tenant, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
+  (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
 SELECT
   c.cap_code,
   c.cap_version,

@@ -1,5 +1,6 @@
 package com.dsh.manager.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import lombok.Data;
 
 import java.util.List;
@@ -19,8 +20,14 @@ public class CapabilityUsageUpload {
     /** 客户端 IP（必填） */
     private String clientIp;
 
-    /** 租户ID（选填；对应数据库列名 tenant，语义等同 tenant_id） */
-    private String tenant;
+    /**
+     * 租户ID（选填；对应数据库列 tenant_id）。
+     *
+     * <p>{@code @JsonAlias("tenant")} 保留旧字段名兼容：2026-09-06 之前的客户端上报的是
+     * {@code tenant}，改名后仍能被正确解析，无需客户端同步升级。
+     */
+    @JsonAlias("tenant")
+    private String tenantId;
 
     /** 云桌面账号（选填） */
     private String userId;

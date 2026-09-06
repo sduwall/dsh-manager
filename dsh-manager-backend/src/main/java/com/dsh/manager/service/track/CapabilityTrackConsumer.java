@@ -182,7 +182,7 @@ public class CapabilityTrackConsumer {
         d.setCapName(capName);
         d.setCapKind(capKind);
         d.setCapVersion(capVersion);
-        d.setTenant(nullToEmpty(row.getTenantId()));
+        d.setTenantId(nullToEmpty(row.getTenantId()));
         d.setUserId(row.getUserId());
         d.setUserName(row.getUserName());
         d.setClientId(row.getClientId());
@@ -196,7 +196,7 @@ public class CapabilityTrackConsumer {
         d.setCapName(capName);
         d.setCapKind(capKind);
         d.setCapVersion(capVersion);
-        d.setTenant(nullToEmpty(row.getTenantId()));
+        d.setTenantId(nullToEmpty(row.getTenantId()));
         d.setUserId(row.getUserId());
         d.setUserName(row.getUserName());
         d.setClientId(row.getClientId());
