@@ -9,7 +9,7 @@ services:
   # 命令：docker compose down -v && docker compose up -d
   mysql:
     image: mysql:5.7.28
-    container_name: mysql8
+    container_name: mysql5
     restart: unless-stopped
     ports:
       - "3306:3306"

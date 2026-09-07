@@ -621,6 +621,7 @@ function deltaText(n?: number | null, unit = '') {
 /** 百分点差文案：安装成功率这类本身就是百分比的指标，用「+1.4 个百分点」而非相对增长率 */
 function deltaPointText(n?: number | null) {
   if (n == null) return '新增'
+  if (n === 0) return '持平'
   return `${n > 0 ? '+' : ''}${n.toFixed(1)} 个百分点`
 }
 function deltaTone(n?: number | null) {
@@ -777,9 +778,15 @@ function refreshHandler() {
         >{{ typeLabel }}数量</div>
         <div class="metric-value">{{ fmtNumber(overview?.count) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.weekRatio)">
-          <span class="arrow">{{ (overview?.weekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.weekRatio, '%') }}
-          <span v-if="overview?.weekRatio != null" class="metric-period">较{{ periodLabel }}</span>
+          <template v-if="overview?.weekRatio != null">
+            <span class="arrow">{{ (overview?.weekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaText(overview?.weekRatio, '%') }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">⚡</span>
       </article>
@@ -788,9 +795,15 @@ function refreshHandler() {
         <div class="metric-head">安装次数</div>
         <div class="metric-value">{{ fmtNumber(overview?.installCount) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.installWeekRatio)">
-          <span class="arrow">{{ (overview?.installWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.installWeekRatio, '%') }}
-          <span v-if="overview?.installWeekRatio != null" class="metric-period">较{{ periodLabel }}</span>
+          <template v-if="overview?.installWeekRatio != null">
+            <span class="arrow">{{ (overview?.installWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaText(overview?.installWeekRatio, '%') }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">⬇</span>
       </article>
@@ -799,9 +812,15 @@ function refreshHandler() {
         <div class="metric-head">调用次数</div>
         <div class="metric-value">{{ fmtNumber(overview?.invokeCount) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.invokeWeekRatio)">
-          <span class="arrow">{{ (overview?.invokeWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.invokeWeekRatio, '%') }}
-          <span v-if="overview?.invokeWeekRatio != null" class="metric-period">较{{ periodLabel }}</span>
+          <template v-if="overview?.invokeWeekRatio != null">
+            <span class="arrow">{{ (overview?.invokeWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaText(overview?.invokeWeekRatio, '%') }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">⚡</span>
       </article>
@@ -810,9 +829,15 @@ function refreshHandler() {
         <div class="metric-head" title="整体安装成功率：安装成功次数 ÷ 安装操作次数">整体安装成功率</div>
         <div class="metric-value">{{ fmtPercent(overview?.useRatio) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.useRatioWeekRatio)">
-          <span class="arrow">{{ (overview?.useRatioWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaPointText(overview?.useRatioWeekRatio) }}
-          <span v-if="overview?.useRatioWeekRatio != null" class="metric-period">较{{ periodLabel }}</span>
+          <template v-if="overview?.useRatioWeekRatio != null">
+            <span class="arrow">{{ (overview?.useRatioWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaPointText(overview?.useRatioWeekRatio) }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">✓</span>
       </article>
@@ -848,6 +873,7 @@ function refreshHandler() {
               {{ fmtNumber(row.value) }}
             </div>
           </div>
+          <div v-if="topOverlayRows.length === 0" class="top-empty">暂无数据</div>
         </div>
       </article>
 
@@ -1177,6 +1203,15 @@ function refreshHandler() {
 .top-value-overlay {
   right: 14px;
   width: 78px;
+}
+.top-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+  font-size: 13px;
 }
 .top-rank-row,
 .top-value-row {

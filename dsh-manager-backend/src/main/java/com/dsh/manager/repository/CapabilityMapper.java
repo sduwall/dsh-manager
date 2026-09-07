@@ -3,7 +3,7 @@ package com.dsh.manager.repository;
 import com.dsh.manager.domain.dto.CapabilityInstallUpload;
 import com.dsh.manager.domain.dto.CapabilityUsageUpload;
 import com.dsh.manager.domain.dto.CapabilityInvokeUpload;
-import com.dsh.manager.domain.vo.CapabilityActiveAggVO;
+import com.dsh.manager.domain.vo.CapabilityInstalledAggVO;
 import com.dsh.manager.domain.vo.CapabilityDailyAggVO;
 import com.dsh.manager.domain.vo.CapabilityDetailRowVO;
 import com.dsh.manager.domain.vo.CapabilityItemBaseVO;
@@ -33,16 +33,17 @@ import java.util.List;
 public interface CapabilityMapper {
 
     /**
-     * 窗口内「有效」能力项数：存在用户「安装成功且之后未卸载」即计 1 个（当前周期 + 上一周期）。
+     * 窗口内「安装过」的能力项数：存在用户安装成功即计 1 个（当前周期 + 上一周期）。
      *
-     * <p>有效 = 该 (能力项, 用户) 在窗口内最后一次安装成功时间晚于最后一次卸载时间（或从未卸载）。
+     * <p><b>不排除之后卸载的能力项</b>（2026-09-07 口径调整）：卸载发生在安装之后，
+     * 不影响「本窗口被安装使用过」这一事实；按 (能力项, 用户) 判定，能力项去重计数。
      */
-    CapabilityActiveAggVO effectiveItemCountRange(@Param("type") String type,
-                                                  @Param("tenantId") String tenantId,
-                                                  @Param("name") String name,
-                                                  @Param("prevStart") LocalDate prevStart,
-                                                  @Param("start") LocalDate start,
-                                                  @Param("endPlus1") LocalDate endPlus1);
+    CapabilityInstalledAggVO installedItemCountRange(@Param("type") String type,
+                                                     @Param("tenantId") String tenantId,
+                                                     @Param("name") String name,
+                                                     @Param("prevStart") LocalDate prevStart,
+                                                     @Param("start") LocalDate start,
+                                                     @Param("endPlus1") LocalDate endPlus1);
 
     /** 当前/上一周期 安装操作次数（ins_op=1，含失败）。 */
     CapabilityPeriodAggVO sumInstallRange(@Param("type") String type,
@@ -89,7 +90,12 @@ public interface CapabilityMapper {
                               @Param("start") LocalDate start,
                               @Param("endPlus1") LocalDate endPlus1);
 
-    /** 明细分页（窗口内累计，按筛选 start/endPlus1 过滤）。 */
+    /**
+     * 明细分页（窗口内累计，按筛选 start/endPlus1 过滤）。
+     *
+     * <p>返回安装成功率 {@code useRatio} 与调用成功率 {@code invokeSuccessRatio}，
+     * 两者分母不同（安装操作数 / 调用总数），不可互换；窗口内无事件时为 0.0。
+     */
     List<CapabilityDetailRowVO> selectDetailPage(@Param("type") String type,
                                                  @Param("tenantId") String tenantId,
                                                  @Param("name") String name,

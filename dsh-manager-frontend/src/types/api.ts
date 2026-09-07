@@ -83,7 +83,7 @@ export interface ExceptionSession extends OnlineSession {}
  * 能力生态分析 · 核心指标卡
  *  - count / installCount / invokeCount 与 useRatio 联合作为 4 块指标卡数据源
  *  - weekRatio / installWeekRatio / invokeWeekRatio：与上一周期（等长且紧邻）的环比百分比
- *    正值表示上升，负值表示下降；上期为 0 时为 null，前端应显示「新增」而非 0%。
+ *    正值表示上升，负值表示下降；上期为 0 时为 null，前端显示「较XX 新增」（保留对比周期上下文）。
  *  - useRatioWeekRatio：安装成功率的**百分点差**（非相对增长率），单位也是「个百分点」。
  *  - type 字段决定显示"插件"还是"技能"语义。
  */
@@ -171,8 +171,10 @@ export interface CapabilityDetailRow {
   invokeCount: number
   /** 使用用户数 */
   userCount: number
-  /** 安装成功率（百分比 0~100；周期内无安装记录时为 null，区别于「装了但全部失败」的 0） */
+  /** 安装成功率（百分比 0~100；周期内无安装记录时为 0，不返回 null） */
   useRatio: number | null
+  /** 调用成功率（百分比 0~100）= 调用成功数 / 调用总数；周期内无调用记录时为 0 */
+  invokeSuccessRatio: number | null
 }
 
 /**

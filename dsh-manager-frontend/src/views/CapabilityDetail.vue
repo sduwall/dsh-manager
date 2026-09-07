@@ -38,6 +38,9 @@ const loading = ref(false)
 const page = ref(1)
 const size = ref(10)
 
+/** 列表排序字段：调用次数 / 安装成功率 / 调用成功率（后端均支持，desc 优先） */
+const sortBy = ref<'invokeCount' | 'useRatio' | 'invokeSuccessRatio'>('invokeCount')
+
 /** 当前选中的明细（master-detail 右侧） */
 const selectedRow = ref<CapabilityDetailRow | null>(null)
 const detailInfo = ref<CapabilityDetailInfo | null>(null)
@@ -73,7 +76,7 @@ function buildQuery(): CapabilityDetailQuery {
     type: activeType.value,
     page: page.value,
     size: size.value,
-    sortBy: 'invokeCount',
+    sortBy: sortBy.value,
     sortDir: 'desc',
     rangeDays: filters.rangeDays ?? undefined,
     startTime: filters.startTime || undefined,
@@ -153,6 +156,12 @@ function rowKey(row: CapabilityDetailRow): string {
 }
 
 function onQuery() {
+  page.value = 1
+  void fetchList()
+}
+
+/** 切换排序字段：回到第 1 页重新拉取（后端按 sortBy/sortDir 重排） */
+function onSortChange() {
   page.value = 1
   void fetchList()
 }
@@ -349,6 +358,11 @@ watch(activeType, () => {
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
         <el-input v-model="filters.name" :placeholder="`搜索${typeLabel}名称`" clearable style="width: 180px" :prefix-icon="Search" @keyup.enter="onQuery" />
+        <el-select v-model="sortBy" size="default" style="width: 140px" @change="onSortChange">
+          <el-option label="按调用次数" value="invokeCount" />
+          <el-option label="按安装成功率" value="useRatio" />
+          <el-option label="按调用成功率" value="invokeSuccessRatio" />
+        </el-select>
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
         <el-button :icon="Refresh" @click="resetTime">重置</el-button>
       </div>
@@ -381,8 +395,12 @@ watch(activeType, () => {
               <div class="stat-row-meta">
                 <span class="meta-label">用户数</span>
                 <span class="meta-value">{{ fmtNumber(row.userCount) }}</span>
-                <span class="meta-label" style="margin-left: 12px">成功率</span>
+                <span class="meta-label" style="margin-left: 12px">安装成功率</span>
                 <span class="meta-value meta-ratio">{{ fmtPercent(row.useRatio) }}</span>
+              </div>
+              <div class="stat-row-meta">
+                <span class="meta-label">调用成功率</span>
+                <span class="meta-value meta-ratio">{{ fmtPercent(row.invokeSuccessRatio) }}</span>
               </div>
             </div>
           </div>
@@ -440,6 +458,13 @@ watch(activeType, () => {
             </article>
             <article class="metric-card">
               <div class="metric-icon icon-violet">📈</div>
+              <div>
+                <div class="metric-label">调用成功率</div>
+                <div class="metric-value">{{ fmtPercent(detailInfo.invokeSuccessRatio) }}</div>
+              </div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-icon icon-slate">🗓</div>
               <div>
                 <div class="metric-label">统计天数</div>
                 <div class="metric-value">{{ detailInfo.daily?.length ?? 0 }}<span class="metric-suffix">天</span></div>
@@ -676,7 +701,7 @@ watch(activeType, () => {
 
 .detail-metrics {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px;
 }
 .metric-card {
@@ -696,6 +721,7 @@ watch(activeType, () => {
 .metric-icon.icon-green { background: #dcfce7; color: #16a34a; }
 .metric-icon.icon-amber { background: #fef3c7; color: #d97706; }
 .metric-icon.icon-violet { background: #ede9fe; color: #7c3aed; }
+.metric-icon.icon-slate { background: #e2e8f0; color: #475569; }
 .metric-label { color: #6b7280; font-size: 12px; }
 .metric-value { color: #1f2a44; font-size: 22px; font-weight: 700; }
 .metric-suffix { font-size: 12px; color: #9ca3af; margin-left: 4px; font-weight: 400; }

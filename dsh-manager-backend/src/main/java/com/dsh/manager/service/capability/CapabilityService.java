@@ -37,13 +37,19 @@ import java.util.Map;
  * 禁止写成 {@code DATE(col) BETWEEN ? AND ?} —— 对索引列套函数会让
  * idx_install_time / idx_invoke_time 彻底失效（实测全表扫描，行数差 90 倍以上）。
  *
- * <p>口径约定（2026-09-06 对齐）：
+ * <p>口径约定（2026-09-07 对齐）：
  * <ul>
- *   <li>「能力数量」= 窗口内<b>有效</b>能力项数：存在用户「安装成功且之后未卸载」即计 1 个，随窗口变化；</li>
+ *   <li><b>卸载不参与过滤</b>：「能力数量」「本地安装分布」只看窗口内是否<b>安装成功过</b>，
+ *       不排除之后卸载的（能力项, 用户）—— 卸载是安装之后的历史行为，
+ *       不影响「本窗口被安装使用过」这一事实；安装/调用次数与成功率同样不因卸载而剔除数据；</li>
  *   <li>「安装次数」= 窗口内全部安装操作（ins_op=1，<b>含失败</b>）；</li>
  *   <li>「调用次数」= 窗口内全部调用事件（<b>含失败</b>，与安装次数口径对称）；</li>
  *   <li>「安装成功率」= 安装成功次数 / 安装操作次数；</li>
- *   <li>各卡环比为「相对上周期的变化率」，仅安装成功率用<b>百分点差</b>（避免 94%→95% 被读成 +1%）。</li>
+ *   <li>「调用成功率」= invoke_status=1 的调用数 / 全部调用数；</li>
+ *   <li><b>时间范围内无数据一律补 0</b>：成功率无记录为 0.0（不再返回 null），
+ *       趋势按日补零，两期都为 0 的环比为 0.0 而非「新增」；</li>
+ *   <li>各卡环比为「相对上周期的变化率」，但<b>成功率类一律用百分点差</b>
+ *       （避免 94%→95% 被读成 +1%），且「较上周 / 较上月 / 自定义区间」三种周期口径一致。</li>
  * </ul>
  */
 @Service
@@ -57,6 +63,9 @@ public class CapabilityService {
 
     /** 业务时区固定为北京时间，不依赖 JVM 默认时区（容器常为 UTC，会导致"今天"差 8 小时）。 */
     private static final ZoneId BIZ_ZONE = ZoneId.of("Asia/Shanghai");
+
+    /** 无数据补零用的 0.0 常量（成功率类指标时间范围内无记录时的展示值）。 */
+    private static final Double ZERO = Double.valueOf(0.0);
 
     // ---------------------------------------------------------------------
     // 公共辅助
@@ -113,12 +122,15 @@ public class CapabilityService {
     /**
      * 环比百分比（cur 相对 prev 的增长率，保留 1 位小数）。
      *
-     * <p>{@code prev <= 0} 时返回 {@code null}（语义：上期无数据，属"新增"，无法计算增长率），
-     * 由前端显示「新增」；早期版本返回 0.0 会把"0 → 50"显示成持平。
+     * <p>两期<b>都为 0</b>（时间范围内完全没有数据）时返回 {@code 0.0} —— 语义是"持平"，
+     * 早期版本一律返回 null 会把「上期 0、本期 0」显示成「新增」，与直觉相反。
+     *
+     * <p>仅 {@code prev <= 0 且 cur > 0} 返回 {@code null}（上期无数据、本期有，属真"新增"，
+     * 无法计算增长率），由前端显示「新增」。
      */
     private static Double pct(double cur, double prev) {
         if (prev <= 0) {
-            return null;
+            return cur <= 0 ? Double.valueOf(0.0) : null;
         }
         return round1((cur - prev) / prev * 100.0);
     }
@@ -127,8 +139,18 @@ public class CapabilityService {
         return Math.round(v * 10.0) / 10.0;
     }
 
-    /** 百分点差（两个百分比相减）：90.0% → 95.0% 记为 +5.0，用于成功率这类本身就是百分比的指标。 */
+    /**
+     * 百分点差（两个百分比相减）：90.0% → 95.0% 记为 +5.0，用于成功率这类本身就是百分比的指标。
+     *
+     * <p>与 {@link #pct} 保持同一套边界语义：两期都无数据为 0.0（持平）；
+     * 只有一期有数据时无法比较，返回 null 由前端显示「新增」。
+     * 无论周期是近 7 日（较上周）、近 30 日（较上月）还是自定义区间，成功率环比一律走这里，
+     * 绝不能用相对增长率（94%→95% 会被读成 +1%）。
+     */
     private static Double deltaPoint(Double cur, Double prev) {
+        if (cur == null && prev == null) {
+            return Double.valueOf(0.0);
+        }
         if (cur == null || prev == null) {
             return null;
         }
@@ -186,11 +208,11 @@ public class CapabilityService {
         CapabilityOverviewVO vo = new CapabilityOverviewVO();
         vo.setType(type);
 
-        // ① 能力数量 = 窗口内「有效」能力项数（存在用户已安装成功且未卸载）
-        CapabilityActiveAggVO eff = mapper.effectiveItemCountRange(
+        // ① 能力数量 = 窗口内「安装过」的能力项数（存在用户安装成功，不排除之后卸载）
+        CapabilityInstalledAggVO eff = mapper.installedItemCountRange(
                 type, f.getTenantId(), f.getName(), r.prevStart, r.start, r.endPlus1);
-        vo.setCount((int) eff.getActiveCur());
-        vo.setWeekRatio(pct(eff.getActiveCur(), eff.getActivePrev()));
+        vo.setCount((int) eff.getInstalledCur());
+        vo.setWeekRatio(pct(eff.getInstalledCur(), eff.getInstalledPrev()));
 
         // ② 安装次数（ins_op=1，含失败）
         CapabilityPeriodAggVO inst = mapper.sumInstallRange(
@@ -204,12 +226,13 @@ public class CapabilityService {
         vo.setInvokeCount(inv.getInvokeCur());
         vo.setInvokeWeekRatio(pct(inv.getInvokeCur(), inv.getInvokePrev()));
 
-        // ④ 安装成功率 + 百分点差
+        // ④ 安装成功率 + 百分点差。SQL 在无安装记录时返回 NULL，此处统一补 0.0：
+        // 前端要求「时间范围内没有数据显示 0」，不能显示 '-'。
         CapabilityUseRatioAggVO ur = mapper.installSuccessRatioRange(
                 type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
         Double curRatio = ur != null ? ur.getCur() : null;
         Double prevRatio = ur != null ? ur.getPrev() : null;
-        vo.setUseRatio(curRatio);
+        vo.setUseRatio(curRatio == null ? ZERO : curRatio);
         vo.setUseRatioWeekRatio(deltaPoint(curRatio, prevRatio));
         return vo;
     }
@@ -311,7 +334,8 @@ public class CapabilityService {
     public PageResult<CapabilityDetailRowVO> detail(CapabilityDetailQuery q) {
         q.validate();
         String type = normalizeType(q.getType());
-        String sortBy = "useRatio".equals(q.getSortBy()) ? "useRatio" : "invokeCount";
+        String sortBy = "useRatio".equals(q.getSortBy()) ? "useRatio"
+                : "invokeSuccessRatio".equals(q.getSortBy()) ? "invokeSuccessRatio" : "invokeCount";
         String sortDir = "asc".equalsIgnoreCase(q.getSortDir()) ? "asc" : "desc";
         int page = q.page();
         int size = q.size();
@@ -346,6 +370,7 @@ public class CapabilityService {
         info.setInvokeCount(base.getInvokeCount());
         info.setUserCount(base.getUserCount());
         info.setUseRatio(base.getUseRatio());
+        info.setInvokeSuccessRatio(base.getInvokeSuccessRatio());
         info.setDescription(base.getDescription());
         info.setRecentActiveTime(base.getRecentActiveTime());
         info.setDaily(toTrendItems(aggs, false));

@@ -17,7 +17,10 @@ public class CapabilityItemBaseVO {
     private String type;
     private long invokeCount;
     private long userCount;
+    /** 安装成功率 %（窗口内无安装记录时为 0.0） */
     private Double useRatio;
+    /** 调用成功率 %（窗口内无调用记录时为 0.0） */
+    private Double invokeSuccessRatio;
     private String description;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")

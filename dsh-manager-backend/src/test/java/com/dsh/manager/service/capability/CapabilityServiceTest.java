@@ -1,7 +1,7 @@
 package com.dsh.manager.service.capability;
 
 import com.dsh.manager.domain.dto.CapabilityFilter;
-import com.dsh.manager.domain.vo.CapabilityActiveAggVO;
+import com.dsh.manager.domain.vo.CapabilityInstalledAggVO;
 import com.dsh.manager.domain.vo.CapabilityDailyAggVO;
 import com.dsh.manager.domain.vo.CapabilityDetailInfoVO;
 import com.dsh.manager.domain.vo.CapabilityOverviewVO;
@@ -75,10 +75,10 @@ class CapabilityServiceTest {
     void overview_聚合各周期并算出环比() {
         CapabilityFilter f = filter();
 
-        CapabilityActiveAggVO a = new CapabilityActiveAggVO();
-        a.setActiveCur(12);
-        a.setActivePrev(10);
-        when(mapper.effectiveItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any())).thenReturn(a);
+        CapabilityInstalledAggVO a = new CapabilityInstalledAggVO();
+        a.setInstalledCur(12);
+        a.setInstalledPrev(10);
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any())).thenReturn(a);
 
         CapabilityPeriodAggVO inst = new CapabilityPeriodAggVO();
         inst.setInstallCur(700);
@@ -108,13 +108,13 @@ class CapabilityServiceTest {
     }
 
     @Test
-    void overview_上期为0时环比返回null表示新增() {
+    void overview_两期都无数据时补0而非标记新增() {
         CapabilityFilter f = filter();
 
-        CapabilityActiveAggVO a = new CapabilityActiveAggVO();
-        a.setActiveCur(5);
-        a.setActivePrev(0);
-        when(mapper.effectiveItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any())).thenReturn(a);
+        CapabilityInstalledAggVO a = new CapabilityInstalledAggVO();
+        a.setInstalledCur(5);
+        a.setInstalledPrev(0);
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any())).thenReturn(a);
 
         CapabilityPeriodAggVO inst = new CapabilityPeriodAggVO();
         inst.setInstallCur(50);
@@ -133,10 +133,53 @@ class CapabilityServiceTest {
         // 上期 0 → 本期 >0：无法计算增长率，返回 null（前端显示「新增」），不能是 0.0
         assertThat(vo.getWeekRatio()).isNull();
         assertThat(vo.getInstallWeekRatio()).isNull();
-        // 上期 0 且本期 0：同样无法计算
-        assertThat(vo.getInvokeWeekRatio()).isNull();
-        assertThat(vo.getUseRatio()).isNull();
-        assertThat(vo.getUseRatioWeekRatio()).isNull();
+        // 上期 0 且本期 0：两期都没数据，语义是持平 = 0.0，不能显示「新增」
+        assertThat(vo.getInvokeWeekRatio()).isEqualTo(0.0);
+        // 成功率无记录：补 0.0 展示（前端要求时间范围内无数据显示 0，不能显示 '-'）
+        assertThat(vo.getUseRatio()).isEqualTo(0.0);
+        // 两期成功率都无记录：百分点差 0.0
+        assertThat(vo.getUseRatioWeekRatio()).isEqualTo(0.0);
+    }
+
+    /**
+     * 成功率环比必须是百分点差而非相对增长率，且三种周期（较上周/较上月/自定义区间）口径一致。
+     * 92.4 → 90.0 记为 -2.4 个百分点；若误用相对增长率会得到 -2.6%。
+     */
+    @Test
+    void overview_成功率环比用百分点差() {
+        CapabilityFilter f = filter();
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any()))
+                .thenReturn(new CapabilityInstalledAggVO());
+        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+                .thenReturn(new CapabilityPeriodAggVO());
+        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+                .thenReturn(new CapabilityPeriodAggVO());
+
+        CapabilityUseRatioAggVO u = new CapabilityUseRatioAggVO();
+        u.setCur(90.0);
+        u.setPrev(92.4);
+        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any())).thenReturn(u);
+
+        assertThat(service.overview(f).getUseRatioWeekRatio()).isEqualTo(-2.4);
+    }
+
+    @Test
+    void detailByName_透传调用成功率() {
+        CapabilityFilter f = new CapabilityFilter();
+        f.setType("PLUGIN");
+        f.setName("终端防火墙");
+
+        com.dsh.manager.domain.vo.CapabilityItemBaseVO base = new com.dsh.manager.domain.vo.CapabilityItemBaseVO();
+        base.setUseRatio(96.1);
+        base.setInvokeSuccessRatio(92.5);
+        when(mapper.selectItemByName(eq("PLUGIN"), isNull(), eq("终端防火墙"), isNull(), any(), any())).thenReturn(base);
+        when(mapper.selectItemDaily(isNull(), eq("PLUGIN"), any(), any())).thenReturn(List.of());
+
+        CapabilityDetailInfoVO info = service.detailByName(f);
+        assertThat(info).isNotNull();
+        assertThat(info.getUseRatio()).isEqualTo(96.1);
+        // 调用成功率必须透传到前端，旧版本明细里只有安装成功率
+        assertThat(info.getInvokeSuccessRatio()).isEqualTo(92.5);
     }
 
     @Test
@@ -207,8 +250,8 @@ class CapabilityServiceTest {
     @Test
     void type缺省归为PLUGIN() {
         CapabilityFilter f = new CapabilityFilter(); // type = null
-        when(mapper.effectiveItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any()))
-                .thenReturn(new CapabilityActiveAggVO());
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any()))
+                .thenReturn(new CapabilityInstalledAggVO());
         when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any()))
                 .thenReturn(new CapabilityPeriodAggVO());
         when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any()))
