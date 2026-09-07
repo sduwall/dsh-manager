@@ -2,7 +2,7 @@
 -- 客户端管控台 - 全量建表脚本（最终态）
 -- 生成方式：本地库 SHOW CREATE TABLE 导出，仅含最终状态，无中间演进
 -- 数据库：MySQL 8.0（InnoDB / utf8mb4）
--- 用途：新环境直接逐条拷贝执行即可建出完整库表；全脚本幂等可重复执行
+-- 用途：新环境直接逐条拷贝执行即可建出完整库表及初始化数据；全脚本幂等可重复执行
 -- 说明：
 --   1) 所有 CREATE 均带 IF NOT EXISTS，已存在的表会被跳过；
 --   2) 已剔除 AUTO_INCREMENT 当前值，便于全新环境初始化；
@@ -199,59 +199,94 @@ CREATE TABLE IF NOT EXISTS `tbl_api_rate_limit_counter` (
 -- tbl_track_config
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_track_config` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '??',
-  `app_id` varchar(64) NOT NULL COMMENT '?????SDK ? appId ????',
-  `dsh_event` varchar(128) NOT NULL COMMENT '??????? event ?????event ?????????? dsh_ ???',
-  `event_desc` varchar(255) DEFAULT NULL COMMENT '????????????',
-  `enabled` tinyint(4) NOT NULL DEFAULT '1' COMMENT '?????1-?? 0-???SDK ????????????',
-  `sample_rate` decimal(5,4) NOT NULL DEFAULT '1.0000' COMMENT '??? [0,1]?SDK ???????1=??',
-  `allow_dimensions` json DEFAULT NULL COMMENT '???????????JSON ???NULL=???',
-  `remark` varchar(500) DEFAULT NULL COMMENT '??',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '????',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '????',
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `app_id` varchar(64) NOT NULL COMMENT '应用标识，SDK 按 appId 拉取配置',
+  `dsh_event` varchar(128) NOT NULL COMMENT '事件名，与上报 event 字段一致（event 为内部保留字，列名加 dsh_ 前缀）',
+  `event_desc` varchar(255) DEFAULT NULL COMMENT '事件中文说明，仅后台展示',
+  `enabled` tinyint(4) NOT NULL DEFAULT '1' COMMENT '事件开关：1-采集 0-关闭（SDK 本地判断，关闭直接丢弃）',
+  `sample_rate` decimal(5,4) NOT NULL DEFAULT '1.0000' COMMENT '采样率 [0,1]，SDK 本地随机采样，1=全采',
+  `allow_dimensions` json DEFAULT NULL COMMENT '允许采集的维度白名单，JSON 数组；NULL=不限制',
+  `remark` varchar(500) DEFAULT NULL COMMENT '备注',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_app_event` (`app_id`,`dsh_event`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='????????????/???/??????';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='埋点配置元数据（事件开关/采样率/维度白名单）';
 
 -- ---------------------------------------------------------------------
 -- tbl_track_events
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_track_events` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '???????????',
-  `message_id` varchar(64) NOT NULL COMMENT '??? UUID????',
-  `dsh_type` varchar(32) NOT NULL DEFAULT 'track' COMMENT 'Segment ???track/page/identify/screen?type ???????',
-  `entry_key` varchar(128) NOT NULL COMMENT '事件名(entry_key，原 event)',
-  `app_id` varchar(64) DEFAULT NULL COMMENT '????',
-  `user_id` varchar(64) DEFAULT NULL COMMENT '???? id',
-  `user_name` varchar(128) DEFAULT NULL COMMENT '????',
-  `tenant_id` varchar(64) NOT NULL DEFAULT '' COMMENT '?? id?????????',
-  `tenant_name` varchar(128) DEFAULT NULL COMMENT '????',
-  `client_id` varchar(128) NOT NULL COMMENT '???????????',
-  `client_ip` varchar(64) NOT NULL COMMENT '??? IP????',
-  `anonymous_id` varchar(64) DEFAULT NULL COMMENT '???????????',
-  `event_time` datetime NOT NULL COMMENT '?????????? timestamp?',
-  `dsh_context` json DEFAULT NULL COMMENT '????????/??/????context ???????',
-  `entry_detail` json DEFAULT NULL COMMENT '业务自定义维度 JSON(entry_detail，原 properties)',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '??????????????',
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增主键，消费位点依据',
+  `message_id` varchar(64) NOT NULL COMMENT '客户端 UUID，幂等键',
+  `dsh_type` varchar(32) NOT NULL DEFAULT 'track' COMMENT 'Segment 类型：track/page/identify/screen（type 为内部保留字）',
+  `entry_key` varchar(128) NOT NULL COMMENT '事件名（entry_key，原 event）',
+  `app_id` varchar(64) DEFAULT NULL COMMENT '应用标识',
+  `user_id` varchar(64) DEFAULT NULL COMMENT '登录用户 id',
+  `user_name` varchar(128) DEFAULT NULL COMMENT '用户名称',
+  `tenant_id` varchar(64) NOT NULL DEFAULT '' COMMENT '租户 id，空串表示全局共享',
+  `tenant_name` varchar(128) DEFAULT NULL COMMENT '租户名称',
+  `client_id` varchar(128) NOT NULL COMMENT '客户端机器标识（必填）',
+  `client_ip` varchar(64) NOT NULL COMMENT '客户端 IP（必填）',
+  `anonymous_id` varchar(64) DEFAULT NULL COMMENT '匿名标识，未登录时使用',
+  `event_time` datetime NOT NULL COMMENT '事件发生时间（客户端 timestamp）',
+  `dsh_context` json DEFAULT NULL COMMENT '公共上下文：设备/页面/版本等（context 为内部保留字）',
+  `entry_detail` json DEFAULT NULL COMMENT '业务自定义维度 JSON（entry_detail，原 properties）',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '服务端落库时间，清理任务依据',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_msg_id` (`message_id`),
   KEY `idx_event_ct` (`entry_key`,`create_time`),
   KEY `idx_create_time` (`create_time`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='????????? 90 ?????????????';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='原始埋点明细（保留 90 天，禁止看板直接聚合查询）';
 
 -- ---------------------------------------------------------------------
 -- tbl_track_consumer_offset
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_track_consumer_offset` (
-  `consumer_name` varchar(64) NOT NULL COMMENT '????????',
-  `last_read_id` bigint(20) NOT NULL DEFAULT '0' COMMENT '????? tbl_track_events.id',
-  `last_run_time` datetime DEFAULT NULL COMMENT '??????',
-  `remark` varchar(255) DEFAULT NULL COMMENT '??',
-  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '????',
+  `consumer_name` varchar(64) NOT NULL COMMENT '消费任务名，主键',
+  `last_read_id` bigint(20) NOT NULL DEFAULT '0' COMMENT '已消费到的 tbl_track_events.id',
+  `last_run_time` datetime DEFAULT NULL COMMENT '上次消费时间',
+  `remark` varchar(255) DEFAULT NULL COMMENT '备注',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`consumer_name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='?????????????';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='埋点消费位点（断点续消费）';
 
 -- ---------------------------------------------------------------------
+-- 埋点初始化数据（事件配置 + 消费位点；INSERT 均 ON DUPLICATE KEY，幂等可重复执行）
+-- 与建表配套：tbl_track_config / tbl_track_consumer_offset
+-- ---------------------------------------------------------------------
+INSERT INTO `tbl_track_consumer_offset` (`consumer_name`, `last_read_id`, `remark`)
+VALUES ('capability_dashboard', 0, '技能/插件埋点解析入库任务（写回 tbl_plugin_*/tbl_skill_*）'),
+       ('feedback_collect', 0, '用户反馈埋点解析入库任务（写回 tbl_feedback）')
+ON DUPLICATE KEY UPDATE `remark` = VALUES(`remark`);
+
+INSERT INTO `tbl_track_config` (`app_id`, `dsh_event`, `event_desc`, `enabled`, `sample_rate`, `allow_dimensions`)
+VALUES
+    ('dsh-client', 'user_feedback', '用户反馈提交', 1, 1.0000,
+     JSON_ARRAY('rating', 'content', 'issueTypes', 'contact', 'clientVersion', 'envInfo', 'department')),
+    ('dsh-client', 'plugin_market_install', '插件市场插件安装', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capName', 'capVersion', 'installStatus')),
+    ('dsh-client', 'plugin_market_uninstall', '插件市场插件卸载', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capName', 'capVersion')),
+    ('dsh-client', 'plugin_market_invoke', '插件市场插件调用', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capName', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode')),
+    ('dsh-client', 'skillhub_skill_install', 'skillhub技能安装', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capName', 'capVersion', 'installStatus')),
+    ('dsh-client', 'skillhub_skill_uninstall', 'skillhub技能卸载', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capName', 'capVersion')),
+    ('dsh-client', 'skillhub_skill_invoke', 'skillhub技能调用', 1, 1.0000,
+     JSON_ARRAY('capCode', 'capName', 'capVersion', 'invokeStatus', 'durationMs', 'responseCode')),
+    ('dsh-client', 'local_plugin_upload', '本地插件上传', 1, 1.0000,
+     JSON_ARRAY('capName', 'capVersion', 'capDesc')),
+    ('dsh-client', 'local_skill_upload', '本地技能上传', 1, 1.0000,
+     JSON_ARRAY('capName', 'capVersion', 'capDesc')),
+    ('dsh-client', 'plugin_install_detail', '插件安装详情', 1, 1.0000,
+     JSON_ARRAY('capNames')),
+    ('dsh-client', 'skill_install_detail', '技能安装详情', 1, 1.0000,
+     JSON_ARRAY('capNames')),
+    ('dsh-client', 'client_app_download', '客户端下载量', 1, 1.0000,
+     JSON_ARRAY('version'))
+ON DUPLICATE KEY UPDATE `event_desc` = VALUES(`event_desc`), `allow_dimensions` = VALUES(`allow_dimensions`);
 -- tbl_plugin_info
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_plugin_info` (
@@ -265,7 +300,8 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_info` (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_name_code` (`cap_name`,`cap_code`)
+  UNIQUE KEY `uk_name_code` (`cap_name`,`cap_code`),
+  KEY `idx_cap_code` (`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件原信息（基础信息）';
 
 -- ---------------------------------------------------------------------
@@ -276,7 +312,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_install_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  `tenant_id` varchar(64) DEFAULT '' COMMENT '??ID',
+  `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
@@ -286,13 +322,15 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_install_log` (
   `install_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `uninstall_time` datetime DEFAULT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `stat_date` date GENERATED ALWAYS AS (cast(`install_time` as date)) STORED,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_msg_id` (`message_id`),
   KEY `idx_tenant_id` (`tenant_id`),
   KEY `idx_client_id` (`client_id`),
   KEY `idx_user_id` (`user_id`),
   KEY `idx_time_op` (`install_time`,`ins_op`,`install_status`),
-  KEY `idx_cap_time` (`cap_code`,`install_time`,`ins_op`,`install_status`)
+  KEY `idx_cap_time` (`cap_code`,`install_time`,`ins_op`,`install_status`),
+  KEY `idx_stat_date` (`stat_date`,`ins_op`,`install_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件安装事件日志';
 
 -- ---------------------------------------------------------------------
@@ -303,7 +341,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_invoke_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  `tenant_id` varchar(64) DEFAULT '' COMMENT '??ID',
+  `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
@@ -313,13 +351,15 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_invoke_log` (
   `response_code` varchar(16) DEFAULT NULL,
   `invoke_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `stat_date` date GENERATED ALWAYS AS (cast(`invoke_time` as date)) STORED,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_msg_id` (`message_id`),
   KEY `idx_tenant_id` (`tenant_id`),
   KEY `idx_client_id` (`client_id`),
   KEY `idx_user_id` (`user_id`),
   KEY `idx_time_st` (`invoke_time`,`invoke_status`),
-  KEY `idx_cap_time` (`cap_code`,`invoke_time`,`invoke_status`)
+  KEY `idx_cap_time` (`cap_code`,`invoke_time`,`invoke_status`),
+  KEY `idx_stat_date` (`stat_date`,`invoke_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件调用事件日志';
 
 -- ---------------------------------------------------------------------
@@ -329,7 +369,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_client_usage` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL,
-  `tenant_id` varchar(64) DEFAULT '' COMMENT '??ID',
+  `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
@@ -357,7 +397,8 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_info` (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_name_code` (`cap_name`,`cap_code`)
+  UNIQUE KEY `uk_name_code` (`cap_name`,`cap_code`),
+  KEY `idx_cap_code` (`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能原信息（基础信息）';
 
 -- ---------------------------------------------------------------------
@@ -368,7 +409,7 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_install_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  `tenant_id` varchar(64) DEFAULT '' COMMENT '??ID',
+  `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
@@ -378,13 +419,15 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_install_log` (
   `install_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `uninstall_time` datetime DEFAULT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `stat_date` date GENERATED ALWAYS AS (cast(`install_time` as date)) STORED,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_msg_id` (`message_id`),
   KEY `idx_tenant_id` (`tenant_id`),
   KEY `idx_client_id` (`client_id`),
   KEY `idx_user_id` (`user_id`),
   KEY `idx_time_op` (`install_time`,`ins_op`,`install_status`),
-  KEY `idx_cap_time` (`cap_code`,`install_time`,`ins_op`,`install_status`)
+  KEY `idx_cap_time` (`cap_code`,`install_time`,`ins_op`,`install_status`),
+  KEY `idx_stat_date` (`stat_date`,`ins_op`,`install_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能安装事件日志';
 
 -- ---------------------------------------------------------------------
@@ -395,7 +438,7 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_invoke_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
-  `tenant_id` varchar(64) DEFAULT '' COMMENT '??ID',
+  `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
@@ -405,13 +448,15 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_invoke_log` (
   `response_code` varchar(16) DEFAULT NULL,
   `invoke_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `stat_date` date GENERATED ALWAYS AS (cast(`invoke_time` as date)) STORED,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_msg_id` (`message_id`),
   KEY `idx_tenant_id` (`tenant_id`),
   KEY `idx_client_id` (`client_id`),
   KEY `idx_user_id` (`user_id`),
   KEY `idx_time_st` (`invoke_time`,`invoke_status`),
-  KEY `idx_cap_time` (`cap_code`,`invoke_time`,`invoke_status`)
+  KEY `idx_cap_time` (`cap_code`,`invoke_time`,`invoke_status`),
+  KEY `idx_stat_date` (`stat_date`,`invoke_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能调用事件日志';
 
 -- ---------------------------------------------------------------------
@@ -421,7 +466,7 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_client_usage` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL,
-  `tenant_id` varchar(64) DEFAULT '' COMMENT '??ID',
+  `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
