@@ -1,0 +1,544 @@
+package com.dsh.manager.service.capability;
+
+import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.common.CapabilityIdentity;
+import com.dsh.manager.domain.dto.CapabilityDetailQuery;
+import com.dsh.manager.domain.dto.CapabilityFilter;
+import com.dsh.manager.domain.dto.CapabilityInstallUpload;
+import com.dsh.manager.domain.dto.CapabilityInvokeUpload;
+import com.dsh.manager.domain.dto.CapabilityUsageUpload;
+import com.dsh.manager.domain.dto.CapabilityUsageUpload.CapUsageItem;
+import com.dsh.manager.domain.dto.PageResult;
+import com.dsh.manager.domain.vo.*;
+import com.dsh.manager.repository.CapabilityMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 能力生态分析（插件 / 技能）服务。
+ *
+ * <p>所有数据均来自事件日志表（tbl_plugin_ 与 tbl_skill_ 系列表）的真实聚合，
+ * 替代前端 dev mock；趋势/环比/分布由查询时计算，不落库派生标记。
+ * 插件与技能分别建表（tbl_plugin_info / tbl_skill_info 等），按 type 路由，避免单表数据量过大。
+ *
+ * <p>日期区间：{@code rangeDays}(7/30/90) 或 {@code startTime/endTime} 二选一；
+ * 上一周期取与当前周期等长、紧邻其前的窗口，用于周期环比。
+ *
+ * <p><b>时间过滤一律用半开区间</b>（{@code >= start AND < end+1天}），
+ * 禁止写成 {@code DATE(col) BETWEEN ? AND ?} —— 对索引列套函数会让
+ * idx_install_time / idx_invoke_time 彻底失效（实测全表扫描，行数差 90 倍以上）。
+ *
+ * <p>口径约定（2026-09-07 对齐）：
+ * <ul>
+ *   <li><b>卸载不参与过滤</b>：「能力数量」「本地安装分布」只看窗口内是否<b>安装成功过</b>，
+ *       不排除之后卸载的（能力项, 用户）—— 卸载是安装之后的历史行为，
+ *       不影响「本窗口被安装使用过」这一事实；安装/调用次数与成功率同样不因卸载而剔除数据；</li>
+ *   <li>「安装次数」= 窗口内全部安装操作（ins_op=1，<b>含失败</b>）；</li>
+ *   <li>「调用次数」= 窗口内全部调用事件（<b>含失败</b>，与安装次数口径对称）；</li>
+ *   <li>「安装成功率」= 安装成功次数 / 安装操作次数；</li>
+ *   <li>「调用成功率」= invoke_status=1 的调用数 / 全部调用数；</li>
+ *   <li><b>时间范围内无数据一律补 0</b>：成功率无记录为 0.0（不再返回 null），
+ *       趋势按日补零，两期都为 0 的环比为 0.0 而非「新增」；</li>
+ *   <li>各卡环比为「相对上周期的变化率」，但<b>成功率类一律用百分点差</b>
+ *       （避免 94%→95% 被读成 +1%），且「较上周 / 较上月 / 自定义区间」三种周期口径一致。</li>
+ * </ul>
+ */
+@Service
+@RequiredArgsConstructor
+public class CapabilityService {
+
+    private final CapabilityMapper mapper;
+
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE; // yyyy-MM-dd
+    private static final DateTimeFormatter MM_DD = DateTimeFormatter.ofPattern("MM-dd");
+
+    /** 业务时区固定为北京时间，不依赖 JVM 默认时区（容器常为 UTC，会导致"今天"差 8 小时）。 */
+    private static final ZoneId BIZ_ZONE = ZoneId.of("Asia/Shanghai");
+
+    /** 无数据补零用的 0.0 常量（成功率类指标时间范围内无记录时的展示值）。 */
+    private static final Double ZERO = Double.valueOf(0.0);
+
+    // ---------------------------------------------------------------------
+    // 公共辅助
+    // ---------------------------------------------------------------------
+
+    /** 规范化类型：非 SKILL 一律视为 PLUGIN（缺省 PLUGIN）。 */
+    private String normalizeType(String type) {
+        return "SKILL".equalsIgnoreCase(type) ? "SKILL" : "PLUGIN";
+    }
+
+    /**
+     * 解析日期区间为「当前周期 + 上一周期（等长、紧邻）」。
+     *
+     * <p>对外暴露三个边界：{@code prevStart} / {@code start} / {@code endPlus1}，
+     * 当前周期 = [start, endPlus1)，上一周期 = [prevStart, start)；
+     * 两者拼接正好是 [prevStart, endPlus1)，一条 SQL 一次索引范围扫描即可同时算出 cur 与 prev。
+     *
+     * <p>另保留 {@code end}（含尾日）用于趋势图按日补零。
+     */
+    private Range resolveRange(CapabilityFilter f) {
+        LocalDate start;
+        LocalDate end;
+        if (f.getStartTime() != null && !f.getStartTime().isBlank()
+                && f.getEndTime() != null && !f.getEndTime().isBlank()) {
+            start = parseDate(f.getStartTime());
+            end = parseDate(f.getEndTime());
+        } else {
+            int days = (f.getRangeDays() != null
+                    && (f.getRangeDays() == 7 || f.getRangeDays() == 30 || f.getRangeDays() == 90))
+                    ? f.getRangeDays() : 7;
+            end = LocalDate.now(BIZ_ZONE);
+            start = end.minusDays(days - 1L);
+        }
+        if (start.isAfter(end)) {
+            // 前端误传倒置区间时交换，避免 BETWEEN 恒空导致整页归零
+            LocalDate tmp = start;
+            start = end;
+            end = tmp;
+        }
+        long len = ChronoUnit.DAYS.between(start, end) + 1;
+        LocalDate prevEnd = start.minusDays(1);
+        LocalDate prevStart = prevEnd.minusDays(len - 1);
+        return new Range(start, end, end.plusDays(1), prevStart, prevEnd);
+    }
+
+    private LocalDate parseDate(String s) {
+        String t = s.trim();
+        if (t.length() >= 10) {
+            t = t.substring(0, 10); // 兼容 yyyy-MM-dd / yyyy-MM-ddTHH:mm:ss / yyyy-MM-dd HH:mm:ss
+        }
+        return LocalDate.parse(t, DATE_FMT);
+    }
+
+    /**
+     * 环比百分比（cur 相对 prev 的增长率，保留 1 位小数）。
+     *
+     * <p>两期<b>都为 0</b>（时间范围内完全没有数据）时返回 {@code 0.0} —— 语义是"持平"，
+     * 早期版本一律返回 null 会把「上期 0、本期 0」显示成「新增」，与直觉相反。
+     *
+     * <p>仅 {@code prev <= 0 且 cur > 0} 返回 {@code null}（上期无数据、本期有，属真"新增"，
+     * 无法计算增长率），由前端显示「新增」。
+     */
+    private static Double pct(double cur, double prev) {
+        if (prev <= 0) {
+            return cur <= 0 ? Double.valueOf(0.0) : null;
+        }
+        return round1((cur - prev) / prev * 100.0);
+    }
+
+    private static double round1(double v) {
+        return Math.round(v * 10.0) / 10.0;
+    }
+
+    /**
+     * 百分点差（两个百分比相减）：90.0% → 95.0% 记为 +5.0，用于成功率这类本身就是百分比的指标。
+     *
+     * <p>与 {@link #pct} 保持同一套边界语义：两期都无数据为 0.0（持平）；
+     * 只有一期有数据时无法比较，返回 null 由前端显示「新增」。
+     * 无论周期是近 7 日（较上周）、近 30 日（较上月）还是自定义区间，成功率环比一律走这里，
+     * 绝不能用相对增长率（94%→95% 会被读成 +1%）。
+     */
+    private static Double deltaPoint(Double cur, Double prev) {
+        if (cur == null && prev == null) {
+            return Double.valueOf(0.0);
+        }
+        if (cur == null || prev == null) {
+            return null;
+        }
+        return round1(cur - prev);
+    }
+
+    /**
+     * 每日聚合 → 趋势点（withInstallGrowth 时计算日环比增长率）。
+     *
+     * <p>入参必须是已按日补零的完整序列，否则"日环比"会退化成"相对上一个有数据的日子"。
+     */
+    private List<TrendItemVO> toTrendItems(List<CapabilityDailyAggVO> aggs, boolean withInstallGrowth) {
+        List<TrendItemVO> items = new ArrayList<>();
+        Long prevInstall = null;
+        for (CapabilityDailyAggVO a : aggs) {
+            TrendItemVO t = new TrendItemVO();
+            t.setDate(a.getStatDate().format(DATE_FMT));
+            t.setInstallCount(toInt(a.getInstallCount()));
+            t.setInvokeCount(toInt(a.getInvokeCount()));
+            t.setUserCount(a.getUserCount());
+            if (withInstallGrowth) {
+                // 注意：不能写成 `prevInstall == null ? 0.0 : pct(...)` —— 三元两侧一个是
+                // double 一个是 Double，Java 会做二进制数值提升把 pct 的结果拆箱，返回 null 时直接 NPE。
+                Double growth;
+                if (prevInstall == null) {
+                    growth = Double.valueOf(0.0);
+                } else {
+                    growth = pct(a.getInstallCount(), prevInstall);
+                }
+                t.setInstallGrowth(growth);
+                prevInstall = a.getInstallCount();
+            }
+            items.add(t);
+        }
+        return items;
+    }
+
+    private static int toInt(long v) {
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, v));
+    }
+
+    private record Range(LocalDate start, LocalDate end, LocalDate endPlus1,
+                         LocalDate prevStart, LocalDate prevEnd) {
+    }
+
+    // ---------------------------------------------------------------------
+    // 业务方法
+    // ---------------------------------------------------------------------
+
+    /** 核心指标卡（4 块 + 四项环比）。 */
+    public CapabilityOverviewVO overview(CapabilityFilter f) {
+        String type = normalizeType(f.getType());
+        Range r = resolveRange(f);
+
+        CapabilityOverviewVO vo = new CapabilityOverviewVO();
+        vo.setType(type);
+
+        // ① 能力数量 = 窗口内「安装过」的能力项数（存在用户安装成功，不排除之后卸载）
+        CapabilityInstalledAggVO eff = mapper.installedItemCountRange(
+                type, f.getTenantId(), f.getName(), r.prevStart, r.start, r.endPlus1);
+        vo.setCount((int) eff.getInstalledCur());
+        vo.setWeekRatio(pct(eff.getInstalledCur(), eff.getInstalledPrev()));
+
+        // ② 安装次数（ins_op=1，含失败）
+        CapabilityPeriodAggVO inst = mapper.sumInstallRange(
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+        vo.setInstallCount(inst.getInstallCur());
+        vo.setInstallWeekRatio(pct(inst.getInstallCur(), inst.getInstallPrev()));
+
+        // ③ 调用次数（全部调用，含失败，与安装次数口径对称）
+        CapabilityPeriodAggVO inv = mapper.sumInvokeRange(
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+        vo.setInvokeCount(inv.getInvokeCur());
+        vo.setInvokeWeekRatio(pct(inv.getInvokeCur(), inv.getInvokePrev()));
+
+        // ④ 安装成功率 + 百分点差。SQL 在无安装记录时返回 NULL，此处统一补 0.0：
+        // 前端要求「时间范围内没有数据显示 0」，不能显示 '-'。
+        CapabilityUseRatioAggVO ur = mapper.installSuccessRatioRange(
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+        Double curRatio = ur != null ? ur.getCur() : null;
+        Double prevRatio = ur != null ? ur.getPrev() : null;
+        vo.setUseRatio(curRatio == null ? ZERO : curRatio);
+        vo.setUseRatioWeekRatio(deltaPoint(curRatio, prevRatio));
+        return vo;
+    }
+
+    /** 使用热度 TOP10（按 metric 降序）。 */
+    public TopResultVO top(CapabilityFilter f, String metric) {
+        String type = normalizeType(f.getType());
+        String m = "userCount".equals(metric) ? "userCount" : "invokeCount";
+        Range range = resolveRange(f);
+        List<TopItemVO> rows = mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10,
+                range.start, range.endPlus1);
+        int rank = 1;
+        for (TopItemVO r : rows) {
+            r.setRank(rank++);
+        }
+        TopResultVO vo = new TopResultVO();
+        vo.setMetric(m);
+        vo.setItems(rows);
+        return vo;
+    }
+
+    /** 安装趋势（柱 数量 + 折线 增长率）。 */
+    public InstallTrendResultVO installTrend(CapabilityFilter f, String metric) {
+        String type = normalizeType(f.getType());
+        Range r = resolveRange(f);
+        List<CapabilityDailyAggVO> aggs = dailyTrend(type, f.getTenantId(), r);
+        InstallTrendResultVO vo = new InstallTrendResultVO();
+        // 前端默认 metric=installGrowth（见 capability.ts getCapabilityInstallTrend），仅显式传入 installCount 才切换
+        vo.setMetric("installCount".equals(metric) ? "installCount" : "installGrowth");
+        vo.setItems(toTrendItems(aggs, true));
+        return vo;
+    }
+
+    /** 使用趋势（双 Y 轴折线：调用次数 + 使用用户数）。 */
+    public InvokeTrendResultVO invokeTrend(CapabilityFilter f) {
+        String type = normalizeType(f.getType());
+        Range r = resolveRange(f);
+        InvokeTrendResultVO vo = new InvokeTrendResultVO();
+        vo.setItems(toTrendItems(dailyTrend(type, f.getTenantId(), r), false));
+        return vo;
+    }
+
+    /**
+     * 取每日聚合，并<b>按日补零</b>。
+     *
+     * <p>SQL 只会返回有事件的日期；不补零会导致：① 图表点位凭空缺失，看起来像数据断更；
+     * ② 日环比的分母变成"上一个有数据的日子"，跨了好几天仍标称"日环比"。
+     */
+    private List<CapabilityDailyAggVO> dailyTrend(String type, String tenantId, Range r) {
+        List<CapabilityDailyAggVO> aggs = mapper.selectDailyTrend(type, tenantId, r.start, r.endPlus1);
+        Map<LocalDate, CapabilityDailyAggVO> byDate = new LinkedHashMap<>();
+        for (CapabilityDailyAggVO a : aggs) {
+            if (a.getStatDate() != null) {
+                byDate.put(a.getStatDate(), a);
+            }
+        }
+        List<CapabilityDailyAggVO> filled = new ArrayList<>();
+        for (LocalDate d = r.start; !d.isAfter(r.end); d = d.plusDays(1)) {
+            CapabilityDailyAggVO a = byDate.get(d);
+            if (a == null) {
+                a = new CapabilityDailyAggVO();
+                a.setStatDate(d);
+            }
+            filled.add(a);
+        }
+        return filled;
+    }
+
+    /** 本地安装分布（INSTALL_DIST 区间 / INSTALL_TREND 按日）。 */
+    public DistributionResultVO distribution(CapabilityFilter f, String metric) {
+        String type = normalizeType(f.getType());
+        DistributionResultVO vo = new DistributionResultVO();
+        if ("INSTALL_TREND".equals(metric)) {
+            vo.setMetric("INSTALL_TREND");
+            Range r = resolveRange(f);
+            List<CapabilityDailyAggVO> aggs = dailyTrend(type, f.getTenantId(), r);
+            List<DistributionBucketVO> buckets = new ArrayList<>();
+            for (CapabilityDailyAggVO a : aggs) {
+                DistributionBucketVO b = new DistributionBucketVO();
+                b.setLabel(a.getStatDate().format(MM_DD));
+                // 注意：此处用 installUserCount（安装成功去重用户数），不是 userCount（调用去重用户数）
+                // 早期版本错用了 userCount，导致「安装趋势」图里画的其实是调用用户数。
+                b.setUserCount(a.getInstallUserCount());
+                b.setInstallCount(toInt(a.getInstallCount()));
+                buckets.add(b);
+            }
+            vo.setBuckets(buckets);
+        } else {
+            vo.setMetric("INSTALL_DIST");
+            Range r = resolveRange(f);
+            // 与 INSTALL_TREND 保持同一套筛选：租户 + 名称都要传，否则两个模式数字对不上
+            vo.setBuckets(mapper.selectInstallDist(type, f.getTenantId(), f.getName(),
+                    r.start, r.endPlus1));
+        }
+        return vo;
+    }
+
+    /** 明细页（分页 + 排序 + 时间窗口）。 */
+    public PageResult<CapabilityDetailRowVO> detail(CapabilityDetailQuery q) {
+        q.validate();
+        String type = normalizeType(q.getType());
+        String sortBy = "useRatio".equals(q.getSortBy()) ? "useRatio"
+                : "invokeSuccessRatio".equals(q.getSortBy()) ? "invokeSuccessRatio" : "invokeCount";
+        String sortDir = "asc".equalsIgnoreCase(q.getSortDir()) ? "asc" : "desc";
+        int page = q.page();
+        int size = q.size();
+        int offset = (page - 1) * size;
+        // 时间窗口统一由 resolveRange 解析：支持 startTime/endTime 与 rangeDays 两种写法
+        Range r = resolveRange(q);
+        List<CapabilityDetailRowVO> list =
+                mapper.selectDetailPage(type, q.getTenantId(), q.getName(), r.start, r.endPlus1,
+                        sortBy, sortDir, offset, size);
+        long total = mapper.countDetail(type, q.getTenantId(), q.getName());
+        return new PageResult<>(list, total, page, size);
+    }
+
+    /**
+     * 单条能力项明细（含每日趋势）。未命中返回 null，由 Controller 转 1001。
+     */
+    public CapabilityDetailInfoVO detailByName(CapabilityFilter f) {
+        String type = normalizeType(f.getType());
+        Range r = resolveRange(f);
+        CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName(),
+                f.getCapCode(), r.start, r.endPlus1);
+        if (base == null) {
+            return null;
+        }
+        List<CapabilityDailyAggVO> aggs = fillItemDaily(
+                mapper.selectItemDaily(base.getId(), type, r.start, r.endPlus1), r);
+
+        CapabilityDetailInfoVO info = new CapabilityDetailInfoVO();
+        info.setCapCode(base.getCapCode());
+        info.setName(base.getName());
+        info.setType(base.getType());
+        info.setInvokeCount(base.getInvokeCount());
+        info.setUserCount(base.getUserCount());
+        info.setUseRatio(base.getUseRatio());
+        info.setInvokeSuccessRatio(base.getInvokeSuccessRatio());
+        info.setDescription(base.getDescription());
+        info.setRecentActiveTime(base.getRecentActiveTime());
+        info.setDaily(toTrendItems(aggs, false));
+        return info;
+    }
+
+    /** 单条能力项的每日趋势同样按日补零。 */
+    private List<CapabilityDailyAggVO> fillItemDaily(List<CapabilityDailyAggVO> aggs, Range r) {
+        Map<LocalDate, CapabilityDailyAggVO> byDate = new LinkedHashMap<>();
+        for (CapabilityDailyAggVO a : aggs) {
+            if (a.getStatDate() != null) {
+                byDate.put(a.getStatDate(), a);
+            }
+        }
+        List<CapabilityDailyAggVO> filled = new ArrayList<>();
+        for (LocalDate d = r.start; !d.isAfter(r.end); d = d.plusDays(1)) {
+            CapabilityDailyAggVO a = byDate.get(d);
+            if (a == null) {
+                a = new CapabilityDailyAggVO();
+                a.setStatDate(d);
+            }
+            filled.add(a);
+        }
+        return filled;
+    }
+
+    /**
+     * 租户下拉选项（首项固定为「全部租户」，其余为日志表中真实出现过的 tenant_id）。
+     *
+     * <p>早期版本写死返回 {@code t_001/示例租户A}、{@code t_002/示例租户B}，下拉显示的是假数据；
+     * 现改为从 plugin/skill 四张事件日志表真实 distinct 查询（见 {@code CapabilityMapper.selectTenantOptions}）。
+     * 数据库没有独立的租户名表，故 id 与 name 均用 tenant_id 原值。
+     */
+    public CapabilityTenantResultVO tenants() {
+        List<CapabilityTenantVO> list = new ArrayList<>();
+        list.add(buildTenant("", "全部租户"));
+        List<String> ids = mapper.selectTenantOptions();
+        if (ids != null) {
+            for (String id : ids) {
+                if (id != null && !id.isBlank()) {
+                    list.add(buildTenant(id, id));
+                }
+            }
+        }
+        CapabilityTenantResultVO vo = new CapabilityTenantResultVO();
+        vo.setList(list);
+        return vo;
+    }
+
+    private static CapabilityTenantVO buildTenant(String id, String name) {
+        CapabilityTenantVO t = new CapabilityTenantVO();
+        t.setId(id);
+        t.setName(name);
+        return t;
+    }
+
+    // ===================== 客户端上传接口（安装/调用/在用快照） =====================
+
+    /** 上传安装/卸载事件。 */
+    public ApiResult<Void> uploadInstall(CapabilityInstallUpload d) {
+        String err = validateClient(d.getClientId(), d.getClientIp());
+        if (err != null) {
+            return ApiResult.fail(1002, err);
+        }
+        // capCode 允许为空：按归类规则用 capName 兜底；两者都空则无法归类，直接拒绝
+        String code = CapabilityIdentity.resolveCode(d.getCapCode(), d.getCapName());
+        if (code == null) {
+            return ApiResult.fail(1002, "capCode 与 capName 不能同时为空");
+        }
+        d.setCapCode(code);
+        ensureCapability(code, d.getCapName(), d.getCapKind(), d.getCapVersion());
+        mapper.insertInstallLog(d);
+        return ApiResult.success();
+    }
+
+    /** 上传调用事件。 */
+    public ApiResult<Void> uploadInvoke(CapabilityInvokeUpload d) {
+        String err = validateClient(d.getClientId(), d.getClientIp());
+        if (err != null) {
+            return ApiResult.fail(1002, err);
+        }
+        // capCode 允许为空：按归类规则用 capName 兜底；两者都空则无法归类，直接拒绝
+        String code = CapabilityIdentity.resolveCode(d.getCapCode(), d.getCapName());
+        if (code == null) {
+            return ApiResult.fail(1002, "capCode 与 capName 不能同时为空");
+        }
+        d.setCapCode(code);
+        ensureCapability(code, d.getCapName(), d.getCapKind(), d.getCapVersion());
+        mapper.insertInvokeLog(d);
+        return ApiResult.success();
+    }
+
+    /**
+     * 上传客户端当前「在用 / 调用」快照。
+     *
+     * <p>按 capKind 把清单拆分为插件/技能两组，分别 upsert 与重置对应分表
+     * （tbl_plugin_client_usage / tbl_skill_client_usage），保证快照精确。
+     *
+     * @param called true=调用快照(upload/called)，false=在用快照(upload/used)
+     */
+    public ApiResult<Void> uploadUsage(CapabilityUsageUpload d, boolean called) {
+        String err = validateClient(d.getClientId(), d.getClientIp());
+        if (err != null) {
+            return ApiResult.fail(1002, err);
+        }
+        String flag = called ? "called" : "used";
+        List<String> pluginCodes = new ArrayList<>();
+        List<String> skillCodes = new ArrayList<>();
+        if (d.getItems() != null) {
+            for (CapUsageItem it : d.getItems()) {
+                // capCode 允许为空：按归类规则用 capName 兜底；两者都空则跳过该项
+                String code = CapabilityIdentity.resolveCode(it.getCapCode(), it.getCapName());
+                if (code == null) {
+                    continue;
+                }
+                ensureCapability(code, it.getCapName(), it.getCapKind(), it.getCapVersion());
+                mapper.upsertClientUsage(d, code, it.getCapKind(), flag, it.getCapVersion());
+                if ("SKILL".equalsIgnoreCase(it.getCapKind())) {
+                    skillCodes.add(code);
+                } else {
+                    pluginCodes.add(code);
+                }
+            }
+        }
+        // 清单外的该客户端能力：对应 flag 归零（清单内已由 upsert 置 1）。
+        // 快照代表客户端当前完整集合，故插件/技能两表各自独立重置。
+        mapper.resetClientUsageFlag(d.getClientId(), pluginCodes.isEmpty() ? null : pluginCodes, flag, "PLUGIN");
+        mapper.resetClientUsageFlag(d.getClientId(), skillCodes.isEmpty() ? null : skillCodes, flag, "SKILL");
+        return ApiResult.success();
+    }
+
+    /**
+     * 查询某客户端当前在用 / 调用快照，回答「当前客户端正在使用哪些插件 / 技能」。
+     *
+     * <p>数据来自 {@code tbl_plugin_client_usage} / {@code tbl_skill_client_usage}，
+     * 由直传上传（/upload/used、/upload/called）与埋点消费（安装/卸载/调用事件）共同维护。
+     *
+     * @param onlyUsed true=仅返回当前在使用(is_used=1)；false=返回全部快照行（含仅调用过）
+     */
+    public ApiResult<List<ClientUsageItemVO>> clientUsage(String clientId, boolean onlyUsed) {
+        if (clientId == null || clientId.isBlank()) {
+            return ApiResult.fail(1002, "clientId 必填");
+        }
+        List<ClientUsageItemVO> list = mapper.selectClientUsage(clientId, onlyUsed);
+        return ApiResult.success(list);
+    }
+
+    private String validateClient(String clientId, String clientIp) {
+        if (clientId == null || clientId.isBlank()) {
+            return "clientId 必填";
+        }
+        if (clientIp == null || clientIp.isBlank()) {
+            return "clientIp 必填";
+        }
+        return null;
+    }
+
+    /**
+     * 目录自动注册（不存在则插入，存在则更新名称/版本/类型）。
+     *
+     * <p>{@code capCode} 允许为空：按 {@link CapabilityIdentity} 归类规则用 {@code capName} 兜底，
+     * 两者都空则跳过（该条无法归类）。
+     */
+    private void ensureCapability(String capCode, String capName, String capKind, String capVersion) {
+        String code = CapabilityIdentity.resolveCode(capCode, capName);
+        if (code == null) {
+            return;
+        }
+        mapper.upsertCapabilityInfo(code, capName, capKind, capVersion);
+    }
+}

@@ -22,4 +22,7 @@ public class AccessLogProperties {
 
     /** 慢请求阈值；请求耗时达到该值以 WARN 输出，便于排查性能问题。 */
     private Duration slowThreshold = Duration.ofSeconds(2);
+
+    /** 请求/响应体日志打印最大字节数；超出截断并在末尾标注原始大小。 */
+    private int maxBodyBytes = 2048;
 }

@@ -75,3 +75,5 @@ src/
 
 - [查询/统计接口契约](requirements/20260820_api.md)（与后端模块内同名文档保持一致，后端为契约提供方）
 - [模型管理前端接入文档](requirements/20260824_frontend_model_guide.md)（接口清单、字段语义、错误码、实测联调数据）
+- [用户反馈 + 发版轨迹前端规范](requirements/20260901_settings_feedback_release.md)（信息架构、交互、视觉；接口契约见后端模块内同名文档）
+- [能力分析需求](requirements/20260901_capability_analysis.md)

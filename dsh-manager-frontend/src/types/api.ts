@@ -82,29 +82,30 @@ export interface ExceptionSession extends OnlineSession {}
 /**
  * 能力生态分析 · 核心指标卡
  *  - count / installCount / invokeCount 与 useRatio 联合作为 4 块指标卡数据源
- *  - weekRatio / monthRatio / quarterRatio：与上一周期（上一周 / 上一月 / 上一季度）的环比百分比
- *    正值表示上升，负值表示下降；保留两位小数（如 6.5 / -6.7）。前端展示时附加"上升/下降"提示文案。
+ *  - weekRatio / installWeekRatio / invokeWeekRatio：与上一周期（等长且紧邻）的环比百分比
+ *    正值表示上升，负值表示下降；上期为 0 时为 null，前端显示「较XX 新增」（保留对比周期上下文）。
+ *  - useRatioWeekRatio：安装成功率的**百分点差**（非相对增长率），单位也是「个百分点」。
  *  - type 字段决定显示"插件"还是"技能"语义。
  */
 export interface CapabilityOverview {
   /** 统计类型：PLUGIN 插件 / SKILL 技能 */
   type: 'PLUGIN' | 'SKILL'
-  /** 数量：当前上线的插件/技能总数 */
+  /** 数量：统计周期内「有效」的插件/技能数（存在用户已安装成功且未卸载），随周期变化 */
   count: number
-  /** 安装次数：统计周期内的累计安装次数 */
+  /** 安装次数：统计周期内的累计安装操作次数（含失败） */
   installCount: number
-  /** 调用次数：统计周期内的累计调用次数 */
+  /** 调用次数：统计周期内的累计调用次数（含失败，与安装次数口径对称） */
   invokeCount: number
-  /** 安装成功率：安装成功次数 / 安装尝试次数 × 100%（百分比 0~100） */
-  useRatio: number
-  /** 数量 · 周环比 */
-  weekRatio: number
-  /** 安装次数 · 周环比 */
-  installWeekRatio: number
-  /** 调用次数 · 周环比 */
-  invokeWeekRatio: number
-  /** 安装成功率 · 周环比（可能为负值，表示成功率下滑） */
-  useRatioWeekRatio: number
+  /** 安装成功率：安装成功次数 / 安装操作次数 × 100%（百分比 0~100；周期内无安装时为 null） */
+  useRatio: number | null
+  /** 有效数量 · 环比 %（上期为 0 时为 null，表示「新增」而非持平） */
+  weekRatio: number | null
+  /** 安装次数 · 环比 %（上期为 0 时为 null） */
+  installWeekRatio: number | null
+  /** 调用次数 · 环比 %（上期为 0 时为 null） */
+  invokeWeekRatio: number | null
+  /** 安装成功率 · 百分点差（如 94.2 → 95.6 记为 +1.4；不是相对增长率） */
+  useRatioWeekRatio: number | null
 }
 
 /**
@@ -160,6 +161,8 @@ export interface DistributionBucket {
  * 明细页行 · 与表格列对齐
  */
 export interface CapabilityDetailRow {
+  /** 能力编码（同名能力项靠它区分展示；空码项后端已兜底为 name） */
+  capCode: string
   /** 插件/技能名称 */
   name: string
   /** 所属类型 */
@@ -168,8 +171,10 @@ export interface CapabilityDetailRow {
   invokeCount: number
   /** 使用用户数 */
   userCount: number
-  /** 安装成功率（百分比 0~100） */
-  useRatio: number
+  /** 安装成功率（百分比 0~100；周期内无安装记录时为 0，不返回 null） */
+  useRatio: number | null
+  /** 调用成功率（百分比 0~100）= 调用成功数 / 调用总数；周期内无调用记录时为 0 */
+  invokeSuccessRatio: number | null
 }
 
 /**
@@ -216,4 +221,244 @@ export interface ModelInfo {
   updateBy?: string
   createTime?: string
   updateTime?: string
+}
+
+/* ==================== 发版轨迹 ==================== */
+
+/** 版本更新内容分节 key：新增功能 / 修复 / 其他变动 */
+export type ReleaseSectionKey = 'FEATURE' | 'FIX' | 'OTHER'
+
+/** 版本状态：草稿 / 已发布 / 已下线 */
+export type ReleaseStatus = 'DRAFT' | 'PUBLISHED' | 'OFFLINE'
+
+/**
+ * 版本更新内容分节
+ *  - items 保留 Markdown 行内语法（加粗、行内代码、链接），由前端渲染为格式化内容
+ *  - 服务端同时返回 contentHtml（已净化），供无 Markdown 能力的客户端直接使用
+ */
+export interface ReleaseSection {
+  key: ReleaseSectionKey
+  label: string
+  items: string[]
+}
+
+export interface ReleaseNote {
+  id: number
+  version: string
+  title?: string
+  /** 发布日期 yyyy-MM-dd */
+  releaseDate?: string
+  publishTime?: string
+  status: ReleaseStatus
+  statusLabel?: string
+  /** 是否为最新版本（服务端查询时计算，不落库） */
+  latest: boolean
+  /** 是否为近期新版本（发布时间在 NEW 标记天数内） */
+  newFlag: boolean
+  /** 更新内容 Markdown 原文 */
+  contentMd?: string
+  /** 结构化分节 */
+  sections: ReleaseSection[]
+  /** 服务端渲染 + 净化的 HTML（渲染兜底） */
+  contentHtml?: string
+  createBy?: string
+  updateBy?: string
+  createTime?: string
+  updateTime?: string
+}
+
+export interface ReleaseQueryParams {
+  page?: number
+  size?: number
+  keyword?: string
+  status?: ReleaseStatus
+  /** 管理端查看草稿/已下线版本时传 true */
+  includeDraft?: boolean
+  /** 发布时间起 yyyy-MM-dd HH:mm:ss */
+  startTime?: string
+  /** 发布时间止 yyyy-MM-dd HH:mm:ss */
+  endTime?: string
+}
+
+export interface ReleaseSavePayload {
+  version: string
+  title?: string
+  /** yyyy-MM-dd */
+  releaseDate?: string
+  contentMd: string
+  /** true 立即发布，false 存草稿 */
+  publishNow?: boolean
+}
+
+/* ==================== 用户反馈 ==================== */
+
+/** 反馈问题类型（低分场景归类） */
+export type FeedbackIssueType = 'CRASH' | 'PERF_SLOW' | 'FUNCTION_ERROR' | 'DATA_ERROR' | 'UI_UX' | 'OTHER'
+
+/** 反馈处理状态：待处理 / 处理中 / 已处理 */
+export type FeedbackStatus = 'PENDING' | 'PROCESSING' | 'DONE'
+
+export interface FeedbackPayload {
+  /** 评分 1~5（必填） */
+  rating: number
+  content?: string
+  issueTypes?: FeedbackIssueType[]
+  contact?: string
+  clientVersion?: string
+  source?: 'WEB' | 'CLIENT'
+  /** 环境信息（UA/分辨率/页面地址），由前端采集 */
+  envInfo?: string
+  /** 幂等键，一次弹窗生命周期内固定 */
+  fingerprint?: string
+  /** 用户ID（选填，由客户端登录态携带） */
+  userId?: string
+  /** 用户名（选填） */
+  userName?: string
+  /** 部门（选填） */
+  department?: string
+  /** 租户ID（选填） */
+  tenantId?: string
+}
+
+export interface FeedbackSubmitResult {
+  id: number
+  /** true 表示命中幂等键，返回的是原记录 */
+  duplicated: boolean
+  createTime?: string
+}
+
+export interface FeedbackItem {
+  id: number
+  rating: number
+  ratingLabel?: string
+  content?: string
+  issueTypes?: string[]
+  issueTypeLabels?: string
+  contact?: string
+  clientVersion?: string
+  source?: string
+  envInfo?: string
+  ip?: string
+  userId?: string
+  userName?: string
+  department?: string
+  tenantId?: string
+  status?: string
+  statusLabel?: string
+  createTime?: string
+  updateTime?: string
+}
+
+export interface FeedbackQueryParams {
+  page?: number
+  size?: number
+  rating?: number
+  status?: string
+  source?: string
+  /** 问题类型筛选（单选） */
+  issueType?: string
+  /** 关键词：意见内容 / 联系方式 / 用户名 */
+  keyword?: string
+  startTime?: string
+  endTime?: string
+}
+
+/** 反馈统计概览（统计范围与列表筛选一致） */
+export interface FeedbackSummary {
+  total: number
+  /** 平均评分（保留 1 位小数） */
+  avgRating: number
+  pendingCount: number
+  processingCount: number
+  doneCount: number
+  /** 低分数量（评分 ≤ 2） */
+  lowRatingCount: number
+}
+
+/** 限流维度：IP / TOKEN / CLIENT / GLOBAL / API（API 按接口独立限额） */
+export type RateLimitScope = 'IP' | 'TOKEN' | 'CLIENT' | 'GLOBAL' | 'API'
+
+/** 限流规则（全局 API 限流） */
+export interface ApiRateLimitRule {
+  id: number
+  name: string
+  /** Ant 风格路径匹配，如 /api/v1/client/feedback/submit 或 /api/v1/client/** */
+  pathPattern: string
+  scope: RateLimitScope
+  /** 窗口内允许的最大请求数 */
+  limitCount: number
+  /** 限流窗口（秒） */
+  windowSeconds: number
+  /** 1=启用 0=停用 */
+  enabled: number
+  createBy?: string
+  updateBy?: string
+  createTime?: string
+  updateTime?: string
+}
+
+/** 限流规则保存（新增/编辑） */
+export interface ApiRateLimitRuleSavePayload {
+  name: string
+  pathPattern: string
+  scope: RateLimitScope
+  limitCount: number
+  windowSeconds: number
+  enabled?: boolean
+}
+
+/* ==================== 设置模块：限流兜底设置 ==================== */
+
+/** 兜底计数器类型：DB（数据库集中计数）/ LOCAL（进程内内存，按机器数分摊） */
+export type RateLimitFallback = 'DB' | 'LOCAL'
+
+/** 限流兜底设置（全局单行，Redis 不可用时的兜底策略） */
+export interface ApiRateLimitSetting {
+  id: number
+  /** 兜底计数器类型：DB / LOCAL */
+  fallback: RateLimitFallback
+  /** 本地兜底(LOCAL)时的集群机器个数 */
+  nodeCount: number
+  createTime?: string
+  updateTime?: string
+}
+
+/** 限流兜底设置保存（实时修改并落库） */
+export interface ApiRateLimitSettingSavePayload {
+  fallback: RateLimitFallback
+  nodeCount: number
+}
+
+/* ==================== 埋点模块：埋点配置 ==================== */
+
+/** 埋点配置（tbl_track_config，SDK 低频拉取后本地缓存） */
+export interface TrackConfigItem {
+  id: number
+  /** 应用标识，SDK 按 appId 拉取 */
+  appId: string
+  /** 事件名，与上报 event 字段一致 */
+  event: string
+  /** 事件中文说明 */
+  eventDesc?: string
+  /** 1=采集 0=关闭 */
+  enabled: number
+  /** 采样率 [0,1]，1=全采 */
+  sampleRate: number
+  /** 允许采集的维度白名单（JSON 数组文本），null=不限制 */
+  allowDimensions?: string | null
+  remark?: string
+  createTime?: string
+  updateTime?: string
+}
+
+/** 埋点配置保存（新增/编辑） */
+export interface TrackConfigSavePayload {
+  appId: string
+  event: string
+  eventDesc?: string
+  enabled?: boolean
+  sampleRate: number
+  /** 空数组表示不限制维度 */
+  allowDimensions?: string[]
+  remark?: string
 }

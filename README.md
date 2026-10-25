@@ -20,10 +20,10 @@
 
 | 子模块 | 说明 | 文档 |
 | --- | --- | --- |
-| [`dsh-manager-backend`](dsh-manager-backend/) | Spring Boot 后端：上报接口、查询统计接口、定时任务 | [后端 README](dsh-manager-backend/README.md)、[`requirements/`](dsh-manager-backend/requirements/) |
+| [`dsh-manager-backend`](dsh-manager-backend/) | Spring Boot 后端：上报接口、查询统计接口、定时任务 | [后端 README](dsh-manager-backend/README.md)、[`external_docs/`](dsh-manager-backend/external_docs/) |
 | [`dsh-manager-frontend`](dsh-manager-frontend/) | Vue 3 管控台 Web | [前端 README](dsh-manager-frontend/README.md)、[`requirements/`](dsh-manager-frontend/requirements/) |
 
-> 客户端接入指南、接口契约、配置说明、部署与测试命令均在各子模块 README 与其 `requirements/` 目录内，子模块可独立交付。
+> 客户端接入指南、接口契约、配置说明、部署与测试命令均在各子模块 README 与其文档目录内（后端为 `external_docs/`，前端为 `requirements/`），子模块可独立交付。
 
 ## 本地依赖环境
 

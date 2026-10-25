@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.TrackConsumerOffsetMapper">
+
+    <select id="selectOffset" resultType="java.lang.Long">
+        SELECT last_read_id FROM tbl_track_consumer_offset WHERE consumer_name = #{consumerName}
+    </select>
+
+    <!-- 位点只前进不回退：GREATEST 防止并发/重放导致回拨 -->
+    <insert id="upsertOffset">
+        INSERT INTO tbl_track_consumer_offset (consumer_name, last_read_id, last_run_time)
+        VALUES (#{consumerName}, #{lastReadId}, NOW())
+        ON DUPLICATE KEY UPDATE
+            last_read_id = GREATEST(last_read_id, VALUES(last_read_id)),
+            last_run_time = NOW()
+    </insert>
+
+</mapper>

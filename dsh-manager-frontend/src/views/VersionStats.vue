@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
+import { Refresh } from '@element-plus/icons-vue'
 import { versionStats, type VersionStatsParams } from '@/api/stats'
 import type { VersionStat } from '@/types/api'
 import TimerangePicker from '@/components/TimerangePicker.vue'
@@ -34,6 +35,14 @@ async function fetchData() {
   } finally {
     loading.value = false
   }
+}
+
+/** 重置：清空所有筛选条件（时间 + 租户 + 状态）并重新查询 */
+function onReset() {
+  range.value = null
+  tenantId.value = ''
+  status.value = ''
+  void fetchData()
 }
 
 function renderCharts() {
@@ -104,6 +113,7 @@ onBeforeUnmount(() => {
           <el-option label="超时" value="TIMEOUT" />
         </el-select>
         <el-button type="primary" :loading="loading" @click="fetchData">查询</el-button>
+        <el-button :icon="Refresh" @click="onReset">重置</el-button>
       </div>
     </el-card>
 

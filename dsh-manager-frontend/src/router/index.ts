@@ -55,6 +55,38 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ModelManage.vue'),
         meta: { title: '模型管理' },
       },
+      {
+        path: 'feedback',
+        name: 'feedback',
+        component: () => import('@/views/FeedbackList.vue'),
+        meta: { title: '用户反馈' },
+      },
+      {
+        path: 'feedback/:id',
+        name: 'feedback-detail',
+        component: () => import('@/views/FeedbackDetail.vue'),
+        meta: { title: '反馈详情' },
+      },
+      {
+        path: 'releases',
+        name: 'releases',
+        component: () => import('@/views/ReleaseTrack.vue'),
+        meta: { title: '发版轨迹' },
+      },
+      // 旧「设置」入口已拆分为用户反馈 / 发版轨迹两个菜单，保留重定向避免旧书签 404
+      { path: 'settings', redirect: '/releases' },
+      {
+        path: 'rate-limit-config',
+        name: 'rate-limit-config',
+        component: () => import('@/views/RateLimitConfig.vue'),
+        meta: { title: '限流配置' },
+      },
+      {
+        path: 'track-config',
+        name: 'track-config',
+        component: () => import('@/views/TrackConfig.vue'),
+        meta: { title: '埋点配置' },
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/online' },

@@ -1,0 +1,541 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.CapabilityMapper">
+
+    <!-- 按 type(PLUGIN/SKILL) 选择分表名：分析查询统一通过 type 路由 -->
+    <sql id="infoTbl">
+        <choose><when test="type == 'SKILL'">tbl_skill_info</when><otherwise>tbl_plugin_info</otherwise></choose>
+    </sql>
+    <sql id="installTbl">
+        <choose><when test="type == 'SKILL'">tbl_skill_install_log</when><otherwise>tbl_plugin_install_log</otherwise></choose>
+    </sql>
+    <sql id="invokeTbl">
+        <choose><when test="type == 'SKILL'">tbl_skill_invoke_log</when><otherwise>tbl_plugin_invoke_log</otherwise></choose>
+    </sql>
+
+    <!-- 租户口径：空 tenantId = 全部（含全局共享 '' 与 NULL）；指定租户 = 全局共享 + 该租户。
+         必须把 tenant_id IS NULL 也算作全局共享：历史直传数据可能为 NULL，
+         只判 = '' 会让这批数据在按租户筛选时整体丢失。 -->
+    <sql id="tenantL">
+        <if test="tenantId != null and tenantId != ''">
+            AND (l.tenant_id = '' OR l.tenant_id IS NULL OR l.tenant_id = #{tenantId})
+        </if>
+    </sql>
+    <sql id="tenantV">
+        <if test="tenantId != null and tenantId != ''">
+            AND (v.tenant_id = '' OR v.tenant_id IS NULL OR v.tenant_id = #{tenantId})
+        </if>
+    </sql>
+
+    <!-- 用户去重键：优先登录账号，未上报账号时退化为设备 -->
+    <sql id="userKeyL">CASE WHEN l.user_id IS NOT NULL AND l.user_id &lt;&gt; '' THEN l.user_id ELSE l.client_id END</sql>
+    <sql id="userKeyV">CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END</sql>
+
+    <!-- 目录名称模糊搜索（仅目录表有 cap_name） -->
+    <sql id="nameCondI">
+        <if test="name != null and name != ''">
+            AND i.cap_name LIKE CONCAT('%', #{name}, '%')
+        </if>
+    </sql>
+
+    <!-- 「窗口内安装过」判定：存在一次安装成功记录即可，不排除之后卸载。
+         口径（2026-09-07）：卸载发生在安装之后，不影响「本窗口被安装使用过」这一事实；
+         旧口径要求「最后一次安装成功晚于最后一次卸载」，会把「装了又卸」的 (能力项,用户) 整组剔除，
+         实测同一份数据在用户维度少算 12 组，能力数量与安装分布会随卸载事件持续缩水。
+         必须按 (能力项, 用户) 分组，否则同一个人对同一能力项的多条安装会被重复计数。 -->
+    <sql id="installedHaving">
+        HAVING MAX(CASE WHEN l.ins_op = 1 AND l.install_status = 1 THEN l.install_time END) IS NOT NULL
+    </sql>
+
+    <!-- 当前周期 = [start, endPlus1)；上一周期 = [prevStart, start)。
+         两者拼接为 [prevStart, endPlus1)，一条 SQL 一次索引范围扫描即可同时得出 cur / prev。 -->
+
+    <!-- 窗口内「安装过」的能力项数：存在用户安装成功即计 1 个（不排除之后卸载） -->
+    <select id="installedItemCountRange" resultType="com.dsh.manager.domain.vo.CapabilityInstalledAggVO">
+        SELECT
+            (SELECT COUNT(DISTINCT t.cap_code)
+             FROM (
+                 SELECT l.cap_code AS cap_code
+                 FROM <include refid="installTbl"/> l
+                 JOIN <include refid="infoTbl"/> i ON i.cap_code = l.cap_code AND i.cap_enabled = 1
+                 WHERE l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
+                   AND l.ins_op = 1
+                   <include refid="tenantL"/>
+                   <include refid="nameCondI"/>
+                 GROUP BY l.cap_code, <include refid="userKeyL"/>
+                 <include refid="installedHaving"/>
+             ) t) AS installedCur,
+            (SELECT COUNT(DISTINCT t.cap_code)
+             FROM (
+                 SELECT l.cap_code AS cap_code
+                 FROM <include refid="installTbl"/> l
+                 JOIN <include refid="infoTbl"/> i ON i.cap_code = l.cap_code AND i.cap_enabled = 1
+                 WHERE l.install_time &gt;= #{prevStart} AND l.install_time &lt; #{start}
+                   AND l.ins_op = 1
+                   <include refid="tenantL"/>
+                   <include refid="nameCondI"/>
+                 GROUP BY l.cap_code, <include refid="userKeyL"/>
+                 <include refid="installedHaving"/>
+             ) t) AS installedPrev
+        FROM DUAL
+    </select>
+
+    <!-- 当前/上一周期 安装操作次数（ins_op=1，含失败安装） -->
+    <select id="sumInstallRange" resultType="com.dsh.manager.domain.vo.CapabilityPeriodAggVO">
+        SELECT
+            COALESCE(SUM(CASE WHEN l.install_time &gt;= #{start} THEN 1 ELSE 0 END), 0) AS installCur,
+            COALESCE(SUM(CASE WHEN l.install_time &lt; #{start} THEN 1 ELSE 0 END), 0) AS installPrev
+        FROM <include refid="installTbl"/> l
+        WHERE l.ins_op = 1
+          AND l.install_time &gt;= #{prevStart} AND l.install_time &lt; #{endPlus1}
+          <include refid="tenantL"/>
+    </select>
+
+    <!-- 当前/上一周期 调用次数（全部调用，含失败，与安装次数口径对称） -->
+    <select id="sumInvokeRange" resultType="com.dsh.manager.domain.vo.CapabilityPeriodAggVO">
+        SELECT
+            COALESCE(SUM(CASE WHEN v.invoke_time &gt;= #{start} THEN 1 ELSE 0 END), 0) AS invokeCur,
+            COALESCE(SUM(CASE WHEN v.invoke_time &lt; #{start} THEN 1 ELSE 0 END), 0) AS invokePrev
+        FROM <include refid="invokeTbl"/> v
+        WHERE v.invoke_time &gt;= #{prevStart} AND v.invoke_time &lt; #{endPlus1}
+          <include refid="tenantV"/>
+    </select>
+
+    <!-- 安装成功率（成功安装 / 安装操作数 * 100），当前/上一周期；无安装时返回 NULL -->
+    <select id="installSuccessRatioRange" resultType="com.dsh.manager.domain.vo.CapabilityUseRatioAggVO">
+        SELECT
+            CASE WHEN SUM(CASE WHEN l.install_time &gt;= #{start} THEN 1 ELSE 0 END) = 0 THEN NULL
+                 ELSE ROUND(SUM(CASE WHEN l.install_time &gt;= #{start} AND l.install_status = 1 THEN 1 ELSE 0 END) * 100.0
+                          / SUM(CASE WHEN l.install_time &gt;= #{start} THEN 1 ELSE 0 END), 1) END AS cur,
+            CASE WHEN SUM(CASE WHEN l.install_time &lt; #{start} THEN 1 ELSE 0 END) = 0 THEN NULL
+                 ELSE ROUND(SUM(CASE WHEN l.install_time &lt; #{start} AND l.install_status = 1 THEN 1 ELSE 0 END) * 100.0
+                          / SUM(CASE WHEN l.install_time &lt; #{start} THEN 1 ELSE 0 END), 1) END AS prev
+        FROM <include refid="installTbl"/> l
+        WHERE l.ins_op = 1
+          AND l.install_time &gt;= #{prevStart} AND l.install_time &lt; #{endPlus1}
+          <include refid="tenantL"/>
+    </select>
+
+    <!-- 按日聚合（安装/调用/用户）。日期补零在 Service 层做（fillDaily），SQL 只返回有事件的日子。
+         注意两个用户数口径不同，不可互换：
+           userCount        = 当日「调用」去重用户数（invoke_log）→ 使用趋势
+           installUserCount = 当日「安装成功」去重用户数（install_log, ins_op=1 AND install_status=1）→ 安装趋势
+         早期版本安装趋势错用了 userCount（调用用户数），语义与图表标题不符。 -->
+    <select id="selectDailyTrend" resultType="com.dsh.manager.domain.vo.CapabilityDailyAggVO">
+        SELECT d.stat_date AS statDate,
+               COALESCE(SUM(d.install_count), 0)      AS installCount,
+               COALESCE(SUM(d.invoke_count), 0)       AS invokeCount,
+               COALESCE(SUM(d.user_count), 0)         AS userCount,
+               COALESCE(SUM(d.install_user_count), 0) AS installUserCount
+        FROM (
+            SELECT l.stat_date AS stat_date, COUNT(*) AS install_count,
+                   0 AS invoke_count, 0 AS user_count,
+                   COUNT(DISTINCT CASE WHEN l.install_status = 1
+                                       THEN <include refid="userKeyL"/> END) AS install_user_count
+            FROM <include refid="installTbl"/> l
+            WHERE l.ins_op = 1
+              AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
+              <include refid="tenantL"/>
+            GROUP BY l.stat_date
+            UNION ALL
+            SELECT v.stat_date AS stat_date, 0 AS install_count, COUNT(*) AS invoke_count,
+                   COUNT(DISTINCT <include refid="userKeyV"/>) AS user_count,
+                   0 AS install_user_count
+            FROM <include refid="invokeTbl"/> v
+            WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
+              <include refid="tenantV"/>
+            GROUP BY v.stat_date
+        ) d
+        GROUP BY d.stat_date
+        ORDER BY d.stat_date
+    </select>
+
+    <!-- TOP N（按 metric 降序，窗口内累计）
+         口径：调用次数含失败（与「调用次数」卡片一致）；只统计未下架能力项。
+         sql_mode=only_full_group_by 下：i.cap_name 必须显式放入 GROUP BY。 -->
+    <select id="selectTop" resultType="com.dsh.manager.domain.vo.TopItemVO">
+        SELECT i.cap_name AS name,
+               <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
+               COUNT(*) AS invokeCount,
+               COUNT(DISTINCT <include refid="userKeyV"/>) AS userCount
+        FROM <include refid="invokeTbl"/> v
+        JOIN <include refid="infoTbl"/> i ON i.cap_code = v.cap_code AND i.cap_enabled = 1
+        WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
+          <include refid="tenantV"/>
+          <include refid="nameCondI"/>
+        GROUP BY i.cap_code, i.cap_name
+        ORDER BY
+        <choose>
+            <when test="metric == 'userCount'">userCount</when>
+            <otherwise>invokeCount</otherwise>
+        </choose>
+        DESC
+        <!-- 次级排序：并列时保证 TOP N 结果稳定可复现 -->
+        , i.cap_code ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 明细分页（窗口内累计）
+         口径：调用次数含失败；成功率窗口内无记录时补 0.0（前端要求「无数据显示 0」，
+         故不再用 NULL 区分「没装过」与「装了全失败」，两者一律显示 0.0%）。
+         调用成功率 = invoke_status=1 的调用数 / 全部调用数。
+         两个成功率都在各自已有的子查询里用 SUM(CASE...) 现算，不额外 JOIN、不套函数，
+         时间列仍是裸列范围扫描（idx_cap_time / idx_time_st 覆盖索引可用）。 -->
+    <select id="selectDetailPage" resultType="com.dsh.manager.domain.vo.CapabilityDetailRowVO">
+        SELECT i.cap_code AS capCode,
+               i.cap_name AS name,
+               <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
+               COALESCE(inv.cnt, 0) AS invokeCount,
+               COALESCE(inv.users, 0) AS userCount,
+               CASE WHEN ins.cnt &gt; 0
+                    THEN ROUND(COALESCE(ins.success_cnt, 0) * 100.0 / ins.cnt, 1)
+                    ELSE 0.0 END AS useRatio,
+               CASE WHEN inv.cnt &gt; 0
+                    THEN ROUND(COALESCE(inv.success_cnt, 0) * 100.0 / inv.cnt, 1)
+                    ELSE 0.0 END AS invokeSuccessRatio
+        FROM <include refid="infoTbl"/> i
+        LEFT JOIN (
+            SELECT v.cap_code, COUNT(*) AS cnt,
+                   COUNT(DISTINCT <include refid="userKeyV"/>) AS users,
+                   SUM(CASE WHEN v.invoke_status = 1 THEN 1 ELSE 0 END) AS success_cnt
+            FROM <include refid="invokeTbl"/> v
+            WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
+              <include refid="tenantV"/>
+            GROUP BY v.cap_code
+        ) inv ON inv.cap_code = i.cap_code
+        LEFT JOIN (
+            SELECT l.cap_code, COUNT(*) AS cnt,
+                   SUM(CASE WHEN l.install_status = 1 THEN 1 ELSE 0 END) AS success_cnt
+            FROM <include refid="installTbl"/> l
+            WHERE l.ins_op = 1
+              AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
+              <include refid="tenantL"/>
+            GROUP BY l.cap_code
+        ) ins ON ins.cap_code = i.cap_code
+        WHERE i.cap_enabled = 1
+          <include refid="nameCondI"/>
+        ORDER BY
+        <choose>
+            <when test="sortBy == 'useRatio'">
+                useRatio <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+            </when>
+            <when test="sortBy == 'invokeSuccessRatio'">
+                invokeSuccessRatio <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+            </when>
+            <otherwise>
+                invokeCount <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+            </otherwise>
+        </choose>
+        <!-- 次级排序（必须）：排序值大量并列时，MySQL 的行顺序不稳定，
+             会导致翻页出现重复行并丢失另一部分行（尤其 useRatio 全表同值时）。 -->
+        , i.id ASC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 明细计数：只数目录里的能力项，不受时间窗口影响（窗口仅过滤聚合值，不改变分页总条数） -->
+    <select id="countDetail" resultType="long">
+        SELECT COUNT(*)
+        FROM <include refid="infoTbl"/> i
+        WHERE i.cap_enabled = 1
+          <include refid="nameCondI"/>
+    </select>
+
+    <!-- 单条能力项基础信息（by-name，窗口内累计：与 selectDetailPage 同一时间口径）
+         最近活跃：窗口内无任何事件时返回 NULL（早期版本会返回 1970-01-01）。
+         成功率无记录时补 0.0，与明细列表保持一致。 -->
+    <select id="selectItemByName" resultType="com.dsh.manager.domain.vo.CapabilityItemBaseVO">
+        SELECT i.id AS id,
+               i.cap_code AS capCode,
+               i.cap_name AS name,
+               <choose><when test="type == 'SKILL'">'SKILL'</when><otherwise>'PLUGIN'</otherwise></choose> AS type,
+               COALESCE(inv.cnt, 0) AS invokeCount,
+               COALESCE(inv.users, 0) AS userCount,
+               CASE WHEN ins.cnt &gt; 0
+                    THEN ROUND(COALESCE(ins.success_cnt, 0) * 100.0 / ins.cnt, 1)
+                    ELSE 0.0 END AS useRatio,
+               CASE WHEN inv.cnt &gt; 0
+                    THEN ROUND(COALESCE(inv.success_cnt, 0) * 100.0 / inv.cnt, 1)
+                    ELSE 0.0 END AS invokeSuccessRatio,
+               i.cap_description AS description,
+               CASE WHEN inv.last_t IS NULL AND ins.last_t IS NULL THEN NULL
+                    ELSE GREATEST(COALESCE(inv.last_t, ins.last_t), COALESCE(ins.last_t, inv.last_t)) END AS recentActiveTime
+        FROM <include refid="infoTbl"/> i
+        LEFT JOIN (
+            SELECT v.cap_code, COUNT(*) AS cnt,
+                   COUNT(DISTINCT <include refid="userKeyV"/>) AS users,
+                   SUM(CASE WHEN v.invoke_status = 1 THEN 1 ELSE 0 END) AS success_cnt,
+                   MAX(v.invoke_time) AS last_t
+            FROM <include refid="invokeTbl"/> v
+            WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
+              <include refid="tenantV"/>
+            GROUP BY v.cap_code
+        ) inv ON inv.cap_code = i.cap_code
+        LEFT JOIN (
+            SELECT l.cap_code,
+                   COUNT(*) AS cnt,
+                   SUM(CASE WHEN l.install_status = 1 THEN 1 ELSE 0 END) AS success_cnt,
+                   MAX(l.install_time) AS last_t
+            FROM <include refid="installTbl"/> l
+            WHERE l.ins_op = 1
+              AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
+              <include refid="tenantL"/>
+            GROUP BY l.cap_code
+        ) ins ON ins.cap_code = i.cap_code
+        WHERE i.cap_enabled = 1 AND i.cap_name = #{name}
+        <if test="capCode != null and capCode != ''">
+          AND i.cap_code = #{capCode}
+        </if>
+        LIMIT 1
+    </select>
+
+    <!-- 单条能力项每日聚合（by-name 右侧趋势） -->
+    <select id="selectItemDaily" resultType="com.dsh.manager.domain.vo.CapabilityDailyAggVO">
+        SELECT d.stat_date AS statDate,
+               COALESCE(SUM(d.install_count), 0) AS installCount,
+               COALESCE(SUM(d.invoke_count), 0)  AS invokeCount,
+               COALESCE(SUM(d.user_count), 0)    AS userCount
+        FROM (
+            SELECT l.stat_date AS stat_date, COUNT(*) AS install_count, 0 AS invoke_count, 0 AS user_count
+            FROM <include refid="installTbl"/> l
+            JOIN <include refid="infoTbl"/> i ON i.cap_code = l.cap_code
+            WHERE i.id = #{itemId}
+              AND l.ins_op = 1
+              AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
+            GROUP BY l.stat_date
+            UNION ALL
+            SELECT v.stat_date AS stat_date, 0 AS install_count, COUNT(*) AS invoke_count,
+                   COUNT(DISTINCT <include refid="userKeyV"/>) AS user_count
+            FROM <include refid="invokeTbl"/> v
+            JOIN <include refid="infoTbl"/> i ON i.cap_code = v.cap_code
+            WHERE i.id = #{itemId}
+              AND v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
+            GROUP BY v.stat_date
+        ) d
+        GROUP BY d.stat_date
+        ORDER BY d.stat_date
+    </select>
+
+    <!-- 本地安装分布：按「每个用户有效安装的能力项个数」分桶，Y 轴 = 该区间的去重用户数。
+         一个用户只落一个桶，故桶内用户天然去重；installCount 为该区间用户的有效安装条目数合计（辅助线）。
+         MySQL 5.7 兼容：用 derived table (6 行 UNION ALL) 替代 8.0 语法的 CTE。 -->
+    <select id="selectInstallDist" resultType="com.dsh.manager.domain.vo.DistributionBucketVO">
+        SELECT b.b_label AS label,
+               COUNT(t.user_key) AS userCount,
+               COALESCE(SUM(t.cap_cnt), 0) AS installCount
+        FROM (
+           SELECT '0-5 个' AS b_label, 0 AS b_min, 5 AS b_max UNION ALL
+           SELECT '6-10 个', 6, 10 UNION ALL
+           SELECT '11-15 个', 11, 15 UNION ALL
+           SELECT '16-20 个', 16, 20 UNION ALL
+           SELECT '21-25 个', 21, 25 UNION ALL
+           SELECT '26个以上', 26, 2147483647
+        ) b
+        LEFT JOIN (
+            SELECT v.user_key, COUNT(*) AS cap_cnt
+            FROM (
+                SELECT <include refid="userKeyL"/> AS user_key, l.cap_code
+                FROM <include refid="installTbl"/> l
+                JOIN <include refid="infoTbl"/> i ON i.cap_code = l.cap_code AND i.cap_enabled = 1
+                WHERE l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
+                  AND l.ins_op = 1
+                  <include refid="tenantL"/>
+                  <include refid="nameCondI"/>
+                GROUP BY user_key, l.cap_code
+                <include refid="installedHaving"/>
+            ) v
+            GROUP BY v.user_key
+        ) t ON t.cap_cnt BETWEEN b.b_min AND b.b_max
+        GROUP BY b.b_label, b.b_min
+        ORDER BY b.b_min
+    </select>
+
+    <!-- ===================== 上传写入（客户端事件） ===================== -->
+
+    <!-- 目录自动注册（不存在则插入，存在则更新名称/版本/类型） -->
+    <insert id="upsertCapabilityInfo">
+        INSERT INTO
+            <choose>
+                <when test="capKind == 'SKILL'">tbl_skill_info</when>
+                <otherwise>tbl_plugin_info</otherwise>
+            </choose>
+            (cap_code, cap_name, cap_version, cap_enabled, create_time, update_time)
+        VALUES (#{capCode}, COALESCE(#{capName}, #{capCode}), COALESCE(#{capVersion}, '1.0.0'), 1, NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            cap_name = COALESCE(VALUES(cap_name), cap_name),
+            cap_version = COALESCE(VALUES(cap_version), cap_version),
+            update_time = NOW()
+    </insert>
+
+    <!-- 目录自动注册（含 cap_desc，本地上传使用）。cap_desc 缺省时保持原值不覆盖 -->
+    <insert id="upsertCapabilityInfoWithDesc">
+        INSERT INTO
+            <choose>
+                <when test="capKind == 'SKILL'">tbl_skill_info</when>
+                <otherwise>tbl_plugin_info</otherwise>
+            </choose>
+            (cap_code, cap_name, cap_version, cap_description, cap_enabled, create_time, update_time)
+        VALUES (#{capCode},
+                COALESCE(#{capName}, #{capCode}),
+                COALESCE(#{capVersion}, '1.0.0'),
+                #{capDesc},
+                1, NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            cap_name = COALESCE(VALUES(cap_name), cap_name),
+            cap_version = COALESCE(VALUES(cap_version), cap_version),
+            cap_description = COALESCE(VALUES(cap_description), cap_description),
+            update_time = NOW()
+    </insert>
+
+    <!-- 安装/卸载事件；message_id 唯一，埋点重放时静默跳过。
+         tenant_id 未上报时落 ''（NULL 会被租户口径过滤掉，导致该批数据按租户查不到）。 -->
+    <insert id="insertInstallLog">
+        INSERT IGNORE INTO
+            <choose>
+                <when test="d.capKind == 'SKILL'">tbl_skill_install_log</when>
+                <otherwise>tbl_plugin_install_log</otherwise>
+            </choose>
+            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
+        VALUES (#{d.messageId},
+            #{d.capCode},
+            #{d.capVersion},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.installAction}, 1),
+            COALESCE(#{d.installStatus}, 1),
+            COALESCE(STR_TO_DATE(#{d.installTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
+            <if test="d.uninstallTime != null and d.uninstallTime != ''">STR_TO_DATE(#{d.uninstallTime}, '%Y-%m-%d %H:%i:%s')</if>
+            <if test="d.uninstallTime == null or d.uninstallTime == ''">NULL</if>,
+            NOW())
+    </insert>
+
+    <!-- 调用事件；message_id 唯一，埋点重放时静默跳过。tenant_id 同上兜底为空串。 -->
+    <insert id="insertInvokeLog">
+        INSERT IGNORE INTO
+            <choose>
+                <when test="d.capKind == 'SKILL'">tbl_skill_invoke_log</when>
+                <otherwise>tbl_plugin_invoke_log</otherwise>
+            </choose>
+            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
+        VALUES (#{d.messageId},
+            #{d.capCode},
+            #{d.capVersion},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.invokeStatus}, 1),
+            #{d.durationMs}, #{d.responseCode},
+            COALESCE(STR_TO_DATE(#{d.invokeTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
+            NOW())
+    </insert>
+
+    <!-- 客户端当前在用/调用快照 upsert（仅更新对应 flag，保留另一 flag） -->
+    <insert id="upsertClientUsage">
+        INSERT INTO
+            <choose>
+                <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose>
+            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
+        VALUES (#{capCode},
+            #{capVersion},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            CASE #{flag} WHEN 'used' THEN 1 ELSE 0 END,
+            CASE #{flag} WHEN 'called' THEN 1 ELSE 0 END,
+            NOW(), NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            cap_version = COALESCE(VALUES(cap_version), cap_version),
+            tenant_id = VALUES(tenant_id),
+            user_id = VALUES(user_id),
+            user_name = VALUES(user_name),
+            client_ip = VALUES(client_ip),
+            is_used = CASE #{flag} WHEN 'used' THEN 1 ELSE is_used END,
+            is_called = CASE #{flag} WHEN 'called' THEN 1 ELSE is_called END,
+            last_active_time = NOW(),
+            update_time = NOW()
+    </insert>
+
+    <!-- 重置某客户端非清单内的 flag（used/called），清单内由 upsertClientUsage 置 1；按 kind 分别清空两表 -->
+    <update id="resetClientUsageFlag">
+        UPDATE
+            <choose>
+                <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose>
+        SET <choose>
+                <when test="flag == 'used'">is_used = 0</when>
+                <otherwise>is_called = 0</otherwise>
+            </choose>,
+            update_time = NOW()
+        WHERE client_id = #{clientId}
+        <if test="capCodes != null and capCodes.size > 0">
+            AND cap_code NOT IN
+            <foreach collection="capCodes" item="c" open="(" separator="," close=")">#{c}</foreach>
+        </if>
+    </update>
+
+    <!-- 埋点链路维护客户端在用/调用快照（显式 value，支持卸载置 0）。
+         uk_client_cap (client_id, cap_code) 命中则更新对应 flag，未命中则插入。 -->
+    <insert id="upsertClientUsageValue">
+        INSERT INTO
+            <choose>
+                <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose>
+            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
+        VALUES (#{capCode},
+            #{capVersion},
+            COALESCE(#{tenantId}, ''), #{userId}, #{userName}, #{clientId}, #{clientIp},
+            CASE #{flag} WHEN 'used' THEN #{value} ELSE 0 END,
+            CASE #{flag} WHEN 'called' THEN #{value} ELSE 0 END,
+            NOW(), NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+            cap_version = COALESCE(VALUES(cap_version), cap_version),
+            tenant_id = VALUES(tenant_id),
+            user_id = VALUES(user_id),
+            user_name = VALUES(user_name),
+            client_ip = VALUES(client_ip),
+            is_used = CASE #{flag} WHEN 'used' THEN #{value} ELSE is_used END,
+            is_called = CASE #{flag} WHEN 'called' THEN #{value} ELSE is_called END,
+            last_active_time = NOW(),
+            update_time = NOW()
+    </insert>
+
+    <!-- 按 clientId 查询当前客户端在用/调用快照（插件 + 技能 UNION）。
+         列名显式别名以兼容 MyBatis 驼峰映射；onlyUsed=true 仅返回当前在使用(is_used=1)。 -->
+    <select id="selectClientUsage" resultType="com.dsh.manager.domain.vo.ClientUsageItemVO">
+        SELECT u.cap_code AS capCode,
+               'PLUGIN' AS capKind,
+               i.cap_name AS capName,
+               u.cap_version AS capVersion,
+               u.is_used AS isUsed,
+               u.is_called AS isCalled,
+               u.last_active_time AS lastActiveTime
+        FROM tbl_plugin_client_usage u
+        LEFT JOIN tbl_plugin_info i ON i.cap_code = u.cap_code
+        WHERE u.client_id = #{clientId}
+          <if test="onlyUsed">AND u.is_used = 1</if>
+        UNION ALL
+        SELECT u.cap_code AS capCode,
+               'SKILL' AS capKind,
+               i.cap_name AS capName,
+               u.cap_version AS capVersion,
+               u.is_used AS isUsed,
+               u.is_called AS isCalled,
+               u.last_active_time AS lastActiveTime
+        FROM tbl_skill_client_usage u
+        LEFT JOIN tbl_skill_info i ON i.cap_code = u.cap_code
+        WHERE u.client_id = #{clientId}
+          <if test="onlyUsed">AND u.is_used = 1</if>
+        ORDER BY capKind, capCode
+    </select>
+
+    <!-- 租户下拉：plugin/skill 四张事件日志表真实出现过的 tenant_id（排除 NULL/空），UNION 去重。
+         各表 WHERE 条件走 idx_tenant_id 覆盖索引，仅扫索引不扫数据行；结果集极小（租户数有限）。 -->
+    <select id="selectTenantOptions" resultType="string">
+        SELECT tenant_id FROM tbl_plugin_install_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
+        UNION
+        SELECT tenant_id FROM tbl_plugin_invoke_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
+        UNION
+        SELECT tenant_id FROM tbl_skill_install_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
+        UNION
+        SELECT tenant_id FROM tbl_skill_invoke_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
+    </select>
+
+</mapper>

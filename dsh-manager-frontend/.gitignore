@@ -2,3 +2,7 @@ node_modules/
 .npmrc
 .idea/
 package-lock.json
+# 构建产物（npm run build 输出，不入库；部署时由 CI 现场构建）
+dist/
+# Vite/Vitest 加载 TS 配置时的临时编译产物（异常退出会残留）
+*.timestamp-*.mjs

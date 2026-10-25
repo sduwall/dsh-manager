@@ -2,8 +2,11 @@
  * 能力生态分析（插件 / 技能）· 后端接口契约
  * ------------------------------------------------------------------
  * 路径前缀：/api/v1/capability
- * 下列接口由前端 axios + /api 代理调用。开发期由 vite 中间件 mock
- * 返回符合契约的 JSON；后端实现完成后只需关闭 mock，走真实接口即可。
+ * 下列接口由前端 axios + /api 代理转发到真实后端（本地 dev 由 vite server.proxy 转发，
+ * 后端地址可用 VITE_PROXY_TARGET 覆盖）。
+ *
+ * 注：后端未就绪期曾用 vite 中间件 mock 数据，现已整体下线（2026-09-02），
+ * 契约以 CapabilityController 实际返回为准。
  *
  * 契约同步来源：requirements/20260901_capability_analysis.md
  */
@@ -32,6 +35,8 @@ export interface CapabilityFilterParams {
   tenantId?: string
   /** 插件/技能名称模糊查询（可选） */
   name?: string
+  /** 能力编码精确匹配（可选）；与 name 同给时用于区分同名能力项 */
+  capCode?: string
 }
 
 /** TOP10 排序依据 */
@@ -127,8 +132,8 @@ export function getCapabilityDistribution(
 export interface CapabilityDetailQuery extends CapabilityFilterParams {
   page: number
   size: number
-  /** 明细页表格支持的排序列：invokeCount / useRatio */
-  sortBy?: 'invokeCount' | 'useRatio'
+  /** 明细页表格支持的排序列：invokeCount 调用次数 / useRatio 安装成功率 / invokeSuccessRatio 调用成功率 */
+  sortBy?: 'invokeCount' | 'useRatio' | 'invokeSuccessRatio'
   /** 排序方向 */
   sortDir?: 'asc' | 'desc'
 }
@@ -142,9 +147,11 @@ export function getCapabilityDetail(params: CapabilityDetailQuery): Promise<Capa
  * 主-从布局右侧：获取单个插件/技能的完整明细（含每日趋势）
  *  - 后端实现要求：根据 type + name 返回对应数据，含近 N 日每日数据；
  *  - 用于明细页右侧详情面板。
+ *  - 与左侧 detail 接口共用同一时间窗口口径（rangeDays / startTime / endTime），
+ *    调整任一筛选条件后两侧数字应同时刷新为窗口内累计。
  */
 export function getCapabilityDetailByName(
-  params: Pick<CapabilityFilterParams, 'type' | 'name' | 'rangeDays' | 'tenantId'>,
+  params: Pick<CapabilityFilterParams, 'type' | 'name' | 'capCode' | 'rangeDays' | 'startTime' | 'endTime' | 'tenantId'>,
 ): Promise<CapabilityDetailInfo> {
   return get<CapabilityDetailInfo>('/v1/capability/detail/by-name', { params })
 }

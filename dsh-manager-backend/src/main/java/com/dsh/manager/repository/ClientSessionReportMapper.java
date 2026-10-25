@@ -25,22 +25,30 @@ public interface ClientSessionReportMapper extends BaseMapper<ClientSessionRepor
     /** LOGIN 上报：插入或更新基本信息，status=ONLINE。 */
     int upsertOnLogin(@Param("e") ClientSessionReport entity);
 
-    /** HEARTBEAT 上报：更新 online_duration/last_heartbeat_time，IP 漂移刷新（COALESCE）。 */
+    /** HEARTBEAT 上报：更新 online_duration/last_heartbeat_time，IP 漂移刷新；并补更新身份字段（首次写入优先）。 */
     int updateOnHeartbeat(@Param("clientId") String clientId,
                           @Param("loginTime") LocalDateTime loginTime,
                           @Param("onlineDuration") Long onlineDuration,
                           @Param("reportTime") LocalDateTime reportTime,
                           @Param("userIp") String userIp,
-                          @Param("clientVersion") String clientVersion);
+                          @Param("clientVersion") String clientVersion,
+                          @Param("userId") String userId,
+                          @Param("userName") String userName,
+                          @Param("department") String department,
+                          @Param("tenantId") String tenantId);
 
-    /** CLOSE 上报：更新 close_time/online_duration/exception_info，status=CLOSED。 */
+    /** CLOSE 上报：更新 close_time/online_duration/exception_info，status=CLOSED；并补更新身份字段（首次写入优先）。 */
     int updateOnClose(@Param("clientId") String clientId,
                       @Param("loginTime") LocalDateTime loginTime,
                       @Param("closeTime") LocalDateTime closeTime,
                       @Param("onlineDuration") Long onlineDuration,
                       @Param("exceptionInfo") String exceptionInfo,
                       @Param("userIp") String userIp,
-                      @Param("reportTime") LocalDateTime reportTime);
+                      @Param("reportTime") LocalDateTime reportTime,
+                      @Param("userId") String userId,
+                      @Param("userName") String userName,
+                      @Param("department") String department,
+                      @Param("tenantId") String tenantId);
 
     /** 超时检测：置 status=TIMEOUT，close_time=last_heartbeat_time；限定 ONLINE 防重复。 */
     int updateTimeoutById(@Param("id") Long id,

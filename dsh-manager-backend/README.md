@@ -2,7 +2,7 @@
 
 客户端管控端**后端服务**：接收客户端（桌面端）状态上报（LOGIN/HEARTBEAT/CLOSE），提供实时在线监控、会话明细、版本分布统计、异常追踪、模型管理等查询接口，并内置心跳超时兜底与分区维护定时任务。
 
-本 README 覆盖后端完整说明（环境、建库、配置、接口协议）；需求/计划/任务/接口契约见本模块 [`requirements/`](requirements/)。
+本 README 覆盖后端完整说明（环境、建库、配置、接口协议）；需求/计划/任务/接口契约见本模块 [`external_docs/requirements/`](external_docs/requirements/)。
 
 ## 技术栈
 
@@ -28,7 +28,7 @@ docker compose up -d
 
 ### 2. 初始化数据库
 
-表名统一带 `tbl_` 前缀。开发期执行 `src/main/resources/db/` 下三个 DDL 脚本（建表 + 初始分区 `p_202608`/`p_202609`/`p_max`），生产上线可用整合脚本 [`sql/20260820/tables.sql`](sql/20260820/tables.sql)。
+表名统一带 `tbl_` 前缀。开发期执行 `src/main/resources/db/` 下三个 DDL 脚本（建表 + 初始分区 `p_202608`/`p_202609`/`p_max`），生产上线可用整合脚本 [`external_docs/sql/20260820/tables.sql`](external_docs/sql/20260820/tables.sql)。
 
 ```bash
 docker cp src/main/resources/db/V1__create_client_session_report.sql mysql8:/tmp/V1.sql
@@ -152,7 +152,7 @@ Authorization: Bearer <共享token>
 | `POST /api/v1/client/model/update/{id}` | 更新模型 |
 | `POST /api/v1/client/model/delete/{id}` | 删除模型（逻辑删除） |
 
-完整契约（请求/响应字段、示例、错误码）见 [`requirements/20260820_api.md`](requirements/20260820_api.md)。
+完整契约（请求/响应字段、示例、错误码）见 [`external_docs/requirements/20260820_api.md`](external_docs/requirements/20260820_api.md)。
 
 ## 关键配置
 
@@ -194,8 +194,11 @@ src/main/java/com/dsh/manager/
 
 ## 文档
 
-- [需求](requirements/20260820_pm.md)
-- [实施计划](requirements/20260820_plan.md)
-- [任务分解](requirements/20260820_tasks.md)
-- [查询/统计接口契约](requirements/20260820_api.md)
-- [生产上线建表脚本](sql/20260820/tables.sql)
+- [需求](external_docs/requirements/20260820_pm.md)
+- [实施计划](external_docs/requirements/20260820_plan.md)
+- [任务分解](external_docs/requirements/20260820_tasks.md)
+- [查询/统计接口契约](external_docs/requirements/20260820_api.md)
+- [反馈与版本发布接口契约](external_docs/requirements/20260901_settings_feedback_release.md)（前端交互见前端模块内同名文档）
+- [生产上线建表脚本](external_docs/sql/20260820/tables.sql)
+- [客户端埋点接入契约](external_docs/test/client_reference.md)
+- [测试用例与联调命令](external_docs/test/testing.md)

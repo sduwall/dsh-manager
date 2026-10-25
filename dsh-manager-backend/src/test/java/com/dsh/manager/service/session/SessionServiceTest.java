@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -79,7 +80,7 @@ class SessionServiceTest {
 
     @Test
     void updateOnHeartbeat_委托mapper并透传行数() {
-        when(mapper.updateOnHeartbeat(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(mapper.updateOnHeartbeat(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
         int rows = service.updateOnHeartbeat(request());
         assertThat(rows).isEqualTo(1);
     }
@@ -121,5 +122,49 @@ class SessionServiceTest {
         LocalDateTime loginTime = LocalDateTime.of(2026, 8, 20, 9, 0, 0);
         when(mapper.selectOtherOnlineSessions("client-001", loginTime)).thenReturn(List.of(persisted(1L)));
         assertThat(service.findOtherOnlineSessions("client-001", loginTime)).hasSize(1);
+    }
+
+    @Test
+    void upsertOnLogin_重复登录空身份不覆盖已有值() {
+        ClientSessionReport existing = persisted(42L);
+        existing.setUserId("u-100");
+        existing.setUserName("张三");
+        existing.setDepartment("研发部");
+        existing.setTenantId("t-1");
+        when(mapper.selectByClientLogin(any(), any())).thenReturn(existing);
+
+        ReportRequest req = request();
+        req.setUserName("");      // 空身份，不应覆盖
+        req.setUserId(null);
+        req.setDepartment("");
+        req.setTenantId("");
+
+        ClientSessionReport result = service.upsertOnLogin(req);
+
+        var cap = forClass(ClientSessionReport.class);
+        verify(mapper).upsertOnLogin(cap.capture());
+        ClientSessionReport toSave = cap.getValue();
+        assertThat(toSave.getUserName()).isEqualTo("张三");
+        assertThat(toSave.getUserId()).isEqualTo("u-100");
+        assertThat(toSave.getDepartment()).isEqualTo("研发部");
+        assertThat(toSave.getTenantId()).isEqualTo("t-1");
+        assertThat(result.getId()).isEqualTo(42L);
+    }
+
+    @Test
+    void upsertOnLogin_重复登录身份冲突保留首次写入值() {
+        ClientSessionReport existing = persisted(42L);
+        existing.setUserName("张三");
+        when(mapper.selectByClientLogin(any(), any())).thenReturn(existing);
+
+        ReportRequest req = request();
+        req.setUserName("李四"); // 与已有冲突，应保留首次值并打 warning
+
+        ClientSessionReport result = service.upsertOnLogin(req);
+
+        var cap = forClass(ClientSessionReport.class);
+        verify(mapper).upsertOnLogin(cap.capture());
+        assertThat(cap.getValue().getUserName()).isEqualTo("张三"); // 首次写入优先
+        assertThat(result.getId()).isEqualTo(42L);
     }
 }

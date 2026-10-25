@@ -79,3 +79,53 @@ logging:
   level:
     root: INFO
     com.dsh.manager: INFO
+
+# ===== 设置模块（意见反馈 / 版本情况）=====
+# 集群说明: 版本"最新/NEW"标记不落库、查询时计算；缓存仅加速读，Redis 不可用时降级 DB
+dsh:
+  release:
+    # 发布时间在该天数内的版本标记为「新版本」(NEW 角标)
+    new-flag-days: 14
+    # 最新版本缓存 TTL（仅 redis.enabled=true 时生效）
+    cache-ttl: 10m
+    # 单次查询参与排序/分页的版本条数上限
+    max-list-size: 500
+  feedback:
+    # 幂等窗口 (分钟) : 同一 fingerprint 在该窗口内重复提交直接返回原记录
+    idempotent-window-minutes: 30
+  rate-limit:
+    # 全局 API 限流: 计数键前缀; 规则存于 tbl_api_rate_limit (手动建表, 见 sql/20260901/tables.sql)
+    # 默认无任何规则 = 全局不限流; 管理端改规则即时刷新集群缓存, 无需重启
+    key-prefix: "dsh:ratelimit:"
+    # 缓存兜底刷新间隔（支持 ms/s/m 后缀）: 各实例定时从 DB 重载限流规则与兜底设置
+    # Redis 广播为主通道（毫秒级），本轮询保证最终一致; redis.enabled=false 时集群仅靠它对齐
+    # 调小传播更快但 DB 查询更频繁，调大则集群对齐延迟更长
+    refresh-interval: 2m
+    # DB 兜底计数器过期数据清理间隔（fallback=DB 时生效，支持 ms/s/m 后缀）
+    counter-cleanup-interval: 5m
+    # Redis 广播频道: 管理端改规则后通知各实例即时重载 (redis.enabled=false 时依赖 refresh-interval 定时兜底)
+    redis-channel: "dsh:ratelimit:refresh"
+    # Redis 广播频道: 管理端改兜底设置(fallback/node-count)后通知各实例即时重载
+    setting-channel: "dsh:ratelimit:setting:refresh"
+    # Redis 不可用时的兜底计数器类型「初始默认值」(DB | LOCAL)，本地首次建表种子值
+    # 运行时真实值由 tbl_api_rate_limit_setting 单行驱动、可经前端实时修改落库:
+    # DB = 数据库集中计数 (集群一致, 但每请求一次 DB)
+    # LOCAL = 进程内存(零延迟, 单机限额=ceil(总量/node-count))
+    fallback: DB
+    # 本地兜底(LOCAL)时的集群机器个数「初始默认值」: 运行时取 tbl_api_rate_limit_setting.dsh_node_count
+    # 单机限额 = ceil(规则总量 / node-count), 使集群整体=规则总量; 须 >= 1, 填实际后端节点数
+    node-count: 1
+  track:
+    # 埋点系统（纯 MySQL，无 MQ/内存队列），建表见 sql/20260902/track_tables.sql
+    # 单次 POST /v1/track 的 batch 最大条数，超出返回参数错误（SDK 侧须自行切分）
+    max-batch-size: 20
+    # 消费任务单批拉取的 tbl_track_events 行数，保证常驻内存恒定（小内存服务）
+    consume-batch-size: 20
+    # 消费任务单次调度最多连续消费批次数：追赶积压用，超出留待下次调度
+    consume-max-loops: 50
+    # 原始埋点明细保留天数，超期由清理任务按 create_time 删除
+    retention-days: 90
+    # 清理任务单次 DELETE 行数，分批删除避免大事务与长时间锁表
+    clean-batch-size: 1000
+    # GET /v1/track/config 服务端本地缓存 TTL（支持 ms/s/m 后缀），配置低频变更
+    config-cache-ttl: 5m

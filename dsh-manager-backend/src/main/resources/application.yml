@@ -41,6 +41,8 @@ logging:
     root: INFO
     com.dsh.manager: INFO
 
+# ===== DSH 业务配置已下放到各环境文件：见 application-local/dev/prod.yml 的 dsh: 段 =====
+
 # ===== 访问日志（AccessLogInterceptor）=====
 access:
   log:

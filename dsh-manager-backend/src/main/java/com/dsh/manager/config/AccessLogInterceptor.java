@@ -17,7 +17,8 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *
  * <p>开关与慢请求阈值由 {@link AccessLogProperties}（{@code access.log.*}）配置。
  *
- * <p>仅记录请求行与 query 参数，不打印请求体，避免泄露密码等敏感信息、也避免重复读取请求流。
+ * <p>仅记录请求行与 query 参数，不打印请求体，避免泄露密码等敏感信息、也避免重复读取请求流；
+ * 请求体/响应体内容由 {@link AccessLogFilter} 在 Filter 层补充打印（含敏感字段掩码）。
  */
 @Slf4j
 @Component

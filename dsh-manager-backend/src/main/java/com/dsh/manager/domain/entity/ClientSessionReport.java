@@ -1,6 +1,7 @@
 package com.dsh.manager.domain.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -40,6 +41,9 @@ public class ClientSessionReport {
 
     private Long onlineDuration;
     private String exceptionInfo;
+
+    /** 会话状态：ONLINE/CLOSED/TIMEOUT（status 为内部保留字，列名加 dsh_ 前缀） */
+    @TableField("dsh_status")
     private String status;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")

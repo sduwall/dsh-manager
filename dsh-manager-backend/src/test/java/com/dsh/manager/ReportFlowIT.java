@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 端到端集成测试（*IT 后缀，需本机 MySQL + Redis，见 application-it.yml）。
  *
  * <p>覆盖：LOGIN → HEARTBEAT → CLOSE 全链路、共享 Token 鉴权、在线监控查询、会话明细时序、版本分布、异常追踪。
- * 运行方式：{@code mvn -Pit test}（需先执行 requirements 中 DDL 创建测试库与表，本测试通过 @Sql 重建表）。
+ * 运行方式：{@code mvn -Pit test}（需先执行 external_docs/sql 中 DDL 创建测试库与表，本测试通过 @Sql 重建表）。
  */
 @SpringBootTest
 @AutoConfigureMockMvc

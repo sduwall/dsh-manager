@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { Refresh } from '@element-plus/icons-vue'
 import { listExceptions } from '@/api/session'
 import type { ExceptionSession } from '@/types/api'
 import StatusTag from '@/components/StatusTag.vue'
@@ -41,6 +42,14 @@ function onSearch() {
   void load()
 }
 
+/** 重置：清空所有筛选条件（时间 + 租户 + 版本号）并重新查询 */
+function onReset() {
+  range.value = null
+  filters.tenantId = ''
+  filters.clientVersion = ''
+  onSearch()
+}
+
 function goDetail(row: ExceptionSession) {
   void router.push({ name: 'session-detail', params: { clientId: row.clientId, loginTime: row.loginTime } })
 }
@@ -54,6 +63,7 @@ function goDetail(row: ExceptionSession) {
         <el-input v-model="filters.tenantId" placeholder="租户ID" clearable style="width: 150px" @keyup.enter="onSearch" />
         <el-input v-model="filters.clientVersion" placeholder="版本号" clearable style="width: 130px" @keyup.enter="onSearch" />
         <el-button type="primary" :loading="loading" @click="onSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="onReset">重置</el-button>
       </div>
     </el-card>
 

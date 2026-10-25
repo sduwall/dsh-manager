@@ -1,7 +1,15 @@
 services:
+  # ===== 基础依赖：MySQL 5.7.28（生产基线） =====
+  # 说明：dsh-manager 全部 SQL/Mapper/sql 已按 MySQL 5.7.28 语法编写：
+  #   - 不使用 CTE (WITH ... AS)（5.7 不支持；需用 derived-table + UNION ALL）
+  #   - 字符集统一 utf8mb4（5.7 默认 utf8mb4 + utf8mb4_general_ci，不使用 utf8mb4_0900_ai_ci）
+  #   - PARTITION BY RANGE 仅用在 tbl_client_session_report_log，5.7 兼容
+  #   - 不用 JSON_GENERATED / CHECK / GENERATED ALWAYS 等 5.7 不支持的特性
+  # 从 8.0 切到 5.7：必须清掉原 mysql_data 卷，5.7 不能读 8.0 的 data dictionary 表。
+  # 命令：docker compose down -v && docker compose up -d
   mysql:
-    image: mysql:8.0
-    container_name: mysql8
+    image: mysql:5.7.28
+    container_name: mysql5
     restart: unless-stopped
     ports:
       - "3306:3306"
@@ -13,6 +21,10 @@ services:
       - mysql_data:/var/lib/mysql
     command:
       - "--default-authentication-plugin=mysql_native_password"
+      - "--character-set-server=utf8mb4"
+      - "--collation-server=utf8mb4_general_ci"
+      - "--default-time-zone=+08:00"
+      - "--explicit_defaults_for_timestamp=1"
 
   redis:
     image: redis:7-alpine

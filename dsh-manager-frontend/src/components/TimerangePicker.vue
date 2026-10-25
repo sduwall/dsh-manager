@@ -52,10 +52,9 @@ function applyShortcut(hours: number) {
       @change="onPick"
     />
     <el-button-group class="timerange-shortcuts">
-      <el-button v-for="s in SHORTCUTS" :key="s.text" size="small" @click="applyShortcut(s.hours)">
+      <el-button v-for="s in SHORTCUTS" :key="s.text" @click="applyShortcut(s.hours)">
         {{ s.text }}
       </el-button>
-      <el-button size="small" @click="onPick(null)">清除</el-button>
     </el-button-group>
   </div>
 </template>
@@ -66,5 +65,9 @@ function applyShortcut(hours: number) {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+/* 与页面筛选区查询/重置按钮统一 32px 高度 */
+.timerange-shortcuts .el-button {
+  padding: 8px 15px;
 }
 </style>

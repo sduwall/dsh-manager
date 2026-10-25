@@ -38,6 +38,9 @@ const loading = ref(false)
 const page = ref(1)
 const size = ref(10)
 
+/** 列表排序字段：调用次数 / 安装成功率 / 调用成功率（后端均支持，desc 优先） */
+const sortBy = ref<'invokeCount' | 'useRatio' | 'invokeSuccessRatio'>('invokeCount')
+
 /** 当前选中的明细（master-detail 右侧） */
 const selectedRow = ref<CapabilityDetailRow | null>(null)
 const detailInfo = ref<CapabilityDetailInfo | null>(null)
@@ -45,12 +48,35 @@ const detailLoading = ref(false)
 const trendChartRef = ref<HTMLDivElement>()
 let trendChart: echarts.ECharts | null = null
 
+/** 右侧「每日明细」表格前端分页（daily 数据一次性随详情返回，故本地切片即可，无需再请求后端） */
+const dailyPage = ref(1)
+const dailyPageSize = ref(10)
+/** 明细总天数（分页 total） */
+const dailyTotal = computed(() => detailInfo.value?.daily?.length ?? 0)
+/** 当前页的每日明细切片 */
+const dailyPageRows = computed(() => {
+  const all = detailInfo.value?.daily ?? []
+  const start = (dailyPage.value - 1) * dailyPageSize.value
+  return all.slice(start, start + dailyPageSize.value)
+})
+/** 序号列跨页连续：显示全局序号而非当前页内序号 */
+function dailyIndex(i: number) {
+  return (dailyPage.value - 1) * dailyPageSize.value + i + 1
+}
+function onDailyPageChange(p: number) {
+  dailyPage.value = p
+}
+function onDailySizeChange(s: number) {
+  dailyPageSize.value = s
+  dailyPage.value = 1
+}
+
 function buildQuery(): CapabilityDetailQuery {
   return {
     type: activeType.value,
     page: page.value,
     size: size.value,
-    sortBy: 'invokeCount',
+    sortBy: sortBy.value,
     sortDir: 'desc',
     rangeDays: filters.rangeDays ?? undefined,
     startTime: filters.startTime || undefined,
@@ -79,9 +105,12 @@ async function fetchList() {
     total.value = res.total
     // 默认选中第一行；如果已有选中项还在新页中则保持
     if (res.list.length > 0) {
-      const stillSelected = selectedRow.value && res.list.some((r) => r.name === selectedRow.value!.name)
+      const stillSelected = selectedRow.value && res.list.some((r) => rowKey(r) === rowKey(selectedRow.value!))
       if (!stillSelected) {
         selectRow(res.list[0])
+      } else {
+        // 时间/租户筛选变化后，已选中项仍在列表中，但其明细仍属旧窗口，需同步刷新右侧数据
+        void fetchDetail(selectedRow.value!)
       }
     } else {
       selectedRow.value = null
@@ -92,16 +121,21 @@ async function fetchList() {
   }
 }
 
-async function fetchDetail(name: string) {
+async function fetchDetail(row: CapabilityDetailRow) {
   detailLoading.value = true
   try {
     const info = await getCapabilityDetailByName({
       type: activeType.value,
-      name,
+      name: row.name,
+      capCode: row.capCode,
       rangeDays: filters.rangeDays ?? undefined,
+      startTime: filters.startTime || undefined,
+      endTime: filters.endTime || undefined,
       tenantId: filters.tenantId || undefined,
     })
     detailInfo.value = info
+    // 切换能力项或时间窗口后天数变化，分页必须回到第 1 页，否则可能停在越界页显示空白
+    dailyPage.value = 1
     await nextTick()
     renderTrendChart(info)
   } catch {
@@ -113,10 +147,21 @@ async function fetchDetail(name: string) {
 
 function selectRow(row: CapabilityDetailRow) {
   selectedRow.value = row
-  void fetchDetail(row.name)
+  void fetchDetail(row)
+}
+
+/** 列表行唯一键：优先 capCode（空码时后端已兜底为 capName），兜底回退 name。 */
+function rowKey(row: CapabilityDetailRow): string {
+  return row.capCode || row.name
 }
 
 function onQuery() {
+  page.value = 1
+  void fetchList()
+}
+
+/** 切换排序字段：回到第 1 页重新拉取（后端按 sortBy/sortDir 重排） */
+function onSortChange() {
   page.value = 1
   void fetchList()
 }
@@ -133,10 +178,17 @@ function applyRange(days: 7 | 30 | 90) {
   onQuery()
 }
 
-function clearTime() {
+/** 手动选择日期：退出快捷档（近 7/30/90 日）高亮，保留所选日期 */
+function onCustomDate() {
+  filters.rangeDays = null
+}
+
+/** 重置：清空时间筛选（快捷档 + 自定义日期）并重新查询 */
+function resetTime() {
   filters.rangeDays = null
   filters.startTime = ''
   filters.endTime = ''
+  onQuery()
 }
 
 function goBack() {
@@ -153,6 +205,8 @@ function goBack() {
   })
 }
 
+/** 页面级刷新：由顶部菜单「刷新」按钮（workbuddy:refresh-page 事件）触发。
+ *  本页不再自带刷新按钮，避免与顶部全局刷新重复。 */
 function refreshAll() {
   void fetchList()
 }
@@ -163,39 +217,47 @@ function renderTrendChart(info: CapabilityDetailInfo) {
     trendChart = echarts.init(trendChartRef.value)
   }
   if (!trendChart || !info.daily) return
-  trendChart.setOption({
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['每日调用', '每日用户'], top: 0 },
-    grid: { left: 40, right: 40, top: 36, bottom: 30 },
-    xAxis: { type: 'category', data: info.daily.map((d) => d.date.slice(5)), axisLine: { lineStyle: { color: '#e6efff' } } },
-    yAxis: [
-      { type: 'value', name: '调用', position: 'left', splitLine: { lineStyle: { color: '#e6efff' } } },
-      { type: 'value', name: '用户', position: 'right', splitLine: { show: false } },
-    ],
-    series: [
-      {
-        name: '每日调用',
-        type: 'line',
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 6,
-        lineStyle: { color: '#2f6cff', width: 2 },
-        itemStyle: { color: '#2f6cff' },
-        data: info.daily.map((d) => d.invokeCount ?? 0),
-      },
-      {
-        name: '每日用户',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 5,
-        lineStyle: { color: '#22c55e', width: 2 },
-        itemStyle: { color: '#22c55e' },
-        data: info.daily.map((d) => d.userCount ?? 0),
-      },
-    ],
-  })
+  trendChart.setOption(
+    {
+      tooltip: { trigger: 'axis' },
+      // legend.data 必须与下方 series.name 完全一致，否则图例点击失效
+      legend: { data: ['每日调用', '每日使用用户'], top: 0 },
+      grid: { left: 40, right: 40, top: 36, bottom: 30 },
+      xAxis: { type: 'category', data: info.daily.map((d) => d.date.slice(5)), axisLine: { lineStyle: { color: '#e6efff' } } },
+      yAxis: [
+        { type: 'value', name: '调用', position: 'left', splitLine: { lineStyle: { color: '#e6efff' } } },
+        { type: 'value', name: '用户', position: 'right', splitLine: { show: false } },
+      ],
+      series: [
+        {
+          name: '每日调用',
+          type: 'line',
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 6,
+          lineStyle: { color: '#2f6cff', width: 2 },
+          itemStyle: { color: '#2f6cff' },
+          data: info.daily.map((d) => d.invokeCount ?? 0),
+        },
+        {
+          name: '每日使用用户',
+          type: 'line',
+          yAxisIndex: 1,
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 5,
+          lineStyle: { color: '#22c55e', width: 2 },
+          itemStyle: { color: '#22c55e' },
+          data: info.daily.map((d) => d.userCount ?? 0),
+        },
+      ],
+    },
+    // notMerge:true 切换数据时强制全量替换 series/xAxis，
+    // 避免切换能力项/PLUGIN<->SKILL 后旧 series 残留导致新图不可见
+    true,
+  )
+  // 兜底：首次渲染或父容器刚变化时，主动 resize 一次保证 canvas 尺寸正确
+  trendChart.resize()
 }
 
 function fmtNumber(n: number | null | undefined) {
@@ -204,7 +266,9 @@ function fmtNumber(n: number | null | undefined) {
 }
 function fmtPercent(n: number | null | undefined) {
   if (n == null) return '-'
-  return `${Number(n).toFixed(1)}%`
+  // 安装成功率等百分比防御性封顶：后端公式已保证 0~100，此处兜底避免异常数据 >100%（如历史 200% 问题）
+  const v = Math.min(100, Math.max(0, Number(n)))
+  return `${v.toFixed(1)}%`
 }
 function fmtTime(iso?: string) {
   if (!iso) return '-'
@@ -240,18 +304,24 @@ onMounted(async () => {
   }
   await fetchList()
   window.addEventListener('resize', resizeChart)
+  // 顶部菜单的「刷新」按钮触发本页重新查询（本页已移除自带刷新按钮）
+  window.addEventListener('workbuddy:refresh-page', refreshAll)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resizeChart)
+  window.removeEventListener('workbuddy:refresh-page', refreshAll)
   trendChart?.dispose()
   trendChart = null
 })
 
-/** Tab 切换时切换 type 并清空选中态 */
+/** Tab 切换时切换 type 并清空选中态 + 清理 ECharts 实例，避免切换后旧图残留 */
 watch(activeType, () => {
   selectedRow.value = null
   detailInfo.value = null
   page.value = 1
+  // 主动释放旧图表实例，renderTrendChart 会在新数据到来时重新 init
+  trendChart?.dispose()
+  trendChart = null
   void fetchList()
 })
 </script>
@@ -260,7 +330,6 @@ watch(activeType, () => {
   <div class="capability-detail-page">
     <header class="header-row">
       <el-button link :icon="ArrowLeft" type="primary" @click="goBack">返回分析总览</el-button>
-      <el-button :icon="Refresh" @click="refreshAll">刷新</el-button>
     </header>
 
     <section class="filter-bar-card">
@@ -278,18 +347,24 @@ watch(activeType, () => {
           >技能</button>
         </div>
         <el-button-group class="shortcut-group">
-          <el-button size="small" :type="filters.rangeDays === 7 ? 'primary' : 'default'" @click="applyRange(7)">近 7 日</el-button>
-          <el-button size="small" :type="filters.rangeDays === 30 ? 'primary' : 'default'" @click="applyRange(30)">近 30 日</el-button>
-          <el-button size="small" :type="filters.rangeDays === 90 ? 'primary' : 'default'" @click="applyRange(90)">近 90 日</el-button>
+          <el-button :type="filters.rangeDays === 7 ? 'primary' : 'default'" @click="applyRange(7)">近 7 日</el-button>
+          <el-button :type="filters.rangeDays === 30 ? 'primary' : 'default'" @click="applyRange(30)">近 30 日</el-button>
+          <el-button :type="filters.rangeDays === 90 ? 'primary' : 'default'" @click="applyRange(90)">近 90 日</el-button>
         </el-button-group>
-        <el-date-picker v-model="filters.startTime" type="date" placeholder="开始日期" value-format="YYYY-MM-DD" style="width: 140px" @change="clearTime" />
+        <el-date-picker v-model="filters.startTime" type="date" placeholder="开始日期" value-format="YYYY-MM-DD" style="width: 140px" @change="onCustomDate" />
         <span class="sep">至</span>
-        <el-date-picker v-model="filters.endTime" type="date" placeholder="结束日期" value-format="YYYY-MM-DD" style="width: 140px" @change="clearTime" />
+        <el-date-picker v-model="filters.endTime" type="date" placeholder="结束日期" value-format="YYYY-MM-DD" style="width: 140px" @change="onCustomDate" />
         <el-select v-model="filters.tenantId" placeholder="租户范围" style="width: 160px" clearable>
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
         <el-input v-model="filters.name" :placeholder="`搜索${typeLabel}名称`" clearable style="width: 180px" :prefix-icon="Search" @keyup.enter="onQuery" />
+        <el-select v-model="sortBy" size="default" style="width: 140px" @change="onSortChange">
+          <el-option label="按调用次数" value="invokeCount" />
+          <el-option label="按安装成功率" value="useRatio" />
+          <el-option label="按调用成功率" value="invokeSuccessRatio" />
+        </el-select>
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
+        <el-button :icon="Refresh" @click="resetTime">重置</el-button>
       </div>
     </section>
 
@@ -302,14 +377,15 @@ watch(activeType, () => {
         <div v-loading="loading" class="master-list">
           <div
             v-for="row in list"
-            :key="row.name"
+            :key="rowKey(row)"
             class="master-item"
-            :class="{ active: selectedRow?.name === row.name }"
+            :class="{ active: selectedRow && rowKey(selectedRow) === rowKey(row) }"
             @click="selectRow(row)"
           >
             <div class="master-item-name">
               <span class="rank">{{ list.indexOf(row) + 1 }}</span>
               {{ row.name }}
+              <span v-if="row.capCode" class="cap-code">{{ row.capCode }}</span>
             </div>
             <div class="master-item-stats">
               <div class="stat-line">
@@ -319,8 +395,12 @@ watch(activeType, () => {
               <div class="stat-row-meta">
                 <span class="meta-label">用户数</span>
                 <span class="meta-value">{{ fmtNumber(row.userCount) }}</span>
-                <span class="meta-label" style="margin-left: 12px">成功率</span>
+                <span class="meta-label" style="margin-left: 12px">安装成功率</span>
                 <span class="meta-value meta-ratio">{{ fmtPercent(row.useRatio) }}</span>
+              </div>
+              <div class="stat-row-meta">
+                <span class="meta-label">调用成功率</span>
+                <span class="meta-value meta-ratio">{{ fmtPercent(row.invokeSuccessRatio) }}</span>
               </div>
             </div>
           </div>
@@ -345,6 +425,7 @@ watch(activeType, () => {
               <div class="detail-name-tag">
                 <el-tag :type="activeType === 'PLUGIN' ? 'primary' : 'success'" size="small">{{ typeLabel }}</el-tag>
                 <h3 class="detail-name">{{ detailInfo.name }}</h3>
+                <span v-if="detailInfo.capCode" class="detail-code">{{ detailInfo.capCode }}</span>
               </div>
               <p class="detail-desc">{{ detailInfo.description }}</p>
             </div>
@@ -378,6 +459,13 @@ watch(activeType, () => {
             <article class="metric-card">
               <div class="metric-icon icon-violet">📈</div>
               <div>
+                <div class="metric-label">调用成功率</div>
+                <div class="metric-value">{{ fmtPercent(detailInfo.invokeSuccessRatio) }}</div>
+              </div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-icon icon-slate">🗓</div>
+              <div>
                 <div class="metric-label">统计天数</div>
                 <div class="metric-value">{{ detailInfo.daily?.length ?? 0 }}<span class="metric-suffix">天</span></div>
               </div>
@@ -396,16 +484,30 @@ watch(activeType, () => {
             <header class="chart-header">
               <span class="chart-title">最近 {{ detailInfo.daily?.length ?? 0 }} 日明细</span>
             </header>
-            <el-table :data="detailInfo.daily ?? []" size="small" stripe border>
-              <el-table-column type="index" label="序号" width="80" align="center" />
+            <el-table :data="dailyPageRows" size="small" stripe border>
+              <el-table-column label="序号" width="80" align="center">
+                <template #default="{ $index }">{{ dailyIndex($index) }}</template>
+              </el-table-column>
               <el-table-column prop="date" label="日期" min-width="180" />
               <el-table-column prop="invokeCount" label="每日调用次数" min-width="160">
                 <template #default="{ row }">{{ fmtNumber(row.invokeCount) }}</template>
               </el-table-column>
-              <el-table-column prop="userCount" label="每日用户数" min-width="160">
+              <el-table-column prop="userCount" label="每日使用用户数" min-width="160">
                 <template #default="{ row }">{{ fmtNumber(row.userCount) }}</template>
               </el-table-column>
             </el-table>
+            <div class="daily-pager">
+              <el-pagination
+                layout="total, prev, pager, next, sizes"
+                :page-size="dailyPageSize"
+                :total="dailyTotal"
+                :current-page="dailyPage"
+                :page-sizes="[5, 10, 20, 50]"
+                small
+                @current-change="onDailyPageChange"
+                @size-change="onDailySizeChange"
+              />
+            </div>
           </section>
         </div>
 
@@ -520,6 +622,12 @@ watch(activeType, () => {
   font-size: 11px;
 }
 .master-item.active .rank { background: #2f6cff; color: #fff; }
+.cap-code {
+  color: #9aa4b8;
+  font-weight: 400;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 
 .master-item-stats {
   display: flex;
@@ -578,13 +686,22 @@ watch(activeType, () => {
 }
 .detail-name-tag { display: inline-flex; align-items: center; gap: 8px; }
 .detail-name { color: #1f2a44; font-size: 18px; font-weight: 600; margin: 0; }
+.detail-code {
+  color: #9aa4b8;
+  font-size: 12px;
+  font-weight: 400;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #f2f4f8;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
 .detail-desc { color: #6b7280; font-size: 13px; margin: 6px 0 0; }
 .detail-meta { color: #9ca3af; font-size: 12px; }
 .meta-row { display: inline-block; }
 
 .detail-metrics {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px;
 }
 .metric-card {
@@ -604,6 +721,7 @@ watch(activeType, () => {
 .metric-icon.icon-green { background: #dcfce7; color: #16a34a; }
 .metric-icon.icon-amber { background: #fef3c7; color: #d97706; }
 .metric-icon.icon-violet { background: #ede9fe; color: #7c3aed; }
+.metric-icon.icon-slate { background: #e2e8f0; color: #475569; }
 .metric-label { color: #6b7280; font-size: 12px; }
 .metric-value { color: #1f2a44; font-size: 22px; font-weight: 700; }
 .metric-suffix { font-size: 12px; color: #9ca3af; margin-left: 4px; font-weight: 400; }
@@ -622,6 +740,13 @@ watch(activeType, () => {
 .chart-title { color: #1f2a44; font-weight: 600; font-size: 14px; }
 .chart-sub { color: #9ca3af; font-size: 12px; }
 .chart-body { height: 260px; }
+
+/* 右侧「每日明细」表格分页 */
+.daily-pager {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 0 2px;
+}
 
 .detail-empty {
   min-height: 400px;

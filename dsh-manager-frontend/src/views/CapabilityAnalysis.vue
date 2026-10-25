@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, Calendar } from '@element-plus/icons-vue'
+import { ArrowRight, Calendar, Refresh } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
 import {
   getCapabilityDistribution,
@@ -108,6 +108,8 @@ async function fetchAll(opts?: { type?: 'PLUGIN' | 'SKILL' }) {
     // 防止上一次取消某个系列后下次切换类型还残留旧状态。
     invokeSeriesVisible.invokeCount = true
     invokeSeriesVisible.userCount = true
+    // 安装趋势：默认显示「安装数量」柱子
+    installSeriesVisible.value = true
     // 安装分布：默认显示「安装人数」柱（与参考图默认一致）
     distributionInstallVisible.value = true
     await nextTick()
@@ -134,11 +136,17 @@ function applyRange(days: 7 | 30 | 90) {
   void fetchAll()
 }
 
-/** 清除时间约束 */
-function clearTime() {
+/** 手动选择日期：退出快捷档（近 7/30/90 日）高亮，保留所选日期 */
+function onCustomDate() {
+  filters.rangeDays = null
+}
+
+/** 重置：清空时间筛选（快捷档 + 自定义日期）并重新查询 */
+function resetTime() {
   filters.rangeDays = null
   filters.startTime = ''
   filters.endTime = ''
+  void fetchAll()
 }
 
 /** 进入明细页：携带当前筛选 */
@@ -224,16 +232,25 @@ function renderTopChart(items: { name: string; invokeCount: number; userCount: n
   }))
 }
 
-/** 安装趋势（仅柱状单系列，去掉增长率折线） */
+/** 安装趋势最近一次数据（用于切换 series 显隐时重画不重新拉接口） */
+const lastInstallTrendItems = ref<{ date: string; installCount?: number }[]>([])
+/** 安装趋势：自定义图例 series 显隐状态（中部"安装数量"按钮控制，点一次空，再点恢复） */
+const installSeriesVisible = ref(true)
+
+/** 安装趋势（柱状单系列，去掉增长率折线） */
 function renderInstallTrendChart(items: { date: string; installCount?: number }[]) {
+  lastInstallTrendItems.value = items
   if (!installTrendChart && installTrendChartRef.value) {
     installTrendChart = echarts.init(installTrendChartRef.value)
   }
   if (!installTrendChart) return
   const dates = items.map((it) => it.date.slice(5))
+  // 显隐切换：data: [] 是 ECharts 唯一能真隐藏 series 的方式（series.show:false 在 bar 上也不生效，跟之前修复的 line 同理）
+  const dataArr = installSeriesVisible.value ? items.map((it) => it.installCount ?? 0) : []
   installTrendChart.setOption({
     tooltip: { trigger: 'axis' },
-    // grid.left 加宽，用于容纳左侧 Y 轴的"数量"名称
+    legend: { show: false },
+    // grid.left 加宽，用于容纳左侧 Y 轴的"安装数量"名称
     grid: { left: 64, right: 24, top: 24, bottom: 30 },
     xAxis: {
       type: 'category',
@@ -245,7 +262,8 @@ function renderInstallTrendChart(items: { date: string; installCount?: number }[
     yAxis: [
       {
         type: 'value',
-        name: '数量',
+        // Y 轴名称与 series name、图例文案统一为「安装数量」，避免笼统的「数量」引发歧义
+        name: '安装数量',
         position: 'left',
         // nameLocation: 'middle' 让名称垂直居中显示在 Y 轴中部（最常见的样式）
         // nameGap 控制名称与轴的距离，避免被裁剪
@@ -262,11 +280,23 @@ function renderInstallTrendChart(items: { date: string; installCount?: number }[
       {
         name: '安装数量',
         type: 'bar',
-        data: items.map((it) => it.installCount ?? 0),
+        data: dataArr,
         barWidth: 22,
         itemStyle: { color: chartTheme.value.primary, borderRadius: [4, 4, 0, 0] },
       },
     ],
+  })
+}
+
+/** 安装趋势：点击中部"安装数量"按钮，patch series.data 切换柱子显隐 */
+function toggleInstallSeries() {
+  installSeriesVisible.value = !installSeriesVisible.value
+  if (!installTrendChart || lastInstallTrendItems.value.length === 0) return
+  const dataArr = installSeriesVisible.value
+    ? lastInstallTrendItems.value.map((it) => it.installCount ?? 0)
+    : []
+  installTrendChart.setOption({
+    series: [{ name: '安装数量', data: dataArr }],
   })
 }
 
@@ -283,13 +313,27 @@ function renderInvokeTrendChart(items: { date: string; invokeCount?: number; use
   renderInvokeTrendChartWithVisibility(items)
 }
 
-/** 使用趋势：点击自定义图例切换系列显隐 */
+/** 使用趋势：点击自定义图例切换系列显隐（patch series.data 为空数组，确保 line + areaStyle 真的隐藏）
+ *  之前用 `series.show` 在 line + area 组合下 ECharts 没真隐藏（getOption 写入成功但视觉残留），
+ *  改用 `data:[]` 强制清空：data 为 [] 时 series 完全不画。 */
 function toggleInvokeSeries(key: 'invokeCount' | 'userCount') {
   invokeSeriesVisible[key] = !invokeSeriesVisible[key]
-  // 直接用最近一次数据重渲，并传入完整 series + visibility。
-  // 用 notMerge 强制覆盖，避免 merge 模式下旧 series 中残留的 show 把切换结果吞掉。
-  if (lastInvokeTrendItems.value.length === 0) return
-  renderInvokeTrendChartWithVisibility(lastInvokeTrendItems.value)
+  if (!invokeTrendChart || !lastInvokeTrendItems.value.length) return
+  const items = lastInvokeTrendItems.value
+  invokeTrendChart.setOption({
+    series: [
+      {
+        name: '调用次数',
+        // data 为空数组时 series 不渲染，等价"隐藏"
+        data: invokeSeriesVisible.invokeCount ? items.map((it) => it.invokeCount ?? 0) : [],
+      },
+      {
+        // name 必须与 renderInvokeTrendChartWithVisibility 中的 series name 一致，否则 patch 匹配不到
+        name: '使用用户数',
+        data: invokeSeriesVisible.userCount ? items.map((it) => it.userCount ?? 0) : [],
+      },
+    ],
+  })
 }
 
 /** 使用趋势：根据 visibility 渲染完整 series（与 renderInvokeTrendChart 等价结构，但接受显隐控制） */
@@ -327,7 +371,9 @@ function renderInvokeTrendChartWithVisibility(
         },
         {
           type: 'value',
-          name: '用户数',
+          // 右轴口径：调用日志去重用户数（invoke_log），即「使用过的人数」，
+          // 与「本地安装分布」的「安装用户数」是两个不同口径，命名上必须区分开。
+          name: '使用用户数',
           position: 'right',
           nameLocation: 'middle',
           nameGap: 40,
@@ -361,7 +407,7 @@ function renderInvokeTrendChartWithVisibility(
           data: items.map((it) => it.invokeCount ?? 0),
         },
         {
-          name: '用户数',
+          name: '使用用户数',
           type: 'line',
           show: invokeSeriesVisible.userCount,
           yAxisIndex: 1,
@@ -373,6 +419,15 @@ function renderInvokeTrendChartWithVisibility(
             color: 'transparent',
             borderColor: chartTheme.value.accent,
             borderWidth: 2,
+          },
+          // 用户数曲线下方也加渐变阴影，跟调用次数视觉对称。
+          // accent 是用户数系列对应的深蓝色；用 accent+88(53%透明) 起步比调用次数的 primary2+aa(67%)更浅，
+          // 避免双层阴影叠加后整体偏深、压住底层图。
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: chartTheme.value.accent + '55' },
+              { offset: 1, color: chartTheme.value.accent + '00' },
+            ]),
           },
           data: items.map((it) => it.userCount ?? 0),
         },
@@ -390,9 +445,11 @@ const lastDistributionBuckets = ref<
 const distributionInstallVisible = ref(true)
 
 /** 安装分布：INSTALL_DIST（区间柱状图）/ INSTALL_TREND（时间折线图）
- *  - INSTALL_DIST: X=安装数量区间，Y=「用户数」，柱子按 installCount（图例按钮"安装人数"控制 series.show）
- *  - INSTALL_TREND: X=日期，Y=「安装用户数」，曲线按 userCount（图例按钮"安装用户数"控制 series.show）
- *  两种模式共用同一实例，按 metric 切换图表类型 + Y 轴名 + 图例按钮文字。
+ *  两种模式 Y 轴统一为「安装用户数」（已去重）：
+ *  - INSTALL_DIST: X=安装数量区间，Y=落在该区间的去重用户数
+ *  - INSTALL_TREND: X=日期，Y=当日安装成功去重用户数（后端取 installUserCount，
+ *    不是调用用户数；installCount 仅在 tooltip 作为辅助信息）
+ *  早期版本 INSTALL_DIST 画的是 installCount（各能力项安装次数加总），既不是人数也不是台数。
  */
 function renderDistributionChart(
   buckets: { label: string; userCount: number; installCount?: number }[],
@@ -405,13 +462,10 @@ function renderDistributionChart(
   if (!distributionChart) return
 
   const isTrend = metric === 'INSTALL_TREND'
-  // INSTALL_DIST：data=installCount（图例按钮"安装人数"，Y 轴 name "用户数"）
-  // INSTALL_TREND：data=userCount（图例按钮"安装用户数"，Y 轴 name "安装用户数"）
-  const seriesName = isTrend ? '安装用户数' : '安装人数'
-  const yAxisName = isTrend ? '安装用户数' : '用户数'
-  const data = isTrend
-    ? buckets.map((b) => b.userCount)
-    : buckets.map((b) => b.installCount ?? 0)
+  // 两种模式一律画 userCount（安装成功去重用户数），语义与 Y 轴名称一致
+  const seriesName = '安装用户数'
+  const yAxisName = '安装用户数'
+  const data = buckets.map((b) => b.userCount)
 
   distributionChart.setOption(
     isTrend
@@ -442,7 +496,6 @@ function renderDistributionChart(
             {
               name: seriesName,
               type: 'line',
-              show: distributionInstallVisible.value,
               smooth: true,
               symbol: 'circle',
               symbolSize: 6,
@@ -489,7 +542,6 @@ function renderDistributionChart(
             {
               name: seriesName,
               type: 'bar',
-              show: distributionInstallVisible.value,
               barWidth: 22,
               data,
               itemStyle: {
@@ -507,11 +559,21 @@ function renderDistributionChart(
   )
 }
 
-/** 安装分布：点击中部"安装人数"按钮，切换 series 显隐 */
+/** 安装分布：点击中部"安装人数"按钮，patch series.data 为空数组（show:false 在 bar 上同样不可靠）
+ *  data=[] 是 ECharts 唯一真的能彻底隐藏柱子的方式。 */
 function toggleDistributionInstall() {
   distributionInstallVisible.value = !distributionInstallVisible.value
-  if (lastDistributionBuckets.value.length === 0) return
-  renderDistributionChart(lastDistributionBuckets.value, distributionMetric.value)
+  if (!distributionChart || !lastDistributionBuckets.value.length) return
+  const buckets = lastDistributionBuckets.value
+  distributionChart.setOption({
+    series: [
+      {
+        // name 必须与 renderDistributionChart 中的 seriesName 完全一致，否则 patch 匹配不到该 series
+        name: '安装用户数',
+        data: distributionInstallVisible.value ? buckets.map((b) => b.userCount) : [],
+      },
+    ],
+  })
 }
 
 /** TOP10 指标切换 */
@@ -542,17 +604,55 @@ function badgeClass(rank: number): string {
 function fmtNumber(n?: number) {
   return n == null ? '-' : n.toLocaleString('zh-CN')
 }
-function fmtPercent(n?: number) {
-  return n == null ? '-' : `${n.toFixed(1)}%`
+function fmtPercent(n?: number | null) {
+  if (n == null) return '-'
+  // 安装成功率等百分比防御性封顶：后端公式已保证 0~100，此处兜底避免异常数据 >100%（如历史 200% 问题）
+  const v = Math.min(100, Math.max(0, n))
+  return `${v.toFixed(1)}%`
 }
-function deltaText(n?: number, unit = '') {
-  if (n == null) return ''
+/**
+ * 环比文案。上期为 0 时后端返回 null（无法计算增长率），显示「新增」而不是 0.0%
+ * —— 早期版本返回 0.0，会把「上周 0 次、本周 50 次」显示成持平。
+ */
+function deltaText(n?: number | null, unit = '') {
+  if (n == null) return '新增'
   return `${n > 0 ? '+' : ''}${n.toFixed(1)}${unit}`
 }
-function deltaTone(n?: number) {
-  if (n == null) return ''
+/** 百分点差文案：安装成功率这类本身就是百分比的指标，用「+1.4 个百分点」而非相对增长率 */
+function deltaPointText(n?: number | null) {
+  if (n == null) return '新增'
+  if (n === 0) return '持平'
+  return `${n > 0 ? '+' : ''}${n.toFixed(1)} 个百分点`
+}
+function deltaTone(n?: number | null) {
+  if (n == null) return 'up'
   return n >= 0 ? 'up' : 'down'
 }
+
+/**
+ * 对比期文案：跟随所选统计周期动态变化。
+ * 早期版本恒写「上周」，选 30/90 天或自定义区间时会误导。
+ * 自定义区间展示实际对比窗口（上一等长紧邻窗口），明确与所选时间同步。
+ */
+function shiftDays(iso: string, delta: number): string {
+  const d = new Date(iso + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + delta)
+  return d.toISOString().slice(0, 10)
+}
+const periodLabel = computed(() => {
+  if (filters.rangeDays === 7) return '上周'
+  if (filters.rangeDays === 30) return '上月'
+  if (filters.rangeDays === 90) return '上季度'
+  if (filters.startTime && filters.endTime) {
+    const start = new Date(filters.startTime + 'T00:00:00Z')
+    const end = new Date(filters.endTime + 'T00:00:00Z')
+    const len = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000) + 1)
+    const prevEnd = shiftDays(filters.startTime, -1)
+    const prevStart = shiftDays(prevEnd, -(len - 1))
+    return `${prevStart.slice(5)}~${prevEnd.slice(5)}`
+  }
+  return '上一周期'
+})
 
 /** 自适应窗口 */
 function resizeCharts() {
@@ -636,7 +736,7 @@ function refreshHandler() {
           placeholder="开始日期"
           value-format="YYYY-MM-DD"
           style="width: 140px"
-          @change="clearTime"
+          @change="onCustomDate"
         />
         <span class="sep">至</span>
         <el-date-picker
@@ -645,21 +745,18 @@ function refreshHandler() {
           placeholder="结束日期"
           value-format="YYYY-MM-DD"
           style="width: 140px"
-          @change="clearTime"
+          @change="onCustomDate"
         />
         <el-button-group class="shortcut-group">
           <el-button
-            size="small"
             :type="filters.rangeDays === 7 ? 'primary' : 'default'"
             @click="applyRange(7)"
           >近 7 日</el-button>
           <el-button
-            size="small"
             :type="filters.rangeDays === 30 ? 'primary' : 'default'"
             @click="applyRange(30)"
           >近 30 日</el-button>
           <el-button
-            size="small"
             :type="filters.rangeDays === 90 ? 'primary' : 'default'"
             @click="applyRange(90)"
           >近 90 日</el-button>
@@ -669,17 +766,27 @@ function refreshHandler() {
         </el-select>
         <el-input v-model="filters.name" :placeholder="`输入${typeLabel}名称`" clearable style="width: 180px" @keyup.enter="onQuery" />
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
+        <el-button :icon="Refresh" @click="resetTime">重置</el-button>
       </div>
     </section>
 
     <section class="overview-grid">
       <article class="metric-card" :style="{ '--accent': chartTheme.primary }">
-        <div class="metric-head">{{ typeLabel }}数量</div>
+        <div
+          class="metric-head"
+          :title="`统计周期内「有效」${typeLabel}数：存在用户已安装成功且未卸载`"
+        >{{ typeLabel }}数量</div>
         <div class="metric-value">{{ fmtNumber(overview?.count) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.weekRatio)">
-          <span class="arrow">{{ (overview?.weekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.weekRatio, '%') }}
-          <span class="metric-period">较上周新增</span>
+          <template v-if="overview?.weekRatio != null">
+            <span class="arrow">{{ (overview?.weekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaText(overview?.weekRatio, '%') }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">⚡</span>
       </article>
@@ -688,9 +795,15 @@ function refreshHandler() {
         <div class="metric-head">安装次数</div>
         <div class="metric-value">{{ fmtNumber(overview?.installCount) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.installWeekRatio)">
-          <span class="arrow">{{ (overview?.installWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.installWeekRatio, '%') }}
-          <span class="metric-period">较上周新增</span>
+          <template v-if="overview?.installWeekRatio != null">
+            <span class="arrow">{{ (overview?.installWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaText(overview?.installWeekRatio, '%') }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">⬇</span>
       </article>
@@ -699,20 +812,32 @@ function refreshHandler() {
         <div class="metric-head">调用次数</div>
         <div class="metric-value">{{ fmtNumber(overview?.invokeCount) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.invokeWeekRatio)">
-          <span class="arrow">{{ (overview?.invokeWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.invokeWeekRatio, '%') }}
-          <span class="metric-period">较上周新增</span>
+          <template v-if="overview?.invokeWeekRatio != null">
+            <span class="arrow">{{ (overview?.invokeWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaText(overview?.invokeWeekRatio, '%') }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">⚡</span>
       </article>
 
       <article class="metric-card" :style="{ '--accent': chartTheme.primary }">
-        <div class="metric-head">安装成功率</div>
+        <div class="metric-head" title="整体安装成功率：安装成功次数 ÷ 安装操作次数">整体安装成功率</div>
         <div class="metric-value">{{ fmtPercent(overview?.useRatio) }}</div>
         <div class="metric-delta" :class="deltaTone(overview?.useRatioWeekRatio)">
-          <span class="arrow">{{ (overview?.useRatioWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
-          {{ deltaText(overview?.useRatioWeekRatio, '%') }}
-          <span class="metric-period">{{ (overview?.useRatioWeekRatio ?? 0) >= 0 ? '较上周上升' : '较上周下降' }}</span>
+          <template v-if="overview?.useRatioWeekRatio != null">
+            <span class="arrow">{{ (overview?.useRatioWeekRatio ?? 0) >= 0 ? '↗' : '↘' }}</span>
+            {{ deltaPointText(overview?.useRatioWeekRatio) }}
+            <span class="metric-period">较{{ periodLabel }}</span>
+          </template>
+          <template v-else>
+            <span class="metric-period">较{{ periodLabel }}</span>
+            新增
+          </template>
         </div>
         <span class="card-icon">✓</span>
       </article>
@@ -748,6 +873,7 @@ function refreshHandler() {
               {{ fmtNumber(row.value) }}
             </div>
           </div>
+          <div v-if="topOverlayRows.length === 0" class="top-empty">暂无数据</div>
         </div>
       </article>
 
@@ -755,6 +881,21 @@ function refreshHandler() {
         <header class="chart-header">
           <span class="chart-title">{{ typeLabel }}安装趋势</span>
         </header>
+        <!-- 自定义图例：中部"安装数量"按钮，点击切换柱子显隐 -->
+        <div class="install-legend" role="group" aria-label="安装趋势图例">
+          <button
+            type="button"
+            class="legend-item"
+            :class="{ off: !installSeriesVisible }"
+            :aria-pressed="installSeriesVisible"
+            @click="toggleInstallSeries"
+          >
+            <svg viewBox="0 0 16 12" width="16" height="12" aria-hidden="true">
+              <rect x="1" y="2" width="14" height="8" rx="2" :fill="chartTheme.primary" />
+            </svg>
+            <span>安装数量</span>
+          </button>
+        </div>
         <div ref="installTrendChartRef" class="chart-body" />
       </article>
 
@@ -790,7 +931,7 @@ function refreshHandler() {
               <circle cx="12" cy="6" r="3.5" fill="#ffffff" :stroke="chartTheme.accent" stroke-width="1.5" />
               <line x1="16" y1="6" x2="24" y2="6" :stroke="chartTheme.accent" stroke-width="1.5" stroke-linecap="round" />
             </svg>
-            <span>用户数</span>
+            <span>使用用户数</span>
           </button>
         </div>
         <div ref="invokeTrendChartRef" class="chart-body" />
@@ -849,7 +990,7 @@ function refreshHandler() {
                 stroke-linecap="round"
               />
             </svg>
-            <span>{{ distributionMetric === 'INSTALL_TREND' ? '安装用户数' : '安装人数' }}</span>
+            <span>安装用户数</span>
           </button>
         </div>
         <div ref="distributionChartRef" class="chart-body" />
@@ -917,7 +1058,8 @@ function refreshHandler() {
 }
 .filter-label { color: #4b5563; font-size: 13px; }
 .sep { color: #9ca3af; }
-.shortcut-group .el-button { padding: 5px 12px; }
+/* 快捷档与其他筛选控件统一默认尺寸（32px），不再压缩 padding，保证整行高度一致 */
+.shortcut-group .el-button { padding: 8px 15px; }
 
 /* 指标卡 */
 .overview-grid {
@@ -1020,6 +1162,15 @@ function refreshHandler() {
   padding: 0 0 6px;
 }
 
+/* 安装趋势：复用 legend-item 视觉，"安装数量"按钮控制柱状图 series 显隐 */
+.install-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 0 0 6px;
+}
+
 /* TOP10 图表：左侧名次胶囊列 + 名称，右侧右对齐数值列 */
 .top-chart-wrap {
   position: relative;
@@ -1052,6 +1203,15 @@ function refreshHandler() {
 .top-value-overlay {
   right: 14px;
   width: 78px;
+}
+.top-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+  font-size: 13px;
 }
 .top-rank-row,
 .top-value-row {

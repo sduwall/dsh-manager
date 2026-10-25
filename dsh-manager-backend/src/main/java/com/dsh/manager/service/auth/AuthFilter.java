@@ -17,7 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * 鉴权过滤器：拦截 {@code /api/v1/client/**}，校验共享 Token（{@code Authorization: Bearer <token>}）。
+ * 鉴权过滤器：拦截 {@code /api/v1/client/**}、{@code /api/v1/capability/**} 与 {@code /api/v1/track**}，
+ * 校验共享 Token（{@code Authorization: Bearer <token>}）。
  *
  * <p>鉴权失败返回业务码 40101（HTTP 200 + JSON，与上报响应结构一致）；
  * 通过即放行，不携带任何鉴权上下文（token 为共享固定值，不绑定客户端身份）。
@@ -27,16 +28,24 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class AuthFilter extends OncePerRequestFilter {
 
-    private static final String PROTECTED_PREFIX = "/api/v1/client/";
+    private static final String[] PROTECTED_PREFIXES = {"/api/v1/client/", "/api/v1/capability/", "/api/v1/track"};
 
     private final TokenAuthProvider tokenAuthProvider;
     private final ObjectMapper objectMapper;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        // 仅保护 /api/v1/client/**（上报与查询接口）
+        // 仅保护上报/查询/能力分析接口；其余路径（如 /api/v1/auth/**）不拦截
         String uri = request.getRequestURI();
-        return uri == null || !uri.startsWith(PROTECTED_PREFIX);
+        if (uri == null) {
+            return true;
+        }
+        for (String prefix : PROTECTED_PREFIXES) {
+            if (uri.startsWith(prefix)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
