@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 客户端管控台 - 全量建表脚本（最终态）
 -- 生成方式：本地库 SHOW CREATE TABLE 导出，仅含最终状态，无中间演进
--- 数据库：MySQL 8.0（InnoDB / utf8mb4）
+-- 数据库：MySQL 5.7.28（InnoDB / utf8mb4）
 -- 用途：新环境直接逐条拷贝执行即可建出完整库表及初始化数据；全脚本幂等可重复执行
 -- 说明：
 --   1) 所有 CREATE 均带 IF NOT EXISTS，已存在的表会被跳过；
@@ -118,6 +118,36 @@ CREATE TABLE IF NOT EXISTS `tbl_release_note` (
   KEY `idx_dsh_enabled_status` (`is_enabled`,`dsh_status`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='版本发布说明表(设置-版本情况)';
 
+-- 版本发布说明样例（原 Flyway V6 种子；迁移至本脚本自包含，幂等可重复执行）
+INSERT IGNORE INTO `tbl_release_note`
+    (dsh_version, dsh_title, release_date, dsh_content_md, dsh_status, publish_time, is_enabled, create_by, update_by, create_time, update_time)
+SELECT
+    '0.3.10',
+    '设置模块与稳定性更新',
+    '2026-09-01',
+    CONCAT(
+        '## 新增功能\n',
+        '- 新增【设置】模块，支持提交意见反馈（5 档星级评分 + 建议描述）\n',
+        '- 新增【版本情况】模块，按版本展示更新内容，区分新增功能、修复、其他变动\n',
+        '- 版本内容支持 Markdown 编写，前端与客户端均渲染为格式化内容\n',
+        '\n',
+        '## 修复\n',
+        '- 修复会话列表在租户筛选下分页跳页后条件丢失的问题\n',
+        '- 修复心跳超时兜底偶发把已关闭会话误置为 TIMEOUT 的问题\n',
+        '- 修复模型管理编辑生效时间区间后列表未及时刷新的问题\n',
+        '\n',
+        '## 其他变动\n',
+        '- 在线监控默认轮询间隔调整为 30 秒，支持手动暂停\n',
+        '- 版本分布统计图例交互优化，支持点击图例隐藏对应版本\n'
+    ),
+    'PUBLISHED',
+    '2026-09-01 18:00:00',
+    1,
+    'system',
+    'system',
+    NOW(),
+    NOW();
+
 -- ---------------------------------------------------------------------
 -- tbl_feedback
 -- ---------------------------------------------------------------------
@@ -180,6 +210,10 @@ CREATE TABLE IF NOT EXISTS `tbl_api_rate_limit_setting` (
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全局限流兜底设置(单行)';
+
+-- 限流兜底设置种子（单行 id=1；原 20260901/tables.sql 种子，迁移至本脚本自包含，幂等可重复执行）
+INSERT IGNORE INTO `tbl_api_rate_limit_setting` (`id`, `dsh_fallback`, `dsh_node_count`)
+VALUES (1, 'DB', 1);
 
 -- ---------------------------------------------------------------------
 -- tbl_api_rate_limit_counter
@@ -246,7 +280,6 @@ CREATE TABLE IF NOT EXISTS `tbl_track_consumer_offset` (
   `consumer_name` varchar(64) NOT NULL COMMENT '消费任务名，主键',
   `last_read_id` bigint(20) NOT NULL DEFAULT '0' COMMENT '已消费到的 tbl_track_events.id',
   `last_run_time` datetime DEFAULT NULL COMMENT '上次消费时间',
-  `remark` varchar(255) DEFAULT NULL COMMENT '备注',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`consumer_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='埋点消费位点（断点续消费）';
@@ -255,10 +288,10 @@ CREATE TABLE IF NOT EXISTS `tbl_track_consumer_offset` (
 -- 埋点初始化数据（事件配置 + 消费位点；INSERT 均 ON DUPLICATE KEY，幂等可重复执行）
 -- 与建表配套：tbl_track_config / tbl_track_consumer_offset
 -- ---------------------------------------------------------------------
-INSERT INTO `tbl_track_consumer_offset` (`consumer_name`, `last_read_id`, `remark`)
-VALUES ('capability_dashboard', 0, '技能/插件埋点解析入库任务（写回 tbl_plugin_*/tbl_skill_*）'),
-       ('feedback_collect', 0, '用户反馈埋点解析入库任务（写回 tbl_feedback）')
-ON DUPLICATE KEY UPDATE `remark` = VALUES(`remark`);
+INSERT INTO `tbl_track_consumer_offset` (`consumer_name`, `last_read_id`)
+VALUES ('capability_dashboard', 0),
+       ('feedback_collect', 0)
+ON DUPLICATE KEY UPDATE `last_read_id` = VALUES(`last_read_id`);
 
 INSERT INTO `tbl_track_config` (`app_id`, `dsh_event`, `event_desc`, `enabled`, `sample_rate`, `allow_dimensions`)
 VALUES
@@ -303,6 +336,21 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_info` (
   UNIQUE KEY `uk_name_code` (`cap_name`,`cap_code`),
   KEY `idx_cap_code` (`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件原信息（基础信息）';
+
+-- 插件原信息种子（原 Flyway V10 种子；迁移至本脚本自包含，幂等可重复执行）
+INSERT IGNORE INTO `tbl_plugin_info` (`cap_code`, `cap_name`, `cap_version`, `cap_description`) VALUES
+('cap-plugin-01','安全扫描',   '2.3.1','终端安全漏洞与基线扫描'),
+('cap-plugin-02','文件加密',   '1.8.0','敏感文件透明加密与权限管控'),
+('cap-plugin-03','屏幕水印',   '3.0.2','屏幕动态水印防截屏泄露'),
+('cap-plugin-04','远程协助',   '2.1.5','远程桌面协助与审计'),
+('cap-plugin-05','打印管控',   '1.4.0','打印行为管控与水印'),
+('cap-plugin-06','外设管控',   '2.0.1','U 盘等外设接入管控'),
+('cap-plugin-07','流量审计',   '1.6.3','网络流量审计与告警'),
+('cap-plugin-08','病毒查杀',   '4.2.0','实时病毒查杀引擎'),
+('cap-plugin-09','漏洞修复',   '2.5.4','系统漏洞检测与修复'),
+('cap-plugin-10','合规基线',   '1.2.2','等保合规基线核查'),
+('cap-plugin-11','数据防泄',   '3.1.0','DLP 数据防泄露'),
+('cap-plugin-12','终端防火墙', '2.2.1','主机级防火墙策略');
 
 -- ---------------------------------------------------------------------
 -- tbl_plugin_install_log
@@ -400,6 +448,21 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_info` (
   UNIQUE KEY `uk_name_code` (`cap_name`,`cap_code`),
   KEY `idx_cap_code` (`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能原信息（基础信息）';
+
+-- 技能原信息种子（原 Flyway V10 种子；迁移至本脚本自包含，幂等可重复执行）
+INSERT IGNORE INTO `tbl_skill_info` (`cap_code`, `cap_name`, `cap_version`, `cap_description`) VALUES
+('cap-skill-01','智能问答', '1.0.0','基于知识库的智能问答'),
+('cap-skill-02','文档总结', '1.0.0','长文档自动摘要'),
+('cap-skill-03','代码生成', '1.0.0','辅助代码生成与补全'),
+('cap-skill-04','语音转写', '1.0.0','语音实时转写文字'),
+('cap-skill-05','图片识别', '1.0.0','图像内容识别理解'),
+('cap-skill-06','翻译助手', '1.0.0','多语种文本翻译'),
+('cap-skill-07','会议纪要', '1.0.0','会议语音转纪要'),
+('cap-skill-08','知识检索', '1.0.0','企业知识库检索'),
+('cap-skill-09','流程审批', '1.0.0','审批流程自动化'),
+('cap-skill-10','报表生成', '1.0.0','数据报表自动生成'),
+('cap-skill-11','邮件草拟', '1.0.0','邮件智能草拟'),
+('cap-skill-12','日程安排', '1.0.0','智能日程编排');
 
 -- ---------------------------------------------------------------------
 -- tbl_skill_install_log

@@ -31,11 +31,12 @@ mybatis-plus:
 
 # ===== 日志 =====
 # 日志格式为纯文本（无颜色），含 traceId：[traceId=xxx]，由 TraceIdFilter 写入 MDC
-# charset 默认 UTF-8；Windows 控制台若乱码，可 chcp 65001 + -Dfile.encoding=UTF-8，
-# 或改 logging.charset.console: GBK（文件日志仍保持 UTF-8）
+# 控制台字符集：不在此写死，由 logback-spring.xml 按 profile 自动选择——
+#   dev/prod -> UTF-8（Linux 服务器终端），local/default -> GBK（Windows 开发机 GBK 终端），
+#   从而中文不乱码。如需强制覆盖，启动加 -DCONSOLE_CHARSET=xxx。
+# 文件日志始终 UTF-8，不受控制台字符集影响。
 logging:
   charset:
-    console: UTF-8
     file: UTF-8
   level:
     root: INFO
