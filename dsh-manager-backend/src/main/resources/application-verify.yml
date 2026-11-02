@@ -1,0 +1,7 @@
+# 临时验证用 profile：让应用启动时自带执行 db/V12 建表脚本（IF NOT EXISTS，幂等），
+# 避免手动触碰数据库凭据。仅用于本地端到端联调；验证后可删除本文件。
+spring:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/V12__create_config_sync.sql
