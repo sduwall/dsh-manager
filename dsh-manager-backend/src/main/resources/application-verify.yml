@@ -4,4 +4,4 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/V12__create_config_sync.sql
+      schema-locations: classpath:db/V12__create_config_sync.sql,classpath:db/V13__create_plugin_catalog.sql
