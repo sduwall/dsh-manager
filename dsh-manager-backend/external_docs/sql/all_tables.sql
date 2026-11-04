@@ -543,3 +543,73 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_client_usage` (
   UNIQUE KEY `uk_client_cap` (`client_id`,`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能客户端当前在用/调用快照';
 
+
+-- ---------------------------------------------------------------------
+-- tbl_config_sync（客户端配置云同步，仅存密文，服务端不解密）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_config_sync` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `client_id` varchar(64) NOT NULL,
+  `device_id` varchar(128) NOT NULL,
+  `algorithm` varchar(32) NOT NULL,
+  `nonce` varchar(256) NOT NULL,
+  `cipher_text` mediumtext NOT NULL,
+  `version` varchar(16) NOT NULL,
+  `create_time` datetime NOT NULL,
+  `update_time` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_client_device` (`client_id`,`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端配置云同步（仅存密文，服务端不解密）';
+
+-- ---------------------------------------------------------------------
+-- tbl_plugin_catalog（插件/技能/Recipe 市场目录，运营可维护）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_plugin_catalog` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `cap_code` varchar(64) NOT NULL COMMENT '能力唯一码，如 dsh-wall-notifier（与上报 capCode 对应）',
+  `name` varchar(128) NOT NULL,
+  `description` varchar(512) DEFAULT '' COMMENT '一句话简介',
+  `cap_type` varchar(16) NOT NULL DEFAULT 'PLUGIN' COMMENT 'PLUGIN / SKILL / RECIPE',
+  `version` varchar(32) NOT NULL DEFAULT '1.0.0',
+  `author` varchar(64) DEFAULT '' COMMENT '维护者',
+  `download_url` varchar(512) DEFAULT '' COMMENT '获取地址（git / npm / 市场详情页）',
+  `install_spec` varchar(255) DEFAULT '' COMMENT '可安装的 pnpm 依赖规格（npm 包名 / git+URL#path:子目录 / file:路径）；为空=不可一键安装',
+  `install_method` varchar(32) DEFAULT 'market' COMMENT 'market / npm / git / manual / server（server=由管控端存储分发）',
+  `tags` varchar(255) DEFAULT '' COMMENT '逗号分隔标签',
+  `cover` varchar(512) DEFAULT '' COMMENT '封面图 URL',
+  `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `create_time` datetime NOT NULL,
+  `update_time` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cap_code` (`cap_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件/技能/Recipe 市场目录（运营可维护，服务端不自动改）';
+
+-- ---------------------------------------------------------------------
+-- tbl_plugin_setting（插件分发设置：源 registry 基址 / 本地存储根目录）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_plugin_setting` (
+  `setting_key` varchar(64) NOT NULL COMMENT '设置键',
+  `setting_value` varchar(512) DEFAULT '' COMMENT '设置值',
+  `remark` varchar(255) DEFAULT '' COMMENT '说明',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`setting_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件分发设置（源地址/存储路径）';
+
+-- ---------------------------------------------------------------------
+-- tbl_plugin_package（插件包本地存储元数据：落盘路径 + SHA-256）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_plugin_package` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `cap_code` varchar(128) NOT NULL,
+  `version` varchar(64) NOT NULL,
+  `file_name` varchar(255) NOT NULL,
+  `storage_path` varchar(512) NOT NULL,
+  `size_bytes` bigint(20) DEFAULT '0',
+  `checksum` varchar(128) DEFAULT '' COMMENT 'SHA-256',
+  `source_type` varchar(32) DEFAULT 'upload' COMMENT 'upload/mirror',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cap_ver` (`cap_code`,`version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件包本地存储元数据';

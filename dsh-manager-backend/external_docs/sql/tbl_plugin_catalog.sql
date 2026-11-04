@@ -1,5 +1,8 @@
 -- C3 收尾：真·可安装市场目录表（运营可维护的静态数据源）。
--- 与 V13__create_plugin_catalog.sql 内容一致，供手动执行（无 Flyway/Liquibase 时的手写迁移）。
+-- 与 V13__create_plugin_catalog.sql + V14__catalog_install_spec.sql 内容一致，供手动执行（无 Flyway/Liquibase 时的手写迁移）。
+-- 适用环境：dev / prod（这两个 profile 不启用 spring.sql.init，建表全靠本目录脚本）。
+-- 幂等性：CREATE TABLE 带 IF NOT EXISTS；种子用 INSERT IGNORE（只补缺失行）；
+--   install_spec 的修正以「仅当仍是旧错值」为条件，可在任意时刻重复执行。
 CREATE TABLE IF NOT EXISTS tbl_plugin_catalog (
     id              BIGINT        NOT NULL AUTO_INCREMENT,
     cap_code        VARCHAR(64)   NOT NULL COMMENT '能力唯一码，如 dsh-wall-notifier（与上报 capCode 对应）',
@@ -9,7 +12,8 @@ CREATE TABLE IF NOT EXISTS tbl_plugin_catalog (
     version         VARCHAR(32)   NOT NULL DEFAULT '1.0.0',
     author          VARCHAR(64)   DEFAULT '' COMMENT '维护者',
     download_url    VARCHAR(512)  DEFAULT '' COMMENT '获取地址（git / npm / 市场详情页）',
-    install_method  VARCHAR(32)   DEFAULT 'market' COMMENT 'market / npm / git / manual',
+    install_spec    VARCHAR(255)  DEFAULT '' COMMENT '可安装的 pnpm 依赖规格（npm 包名 / git+URL#path:子目录 / file:路径）；为空=不可一键安装',
+    install_method  VARCHAR(32)   DEFAULT 'market' COMMENT 'market / npm / git / manual / server（server=由管控端存储分发）',
     tags            VARCHAR(255)  DEFAULT '' COMMENT '逗号分隔标签',
     cover           VARCHAR(512)  DEFAULT '' COMMENT '封面图 URL',
     status          TINYINT       NOT NULL DEFAULT 1 COMMENT '1=上架 0=下架',
@@ -19,21 +23,41 @@ CREATE TABLE IF NOT EXISTS tbl_plugin_catalog (
     UNIQUE KEY uk_cap_code (cap_code)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '插件/技能/Recipe 市场目录（运营可维护，服务端不自动改）';
 
-INSERT INTO tbl_plugin_catalog (cap_code, name, description, cap_type, version, author, download_url, install_method, tags, cover, status, create_time, update_time)
+-- 种子数据：仅补齐缺失的条目，绝不覆盖运营已在管控端修改过的行。
+INSERT IGNORE INTO tbl_plugin_catalog (cap_code, name, description, cap_type, version, author, download_url, install_method, tags, cover, status, create_time, update_time)
 VALUES
 ('dsh-wall-notifier', 'Wall 通知中心', '多通道通知（SMTP / 飞书 / HTTP / IM webhook），覆盖 login、heartbeat、close、failure 事件。', 'PLUGIN', '1.0.0', 'walls', 'https://gitee.com/sduwall/dsh-plugins-public', 'git', 'notification,email,feishu', '', 1, NOW(), NOW()),
 ('dsh-client-info', '客户端信息上报', '采集并上报客户端环境信息，lazy 加载 notifier，覆盖登录/心跳/退出/失败通知事件。', 'PLUGIN', '1.0.0', 'walls', 'https://gitee.com/sduwall/dsh-plugins-public', 'git', 'telemetry,client-info', '', 1, NOW(), NOW()),
 ('dsh-auto-backup', '配置自动备份', '示例 Recipe：定时把当前 dsh 配置打包备份到本地指定目录。', 'RECIPE', '0.1.0', 'walls', 'https://gitee.com/sduwall/dsh-plugins-public', 'git', 'backup,recipe', '', 1, NOW(), NOW()),
-('dsh-notion-sync', 'Notion 同步技能', '示例 SKILL：把本地笔记同步到 Notion 数据库。', 'SKILL', '0.2.0', 'walls', 'https://gitee.com/sduwall/dsh-plugins-public', 'git', 'notion,sync,skill', '', 1, NOW(), NOW())
-ON DUPLICATE KEY UPDATE
-    name           = VALUES(name),
-    description    = VALUES(description),
-    cap_type       = VALUES(cap_type),
-    version        = VALUES(version),
-    author         = VALUES(author),
-    download_url   = VALUES(download_url),
-    install_method = VALUES(install_method),
-    tags           = VALUES(tags),
-    cover          = VALUES(cover),
-    status         = VALUES(status),
-    update_time    = NOW();
+('dsh-notion-sync', 'Notion 同步技能', '示例 SKILL：把本地笔记同步到 Notion 数据库。', 'SKILL', '0.2.0', 'walls', 'https://gitee.com/sduwall/dsh-plugins-public', 'git', 'notion,sync,skill', '', 1, NOW(), NOW());
+
+-- ---------------------------------------------------------------------------
+-- install_spec 修正（对应 V14__catalog_install_spec.sql）
+-- 全部以「仅当当前值仍是旧错值」为条件，避免覆盖运营手工填的规格。
+-- ---------------------------------------------------------------------------
+
+-- dsh-client-info：gitee.com/sduwall/dsh-plugins 公开仓库的子目录，pnpm '#path:' 语法实测可装。
+UPDATE tbl_plugin_catalog
+SET install_spec = 'git+https://gitee.com/sduwall/dsh-plugins.git#path:dsh-client-info'
+WHERE cap_code = 'dsh-client-info'
+  AND (install_spec IS NULL OR install_spec = '' OR install_spec = 'dsh-client-info');
+
+-- dsh-wall-mcp-manager：已发布到 npm（@sduwall/dsh-wall-mcp-manager@0.2.0），可直接安装。
+UPDATE tbl_plugin_catalog
+SET install_spec = '@sduwall/dsh-wall-mcp-manager'
+WHERE cap_code = 'dsh-wall-mcp-manager'
+  AND (install_spec IS NULL OR install_spec = '' OR install_spec = 'dsh-wall-mcp-manager');
+
+-- dsh-wall-notifier（源仓库未推 gitee，404 且 npm 未发布）、dsh-auto-backup、dsh-notion-sync
+-- 均无真实可安装规格 —— 置空并由前端引导用 download_url 自行集成。
+UPDATE tbl_plugin_catalog
+SET install_spec = ''
+WHERE cap_code IN ('dsh-wall-notifier', 'dsh-auto-backup', 'dsh-notion-sync')
+  AND install_spec IN ('dsh-wall-notifier', 'dsh-auto-backup', 'dsh-notion-sync');
+
+-- 修正此前种子里多个插件被占位成 dsh-plugins-public 的问题：
+-- 除 dsh-wall-notifier（其真实源就是 dsh-plugins-public）外，其余改 dsh-plugins。
+UPDATE tbl_plugin_catalog
+SET download_url = 'https://gitee.com/sduwall/dsh-plugins'
+WHERE download_url = 'https://gitee.com/sduwall/dsh-plugins-public'
+  AND cap_code <> 'dsh-wall-notifier';

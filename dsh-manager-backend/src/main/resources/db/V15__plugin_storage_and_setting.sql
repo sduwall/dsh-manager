@@ -1,6 +1,7 @@
 -- C3 插件分发中枢：本地存储 + 设置表。
 -- 配套后端：PluginSetting / PluginPackage 实体、PluginService、PluginController（/api/v1/plugin）。
--- 仅用于本地端到端联调（spring.sql.init mode=always），幂等（IF NOT EXISTS + ON DUPLICATE KEY UPDATE）。
+-- 幂等：CREATE TABLE 带 IF NOT EXISTS；默认设置行用 INSERT IGNORE（只补缺失键，不覆盖运营改过的值）。
+-- 可反复执行 —— 每次服务启动都会重跑本脚本。
 
 CREATE TABLE IF NOT EXISTS tbl_plugin_setting (
     setting_key   VARCHAR(64)  NOT NULL COMMENT '设置键',
@@ -11,10 +12,12 @@ CREATE TABLE IF NOT EXISTS tbl_plugin_setting (
     PRIMARY KEY (setting_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件分发设置（源地址/存储路径）';
 
-INSERT INTO tbl_plugin_setting (setting_key, setting_value, remark) VALUES
+-- 默认设置行：仅在键不存在时补齐，绝不覆盖运营在「分发设置」页改过的值。
+-- 用 INSERT IGNORE 而非 ON DUPLICATE KEY UPDATE —— 后者会在每次服务启动时
+-- 把 sourceBaseUrl / storagePath 重置回默认值，导致运营配置在重启后丢失。
+INSERT IGNORE INTO tbl_plugin_setting (setting_key, setting_value, remark) VALUES
     ('plugin.source-base-url', 'https://registry.npmjs.org', '插件源 registry 基址（npm registry 风格取包）'),
-    ('plugin.storage-path', './data/plugins', '插件本地存储根目录')
-ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), remark = VALUES(remark);
+    ('plugin.storage-path', './data/plugins', '插件本地存储根目录');
 
 CREATE TABLE IF NOT EXISTS tbl_plugin_package (
     id           BIGINT       NOT NULL AUTO_INCREMENT,
