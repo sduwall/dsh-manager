@@ -5,6 +5,7 @@ import com.dsh.manager.domain.dto.PluginInfoRequest;
 import com.dsh.manager.domain.dto.PluginPullRequest;
 import com.dsh.manager.domain.dto.PluginSettingRequest;
 import com.dsh.manager.domain.vo.CatalogVO;
+import com.dsh.manager.domain.vo.PluginVersionVO;
 import com.dsh.manager.service.plugin.PluginService;
 import com.dsh.manager.service.plugin.PluginSettingService;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,8 @@ import java.util.Map;
  *   <li>POST /upload — 上传包（multipart，同 capCode+version 覆盖）</li>
  *   <li>POST /pull — 一键从源 registry 拉取缓存</li>
  *   <li>GET  /{capCode}/download?version= — 客户端下载（本地优先 + 缺包自动回源）</li>
+ *   <li>GET  /{capCode}/versions — 历史版本列表（模型 A：目录只上架一个，包可多版本）</li>
+ *   <li>PUT  /{capCode}/active?version= — 把某个已存版本设为当前上架版本（回滚）</li>
  *   <li>PUT  /info — 更新目录元数据</li>
  *   <li>DELETE /{id} — 删除目录条目及其包</li>
  *   <li>GET/PUT /setting — 读写源地址 / 存储路径</li>
@@ -110,6 +113,26 @@ public class PluginController {
         } catch (Exception e) {
             log.error("[Plugin] 下载失败 capCode={} version={}", capCode, version, e);
             return ResponseEntity.status(500).body(ApiResult.fail(1, "下载失败: " + e.getMessage()));
+        }
+    }
+
+    /** 历史版本：列出该能力码下所有已落盘包，active 标记当前上架版本。 */
+    @GetMapping("/{capCode}/versions")
+    public ApiResult<List<PluginVersionVO>> versions(@PathVariable String capCode) {
+        return ApiResult.success(pluginService.listVersions(capCode));
+    }
+
+    /** 回滚：把某个已存版本设为市场目录当前上架版本。 */
+    @PutMapping("/{capCode}/active")
+    public ApiResult<?> active(@PathVariable String capCode, @RequestParam String version) {
+        try {
+            pluginService.switchActiveVersion(capCode, version);
+            return ApiResult.success();
+        } catch (IllegalArgumentException e) {
+            return ApiResult.fail(1, e.getMessage());
+        } catch (Exception e) {
+            log.error("[Plugin] 切换上架版本失败 capCode={} version={}", capCode, version, e);
+            return ApiResult.fail(1, "切换失败: " + e.getMessage());
         }
     }
 

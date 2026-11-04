@@ -6,12 +6,15 @@ import {
   downloadPluginBlob,
   getPluginSetting,
   listPlugins,
+  listPluginVersions,
   pullPlugin,
   savePluginSetting,
+  setActivePluginVersion,
   updatePluginInfo,
   uploadPlugin,
   type CatalogItem,
   type PluginSetting as Setting,
+  type PluginVersion,
 } from '@/api/plugin'
 
 const loading = ref(false)
@@ -169,15 +172,80 @@ async function onDelete(row: CatalogItem) {
 }
 
 // ===== 下载（管理员取回已存储包） =====
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 async function onDownload(row: CatalogItem) {
   try {
     const blob = await downloadPluginBlob(row.capCode, row.version)
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${row.capCode}-${row.version || 'latest'}.tgz`
-    a.click()
-    URL.revokeObjectURL(url)
+    saveBlob(blob, `${row.capCode}-${row.version || 'latest'}.tgz`)
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+// ===== 历史版本（模型 A：一个能力码只上架一个版本，旧包保留可下载 / 可回滚） =====
+const versionsVisible = ref(false)
+const versionsLoading = ref(false)
+const versionCapCode = ref('')
+const versionRows = ref<PluginVersion[]>([])
+
+function formatSize(bytes?: number): string {
+  if (!bytes) return '-'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+async function loadVersions() {
+  versionsLoading.value = true
+  try {
+    versionRows.value = await listPluginVersions(versionCapCode.value)
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    versionsLoading.value = false
+  }
+}
+
+async function openVersions(row: CatalogItem) {
+  versionCapCode.value = row.capCode
+  versionRows.value = []
+  versionsVisible.value = true
+  await loadVersions()
+}
+
+async function onDownloadVersion(row: PluginVersion) {
+  try {
+    const blob = await downloadPluginBlob(row.capCode, row.version)
+    saveBlob(blob, row.fileName || `${row.capCode}-${row.version}.tgz`)
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+async function onSwitchActive(row: PluginVersion) {
+  if (row.active) return
+  try {
+    await ElMessageBox.confirm(
+      `把「${row.capCode}」的上架版本切换到 ${row.version}？客户端市场将只展示这个版本，其它版本仍保留在管控端。`,
+      '提示',
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await setActivePluginVersion(row.capCode, row.version)
+    ElMessage.success('已切换上架版本')
+    await loadVersions()
+    await load()
   } catch {
     /* 拦截器已提示 */
   }
@@ -235,6 +303,9 @@ onMounted(() => {
         <el-button type="success" @click="openPull">一键拉取</el-button>
         <el-button type="primary" @click="openUpload">上传插件包</el-button>
       </div>
+      <div class="hint" style="margin-bottom: 10px">
+        同一能力码在市场上只上架一个版本；上传或拉取新版本会自动切换。旧包仍保存在管控端，可在「版本」里下载或切回上架。
+      </div>
 
       <el-table :data="list" v-loading="loading" border stripe>
         <el-table-column prop="capCode" label="能力码" min-width="160" />
@@ -257,8 +328,9 @@ onMounted(() => {
           </template>
         </el-table-column>
         <el-table-column prop="updateTime" label="更新时间" width="170" />
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="290" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openVersions(row)">版本</el-button>
             <el-button link type="primary" @click="onDownload(row)">下载</el-button>
             <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button link type="danger" @click="onDelete(row)">删除</el-button>
@@ -390,6 +462,42 @@ onMounted(() => {
       <template #footer>
         <el-button @click="editVisible = false">取消</el-button>
         <el-button type="primary" @click="submitEdit">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 历史版本对话框 -->
+    <el-dialog v-model="versionsVisible" :title="`历史版本 · ${versionCapCode}`" width="780px">
+      <el-table :data="versionRows" v-loading="versionsLoading" border stripe>
+        <el-table-column prop="version" label="版本" width="150">
+          <template #default="{ row }">
+            <span>{{ row.version }}</span>
+            <el-tag v-if="row.active" type="success" size="small" style="margin-left: 6px">当前上架</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="fileName" label="文件名" min-width="210" show-overflow-tooltip />
+        <el-table-column label="大小" width="100">
+          <template #default="{ row }">{{ formatSize(row.sizeBytes) }}</template>
+        </el-table-column>
+        <el-table-column label="来源" width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.sourceType === 'mirror' ? 'info' : 'success'" size="small">
+              {{ row.sourceType === 'mirror' ? '回源拉取' : '上传' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="createTime" label="存储时间" width="170" />
+        <el-table-column label="操作" width="170" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="onDownloadVersion(row)">下载</el-button>
+            <el-button link type="primary" :disabled="row.active" @click="onSwitchActive(row)">设为上架</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="hint" style="margin-top: 10px">
+        切换后客户端市场只展示该版本（客户端需重新打开插件市场面板刷新列表）。
+      </div>
+      <template #footer>
+        <el-button @click="versionsVisible = false">关闭</el-button>
       </template>
     </el-dialog>
   </el-tabs>

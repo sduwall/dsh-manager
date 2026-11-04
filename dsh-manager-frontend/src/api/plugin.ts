@@ -30,6 +30,23 @@ export interface PluginSetting {
   storagePath: string
 }
 
+/**
+ * 已落盘的一个插件包版本（模型 A：目录只上架一个版本，本地可存多个）。
+ * active=true 表示它是市场目录当前指向的版本。
+ */
+export interface PluginVersion {
+  id: number
+  capCode: string
+  version: string
+  fileName: string
+  sizeBytes: number
+  checksum: string
+  sourceType: string
+  active: boolean
+  createTime: string
+  updateTime: string
+}
+
 /** 管理列表（全状态）。 */
 export function listPlugins(method?: string, keyword?: string): Promise<CatalogItem[]> {
   return get<CatalogItem[]>('/v1/plugin/list', { params: { method, keyword } })
@@ -75,4 +92,16 @@ export function downloadPluginBlob(capCode: string, version?: string): Promise<B
   return instance
     .get(`/v1/plugin/${capCode}/download`, { params: { version }, responseType: 'blob' })
     .then((r) => r.data as Blob)
+}
+
+/** 历史版本列表。 */
+export function listPluginVersions(capCode: string): Promise<PluginVersion[]> {
+  return get<PluginVersion[]>(`/v1/plugin/${capCode}/versions`)
+}
+
+/** 把某个已存版本设为当前上架版本（回滚）。 */
+export function setActivePluginVersion(capCode: string, version: string): Promise<void> {
+  return instance
+    .put(`/v1/plugin/${capCode}/active`, null, { params: { version } })
+    .then(() => undefined)
 }

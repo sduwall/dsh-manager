@@ -5,6 +5,7 @@ import com.dsh.manager.domain.dto.PluginInfoRequest;
 import com.dsh.manager.domain.entity.CatalogEntity;
 import com.dsh.manager.domain.entity.PluginPackage;
 import com.dsh.manager.domain.vo.CatalogVO;
+import com.dsh.manager.domain.vo.PluginVersionVO;
 import com.dsh.manager.repository.CatalogMapper;
 import com.dsh.manager.repository.PluginPackageMapper;
 import lombok.RequiredArgsConstructor;
@@ -147,6 +148,17 @@ public class PluginService {
             e = new CatalogEntity();
             e.setCapCode(capCode);
             e.setStatus(1);
+            // 新上架条目必须补齐 NOT NULL 且无默认值的列。tbl_plugin_catalog.name 没有 DEFAULT，
+            // 而一键拉取 / 上传默认不传 name；MyBatis-Plus 默认跳过 null 字段，MySQL 严格模式下会抛
+            // "Field 'name' doesn't have a default value" —— 结果是包已落盘、目录却没写进去，客户端看不到。
+            // 这里给所有展示字段一个非空初值，后面再用调用方传入的非空值覆盖。
+            e.setName(capCode);
+            e.setCapType("PLUGIN");
+            e.setDescription("");
+            e.setAuthor("");
+            e.setDownloadUrl("");
+            e.setTags("");
+            e.setCover("");
         }
         if (name != null) e.setName(name);
         if (description != null) e.setDescription(description);
@@ -205,6 +217,9 @@ public class PluginService {
         synchronized (lock) {
             PluginPackage existing = findPackage(capCode, version);
             if (existing != null && Files.exists(Paths.get(existing.getStoragePath()))) {
+                // 命中本地缓存同样要保证目录条目存在：历史数据可能「包已落盘但目录写入失败」，
+                // 若这里直接 return，重复点「一键拉取」会一直走缓存、永远修不回市场可见性。
+                upsertCatalogForServer(capCode, version, null, null, null, null, null, null);
                 return Paths.get(existing.getStoragePath());
             }
             byte[] bytes;
@@ -303,6 +318,52 @@ public class PluginService {
         }
         qw.orderByDesc("update_time");
         return catalogMapper.selectList(qw).stream().map(CatalogVO::from).collect(Collectors.toList());
+    }
+
+    /**
+     * 列出某能力码下所有已落盘版本（管控端「历史版本」）。
+     *
+     * <p>分发模型 A：目录表一个 cap_code 只有一行（当前上架版本），包表可有多行；
+     * active 标记哪一行正被目录引用。目录行缺失时全部为 false（可一键切回补建）。
+     */
+    public List<PluginVersionVO> listVersions(String capCode) {
+        QueryWrapper<PluginPackage> qw = new QueryWrapper<>();
+        qw.eq("cap_code", capCode).orderByDesc("id");
+        List<PluginPackage> pkgs = packageMapper.selectList(qw);
+        QueryWrapper<CatalogEntity> cq = new QueryWrapper<>();
+        cq.eq("cap_code", capCode);
+        CatalogEntity catalog = catalogMapper.selectOne(cq);
+        String activeVersion = catalog == null ? null : catalog.getVersion();
+        return pkgs.stream()
+                .map(p -> PluginVersionVO.from(p, p.getVersion() != null && p.getVersion().equals(activeVersion)))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 把已存储的某个版本设为市场目录当前上架版本（模型 A 的「回滚」）。
+     * 只改 version / 必要时改分发方式，其余运营编辑过的元数据保持不变。
+     */
+    public void switchActiveVersion(String capCode, String version) {
+        PluginPackage pkg = findPackage(capCode, version);
+        if (pkg == null || !Files.exists(Paths.get(pkg.getStoragePath()))) {
+            throw new IllegalArgumentException("未找到已存储的包: " + capCode + "@" + version);
+        }
+        QueryWrapper<CatalogEntity> cq = new QueryWrapper<>();
+        cq.eq("cap_code", capCode);
+        CatalogEntity e = catalogMapper.selectOne(cq);
+        if (e == null) {
+            // 历史数据可能「包已落盘但目录写入失败」：按 server 分发补建目录行。
+            upsertCatalogForServer(capCode, version, null, null, null, null, null, null);
+            return;
+        }
+        e.setVersion(version);
+        if (!"server".equals(e.getInstallMethod())) {
+            // 切到本地已存储版本时，目录必须指向管控端存储，否则客户端仍按旧的 git/npm 规格安装。
+            e.setInstallMethod("server");
+            e.setInstallSpec("");
+        }
+        e.setUpdateTime(LocalDateTime.now());
+        catalogMapper.updateById(e);
     }
 
     /** 更新目录元数据（仅覆盖非空字段）。 */

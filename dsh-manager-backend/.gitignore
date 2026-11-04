@@ -32,3 +32,5 @@ logs/
 src/main/resources/application-local.yml
 *.local.yml
 
+# ===== 插件本地存储（上传 / 回源下载的 .tgz，禁止入库） =====
+data/
