@@ -168,10 +168,32 @@ public class PluginService {
 
     // ===================== 回源拉取（npm registry 风格） =====================
 
+    /**
+     * npm registry 风格的 tarball 地址拼接。
+     * <pre>
+     *   普通包  lodash@4.17.21     -> {base}/lodash/-/lodash-4.17.21.tgz
+     *   scoped  @scope/name@1.0.0  -> {base}/@scope%2fname/-/name-1.0.0.tgz
+     * </pre>
+     * 注意：scoped 包的<strong>文件名段只取裸包名</strong>，不带 {@code @scope/}；
+     * 早期实现两段都用完整包名，实测 registry 返回 404（例如
+     * {@code @sduwall/dsh-wall-mcp-manager/-/@sduwall%2fdsh-wall-mcp-manager-0.2.0.tgz}）。
+     * 路径段用 {@code %2f} 编码，已实测 registry 同时接受 {@code /} 与 {@code %2f} 两种形式。
+     */
     private String buildTarballUrl(String base, String pkg, String version) {
         String b = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
-        String enc = pkg.replace("/", "%2f");
-        return b + "/" + enc + "/-/" + enc + "-" + version + ".tgz";
+        String pathPart;
+        String filePart;
+        if (pkg.startsWith("@") && pkg.contains("/")) {
+            int slash = pkg.indexOf('/');
+            String scope = pkg.substring(0, slash);
+            String bare = pkg.substring(slash + 1);
+            pathPart = scope + "%2f" + bare;
+            filePart = bare;
+        } else {
+            pathPart = pkg;
+            filePart = pkg;
+        }
+        return b + "/" + pathPart + "/-/" + filePart + "-" + version + ".tgz";
     }
 
     /** 从 registry 拉取 tarball 并落盘缓存（已按 capCode+version 加锁，调用方需保证锁外已二次检查）。 */
