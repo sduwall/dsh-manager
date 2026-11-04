@@ -3,6 +3,8 @@
 -- 适用环境：dev / prod（这两个 profile 不启用 spring.sql.init，建表全靠本目录脚本）。
 -- 幂等性：CREATE TABLE 带 IF NOT EXISTS；种子用 INSERT IGNORE（只补缺失行）；
 --   install_spec 的修正以「仅当仍是旧错值」为条件，可在任意时刻重复执行。
+-- 老库升级：下方条件式 ALTER 兜底补 install_spec 列（CREATE TABLE IF NOT EXISTS 不会给已存在的表加列），
+--   否则紧随其后的 UPDATE 会在缺列的老库上报 1054 Unknown column。
 CREATE TABLE IF NOT EXISTS tbl_plugin_catalog (
     id              BIGINT        NOT NULL AUTO_INCREMENT,
     cap_code        VARCHAR(64)   NOT NULL COMMENT '能力唯一码，如 dsh-wall-notifier（与上报 capCode 对应）',
@@ -22,6 +24,21 @@ CREATE TABLE IF NOT EXISTS tbl_plugin_catalog (
     PRIMARY KEY (id),
     UNIQUE KEY uk_cap_code (cap_code)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '插件/技能/Recipe 市场目录（运营可维护，服务端不自动改）';
+
+-- ---------------------------------------------------------------------------
+-- 老库增量升级：仅在 install_spec 列不存在时补列。
+-- MySQL 5.7 无 ADD COLUMN IF NOT EXISTS，用 information_schema 判断 + PREPARE 条件执行。
+-- 已在 MySQL 5.7.28 上连跑两轮验证幂等；补列动作必须在下方任何 UPDATE 之前。
+-- ---------------------------------------------------------------------------
+SET @ddl = IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_plugin_catalog' AND COLUMN_NAME = 'install_spec'),
+  'SELECT 1',
+  'ALTER TABLE tbl_plugin_catalog ADD COLUMN install_spec VARCHAR(255) DEFAULT '''' COMMENT ''可安装的 pnpm 依赖规格（为空=不可一键安装）'' AFTER download_url'
+);
+PREPARE ddl_stmt FROM @ddl;
+EXECUTE ddl_stmt;
+DEALLOCATE PREPARE ddl_stmt;
 
 -- 种子数据：仅补齐缺失的条目，绝不覆盖运营已在管控端修改过的行。
 INSERT IGNORE INTO tbl_plugin_catalog (cap_code, name, description, cap_type, version, author, download_url, install_method, tags, cover, status, create_time, update_time)

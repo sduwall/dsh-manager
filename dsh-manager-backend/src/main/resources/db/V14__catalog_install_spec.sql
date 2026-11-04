@@ -8,14 +8,29 @@
 --
 -- install_spec 为空表示该条目暂不可一键安装，前端置灰并引导用 download_url 自行集成。
 --
--- 【幂等性说明】install_spec 列已直接并入 V13 的 CREATE TABLE，本脚本不再做任何 DDL。
---   旧版本曾在此处执行 `ALTER TABLE ... ADD COLUMN install_spec`，但该语句不可重跑：
+-- 【幂等性说明】install_spec 列已直接并入 V13 的 CREATE TABLE，用于**全新库**。
+--   旧版本曾在此处直接执行 `ALTER TABLE ... ADD COLUMN install_spec`，但该语句不可重跑：
 --   在已建表的库上第二次执行会抛 `Duplicate column name 'install_spec'`，
 --   而 spring.sql.init 默认遇错即中断 —— 结果是后端**第二次启动直接失败**。
---   现在本脚本只含数据修正语句，可反复执行。
+--   针对**老库**（表已存在但缺该列），下方用 information_schema 判断 + PREPARE 条件式补列，
+--   已在 MySQL 5.7.28 上连跑两轮验证幂等；字符串内无分号，ScriptUtils 按 ';' 切分不会切断。
 --
 -- 【防覆盖】所有修正都以「仅当当前值仍是旧错值」为条件，
 --   避免把运营在管控端（PluginManage）改过的值重置掉。
+
+-- ---------------------------------------------------------------------------
+-- 老库增量升级：仅在 install_spec 列不存在时补列（MySQL 5.7 无 ADD COLUMN IF NOT EXISTS）。
+-- 顺序上 V13 先建表（新库自带此列），V14 再兜底补列，最后才做数据修正。
+-- ---------------------------------------------------------------------------
+SET @ddl = IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_plugin_catalog' AND COLUMN_NAME = 'install_spec'),
+  'SELECT 1',
+  'ALTER TABLE tbl_plugin_catalog ADD COLUMN install_spec VARCHAR(255) DEFAULT '''' COMMENT ''可安装的 pnpm 依赖规格（为空=不可一键安装）'' AFTER download_url'
+);
+PREPARE ddl_stmt FROM @ddl;
+EXECUTE ddl_stmt;
+DEALLOCATE PREPARE ddl_stmt;
 
 -- 修正一：dsh-client-info —— gitee.com/sduwall/dsh-plugins 公开仓库的子目录，
 --   pnpm '#path:' 语法实测可装。仅当 install_spec 仍是旧错值（cap_code 本名）时才改写。
