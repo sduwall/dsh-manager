@@ -20,6 +20,8 @@ public class CatalogVO {
     private String version;
     private String author;
     private String downloadUrl;
+    /** 真正可安装的 pnpm 依赖规格；为空表示暂不可一键安装。 */
+    private String installSpec;
     private String installMethod;
     private String tags;
     private String cover;
@@ -41,6 +43,7 @@ public class CatalogVO {
         v.setVersion(e.getVersion());
         v.setAuthor(e.getAuthor());
         v.setDownloadUrl(e.getDownloadUrl());
+        v.setInstallSpec(e.getInstallSpec());
         v.setInstallMethod(e.getInstallMethod());
         v.setTags(e.getTags());
         v.setCover(e.getCover());

@@ -46,6 +46,18 @@ public class CatalogEntity {
     @TableField("download_url")
     private String downloadUrl;
 
+    /**
+     * 真正的安装规格（交给 pnpm 的依赖规格），如
+     * {@code @sduwall/dsh-wall-notifier}、{@code git+https://gitee.com/x/y.git}、{@code file:../pkg}。
+     *
+     * <p>与 {@link #capCode} 严格区分：capCode 是「能力唯一码」，用于能力分析上报的聚合键，
+     * 本身未必是一个可安装的包名（例如 dsh-wall-notifier 未发布到 npm，真实包名是
+     * {@code @sduwall/dsh-wall-notifier}）；installSpec 才是能真正被 pnpm 解析并安装的规格。
+     * 为空表示该条目暂不可一键安装（前端置灰并提示用 downloadUrl 自行集成）。
+     */
+    @TableField("install_spec")
+    private String installSpec;
+
     /** 安装方式：market / npm / git / manual */
     @TableField("install_method")
     private String installMethod;
