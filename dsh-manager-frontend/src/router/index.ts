@@ -56,6 +56,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '模型管理' },
       },
       {
+        path: 'plugins',
+        name: 'plugin-manage',
+        component: () => import('@/views/PluginManage.vue'),
+        meta: { title: '插件市场管理' },
+      },
+      {
         path: 'feedback',
         name: 'feedback',
         component: () => import('@/views/FeedbackList.vue'),

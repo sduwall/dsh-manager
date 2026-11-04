@@ -28,7 +28,7 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class AuthFilter extends OncePerRequestFilter {
 
-    private static final String[] PROTECTED_PREFIXES = {"/api/v1/client/", "/api/v1/capability/", "/api/v1/track"};
+    private static final String[] PROTECTED_PREFIXES = {"/api/v1/client/", "/api/v1/capability/", "/api/v1/track", "/api/v1/plugin/"};
 
     private final TokenAuthProvider tokenAuthProvider;
     private final ObjectMapper objectMapper;

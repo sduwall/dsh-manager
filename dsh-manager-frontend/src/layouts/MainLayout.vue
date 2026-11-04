@@ -14,6 +14,7 @@ import {
   Promotion,
   Timer,
   Aim,
+  Box,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
@@ -116,6 +117,10 @@ function refreshPage() {
         <el-menu-item index="/models">
           <el-icon><Cpu /></el-icon>
           <span>模型管理</span>
+        </el-menu-item>
+        <el-menu-item index="/plugins">
+          <el-icon><Box /></el-icon>
+          <span>插件市场管理</span>
         </el-menu-item>
         <el-menu-item index="/feedback">
           <el-icon><ChatDotRound /></el-icon>
