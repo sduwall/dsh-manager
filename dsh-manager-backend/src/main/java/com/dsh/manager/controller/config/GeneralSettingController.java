@@ -32,7 +32,8 @@ import java.util.Map;
  *   <li>GET / — 扁平 key-value；支持 If-None-Match 条件请求（304）与 ?keys= 按需取子集</li>
  *   <li>GET /version — 当前全局版本号（前端先探它，版本没变就不拉全量）</li>
  *   <li>GET /blocks/meta — 轻量块清单（配置量大时先拉它做折叠）</li>
- *   <li>GET /blocks?type= — 全部块或指定块的配置项</li>
+ *   <li>GET /blocks?type=&keyword=&codes= — 全部块 / 指定块 / 关键字搜索；
+ *       codes 是前端按中文显示名换算出的 code 集合，块名命中时返回整块</li>
  *   <li>PUT / — 全量保存（兼容旧调用方）</li>
  *   <li>PATCH / — 只提交脏字段（推荐，传输量最小）</li>
  *   <li>GET /changes — 行级变更历史（旧值/新值/操作人/时间）</li>
@@ -79,8 +80,12 @@ public class GeneralSettingController {
 
     @GetMapping("/blocks")
     public ApiResult<?> blocks(@RequestParam(required = false) String type,
-                               @RequestParam(required = false) String keyword) {
-        return ApiResult.success(service.getBlocks(type, keyword));
+                               @RequestParam(required = false) String keyword,
+                               @RequestParam(required = false) String codes) {
+        List<String> extras = StringUtils.hasText(codes)
+                ? Arrays.stream(codes.split(",")).map(String::trim).filter(StringUtils::hasText).toList()
+                : List.of();
+        return ApiResult.success(service.getBlocks(type, keyword, extras));
     }
 
     /** 全量保存：兼容既有前端；服务端内部仍只写真正变化的行。 */

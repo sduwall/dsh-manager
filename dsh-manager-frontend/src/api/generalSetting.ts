@@ -168,10 +168,18 @@ export function getGeneralBlockMeta(): Promise<BlockMeta[]> {
   return get<BlockMeta[]>('/v1/admin/general-config/blocks/meta')
 }
 
-/** 取全部块、指定块或按关键字搜索（服务端内存过滤，无 DB 查询）。 */
-export function getGeneralBlocks(type?: string, keyword?: string): Promise<DictBlock[]> {
+/**
+ * 取全部块、指定块或按关键字搜索（服务端内存过滤，无 DB 查询）。
+ * codes 是前端按「中文显示名」命中后换算出的配置 code 列表：
+ * 显示名由 GENERAL_SCHEMA 内置、不落库，故由前端传入让服务端一并参与匹配。
+ */
+export function getGeneralBlocks(type?: string, keyword?: string, codes?: string[]): Promise<DictBlock[]> {
   return get<DictBlock[]>('/v1/admin/general-config/blocks', {
-    params: { ...(type ? { type } : {}), ...(keyword ? { keyword } : {}) },
+    params: {
+      ...(type ? { type } : {}),
+      ...(keyword ? { keyword } : {}),
+      ...(codes?.length ? { codes: codes.join(',') } : {}),
+    },
   })
 }
 

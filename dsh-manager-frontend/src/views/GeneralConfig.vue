@@ -3,8 +3,9 @@
  * 管控端「通用配置」：面向配置量规模化的按需读写。
  *
  * - 先拉 /blocks/meta 轻量块清单，展开某个块才加载该块配置项，块内再分页，避免一次渲染上万个控件；
- * - 搜索走服务端内存过滤，不查 DB；
- * - 保存只 PATCH 脏字段，服务端只写变化行、自增版本并写 tbl_dict_his 行级历史；
+ * - 搜索走服务端内存过滤，不查 DB；中文显示名由前端换算成 code 一并传入，块名命中返回整块；
+ * - 每个块独立保存（只 PATCH 本块脏字段、翻页前的修改也算），顶部「保存全部变更」标出总数；
+ *   服务端只写变化行、自增版本并写 tbl_dict_his 行级历史；
  * - 「变更历史」展示每个版本的旧值 / 新值 / 操作人 / 时间，可按版本撤销（回滚也追加历史）。
  *
  * 表结构：tbl_dict 11 列不变，dict_type_name 分块、dict_type_code 为配置名、dict_value 为配置值。
@@ -14,6 +15,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   DEFAULT_GENERAL_SETTING,
+  GENERAL_SCHEMA,
   MAX_DICT_VALUE_LENGTH,
   getGeneralBlockMeta,
   getGeneralBlocks,
@@ -32,6 +34,8 @@ const PAGE_SIZE = 50
 const general = useGeneralSettingStore()
 const loading = ref(false)
 const saving = ref(false)
+/** 块级保存中的块 type，避免一个块保存时其它块的按钮一起转圈。 */
+const savingBlock = ref('')
 const loadFailed = ref(false)
 const searching = ref(false)
 
@@ -53,6 +57,39 @@ const historyLoading = ref(false)
 const changes = ref<DictChange[]>([])
 
 const totalItems = computed(() => blockMetas.value.reduce((sum, m) => sum + (m.count || 0), 0))
+
+/** 一个块的全部已加载项（不受分页影响）：保存本块要覆盖翻页前的修改。 */
+function payloadFor(items: DictItem[]): Record<string, string> {
+  const payload: Record<string, string> = {}
+  for (const item of items) {
+    const next = String(values[item.key] ?? '')
+    const origin = String(initialValues[item.key] ?? '')
+    if (next !== origin) payload[item.key] = next
+  }
+  return payload
+}
+
+function dirtyCountOf(items: DictItem[]): number {
+  return Object.keys(payloadFor(items)).length
+}
+
+/** 所有已加载块的未保存总数：顶部「保存全部」用它明确告知不会漏掉其它块。 */
+const totalDirty = computed(() => Object.keys(currentPayload()).length)
+const dirtyBlockTitles = computed(() => {
+  const titles: string[] = []
+  const seen = new Set<string>()
+  const scan = (list: DictBlock[]) => {
+    for (const b of list) {
+      if (seen.has(b.type)) continue
+      seen.add(b.type)
+      if (dirtyCountOf(b.items) > 0) titles.push(b.title)
+    }
+  }
+  for (const list of Object.values(loadedBlocks)) scan(list)
+  scan(searchResults.value)
+  return titles
+})
+
 const groupedChanges = computed(() => {
   const map = new Map<number, DictChange[]>()
   for (const c of changes.value) {
@@ -95,6 +132,14 @@ async function loadBlock(type: string): Promise<void> {
   }
 }
 
+/** 中文显示名只存在于前端 GENERAL_SCHEMA（不落库），命中后把 code 交给服务端一起匹配。 */
+function labelMatchedCodes(kw: string): string[] {
+  const lower = kw.toLowerCase()
+  return Object.entries(GENERAL_SCHEMA)
+    .filter(([, schema]) => schema.label.toLowerCase().includes(lower))
+    .map(([code]) => code)
+}
+
 async function onSearch(): Promise<void> {
   const kw = keyword.value.trim()
   if (!kw) {
@@ -103,7 +148,7 @@ async function onSearch(): Promise<void> {
   }
   searching.value = true
   try {
-    const list = await getGeneralBlocks(undefined, kw)
+    const list = await getGeneralBlocks(undefined, kw, labelMatchedCodes(kw))
     searchResults.value = list
     mergeItems(list)
   } catch {
@@ -191,7 +236,35 @@ function validate(payload: Record<string, string>): string | null {
   return null
 }
 
-async function onSave(): Promise<void> {
+/**
+ * 保存某个块：只提交该块的脏字段（用 block.items 全量，翻页前的修改也算），
+ * 其它块已改但未保存的值原样留在内存里，不会被覆盖或丢弃。
+ */
+async function onSaveBlock(block: DictBlock): Promise<void> {
+  const payload = payloadFor(block.items)
+  if (Object.keys(payload).length === 0) {
+    ElMessage.info('本块没有修改')
+    return
+  }
+  const error = validate(payload)
+  if (error) {
+    ElMessage.warning(error)
+    return
+  }
+  savingBlock.value = block.type
+  try {
+    await general.save(payload)
+    for (const [key, v] of Object.entries(payload)) initialValues[key] = v
+    ElMessage.success(`「${block.title}」已保存 ${Object.keys(payload).length} 项变更，其它块的修改仍保留`)
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    savingBlock.value = ''
+  }
+}
+
+/** 保存全部：跨块一次提交，按钮上直接标出总数，避免用户以为只保存了当前块。 */
+async function onSaveAll(): Promise<void> {
   const payload = currentPayload()
   if (Object.keys(payload).length === 0) {
     ElMessage.info('没有修改任何配置项')
@@ -206,7 +279,7 @@ async function onSave(): Promise<void> {
   try {
     await general.save(payload)
     for (const [key, v] of Object.entries(payload)) initialValues[key] = v
-    ElMessage.success(`已保存 ${Object.keys(payload).length} 项变更，各节点按版本即时同步`)
+    ElMessage.success(`已保存全部 ${Object.keys(payload).length} 项变更，各节点按版本即时同步`)
   } catch {
     /* 拦截器已提示 */
   } finally {
@@ -304,7 +377,9 @@ onMounted(() => {
         <el-button @click="reload">重新加载</el-button>
         <el-button @click="onOpenHistory">变更历史</el-button>
         <el-button @click="onReset">恢复默认</el-button>
-        <el-button type="primary" :loading="saving" @click="onSave">保存变更</el-button>
+        <el-button type="primary" :loading="saving" :disabled="totalDirty === 0" @click="onSaveAll">
+          保存全部变更{{ totalDirty ? ' (' + totalDirty + ')' : '' }}
+        </el-button>
       </div>
     </div>
 
@@ -314,10 +389,15 @@ onMounted(() => {
     </el-alert>
 
     <div class="gc-toolbar">
-      <el-input v-model="keyword" clearable placeholder="搜索配置名或配置值" style="width: 320px" />
+      <el-input v-model="keyword" clearable placeholder="搜索显示名 / 配置名 / 块名 / 配置值" style="width: 320px" />
       <span class="gc-meta">
         共 {{ totalItems }} 项 / {{ blockMetas.length }} 个块 · 当前版本 {{ general.version }}
       </span>
+    </div>
+
+    <div v-if="totalDirty > 0" class="gc-dirty-tip">
+      有 {{ totalDirty }} 项修改尚未保存（{{ dirtyBlockTitles.join('、') }}）：
+      可点各块底部的「保存本块」逐块保存，或点右上角「保存全部变更」一次提交。未保存的修改不会丢失。
     </div>
 
     <template v-if="keyword.trim()">
@@ -333,6 +413,15 @@ onMounted(() => {
             <span class="gc-code">{{ item.key }}</span>
           </el-form-item>
         </el-form>
+        <div class="gc-block-save">
+          <span v-if="dirtyCountOf(block.items)" class="gc-dirty">本块 {{ dirtyCountOf(block.items) }} 项未保存</span>
+          <el-button type="primary" size="small"
+                     :loading="savingBlock === block.type"
+                     :disabled="saving || dirtyCountOf(block.items) === 0"
+                     @click="onSaveBlock(block)">
+            保存本块{{ dirtyCountOf(block.items) ? ' (' + dirtyCountOf(block.items) + ')' : '' }}
+          </el-button>
+        </div>
       </el-card>
     </template>
 
@@ -364,6 +453,15 @@ onMounted(() => {
               :current-page="pageByBlock[block.type] || 1"
               @current-change="(p: number) => onPageChange(block.type, p)"
             />
+            <div class="gc-block-save">
+              <span v-if="dirtyCountOf(block.items)" class="gc-dirty">本块 {{ dirtyCountOf(block.items) }} 项未保存</span>
+              <el-button type="primary" size="small"
+                         :loading="savingBlock === block.type"
+                         :disabled="saving || dirtyCountOf(block.items) === 0"
+                         @click="onSaveBlock(block)">
+                保存本块{{ dirtyCountOf(block.items) ? ' (' + dirtyCountOf(block.items) + ')' : '' }}
+              </el-button>
+            </div>
           </template>
         </div>
       </el-collapse-item>
@@ -421,6 +519,17 @@ onMounted(() => {
 .gc-code { margin-left: 10px; font-size: 12px; color: #c0c4cc; }
 .gc-alert { margin-bottom: 16px; line-height: 1.7; }
 .gc-pager { margin: 8px 0 4px 170px; }
+.gc-dirty-tip {
+  margin: 0 0 12px; padding: 8px 12px; border-radius: 6px;
+  background: #fdf6ec; border: 1px solid #f5dab1;
+  font-size: 12px; color: #b88230; line-height: 1.7;
+}
+.gc-block-save {
+  display: flex; align-items: center; justify-content: flex-end;
+  gap: 12px; margin: 12px 0 2px 170px;
+  padding-top: 12px; border-top: 1px solid #ebeef5;
+}
+.gc-dirty { font-size: 12px; color: #e6a23c; }
 .gc-footer { margin-top: 12px; }
 .gc-tip { margin-top: 8px; line-height: 1.8; }
 .gc-tip code {

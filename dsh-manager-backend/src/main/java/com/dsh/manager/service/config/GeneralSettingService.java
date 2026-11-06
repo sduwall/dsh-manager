@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -176,15 +177,25 @@ public class GeneralSettingService {
         return snapshot.values.get(key);
     }
 
+    public List<DictBlockVO> getBlocks(String type, String keyword) {
+        return getBlocks(type, keyword, Collections.emptyList());
+    }
+
     /**
-     * 分组块：配置量大时前端按块懒加载（type 指定单块），搜索时按 keyword 在内存快照里过滤。
+     * 分组块查询：配置量大时前端按块懒加载（type 指定单块），搜索时按 keyword 在内存快照里过滤。
+     *
+     * <p>中文搜索：控件显示名由前端 GENERAL_SCHEMA 内置（tbl_dict 保持 11 列、不落库），
+     * 前端把「显示名命中」的 code 通过 extraCodes 传进来参与匹配；
+     * 块名（dict_type_name）命中时返回整块，符合按「平台与导航」这类块名找配置的习惯。
      * 过滤结果重新构造 VO，不修改只读快照本身。
      */
-    public List<DictBlockVO> getBlocks(String type, String keyword) {
+    public List<DictBlockVO> getBlocks(String type, String keyword, Collection<String> extraCodes) {
         List<DictBlockVO> all = snapshot.blocks;
         boolean byType = StringUtils.hasText(type);
         boolean byKeyword = StringUtils.hasText(keyword);
-        if (!byType && !byKeyword) {
+        Set<String> extras = extraCodes == null || extraCodes.isEmpty()
+                ? Collections.emptySet() : new HashSet<>(extraCodes);
+        if (!byType && !byKeyword && extras.isEmpty()) {
             return all;
         }
         String kw = byKeyword ? keyword.trim().toLowerCase(java.util.Locale.ROOT) : "";
@@ -194,8 +205,12 @@ public class GeneralSettingService {
                 continue;
             }
             List<DictBlockVO.Item> items = block.getItems() == null ? List.of() : block.getItems();
-            if (byKeyword) {
-                items = items.stream().filter(i -> contains(i.getKey(), kw) || contains(i.getValue(), kw)).toList();
+            boolean blockNameHit = byKeyword
+                    && (contains(block.getType(), kw) || contains(block.getTitle(), kw));
+            if (!blockNameHit && (byKeyword || !extras.isEmpty())) {
+                items = items.stream().filter(i ->
+                        (byKeyword && (contains(i.getKey(), kw) || contains(i.getValue(), kw)))
+                                || extras.contains(i.getKey())).toList();
                 if (items.isEmpty()) {
                     continue;
                 }
