@@ -1,5 +1,6 @@
 package com.dsh.manager.service.capability;
 
+import com.dsh.manager.domain.dto.CapabilityDetailQuery;
 import com.dsh.manager.domain.dto.CapabilityFilter;
 import com.dsh.manager.domain.vo.CapabilityInstalledAggVO;
 import com.dsh.manager.domain.vo.CapabilityDailyAggVO;
@@ -24,6 +25,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
@@ -278,5 +280,42 @@ class CapabilityServiceTest {
         assertThat(vo.getList()).anyMatch(t -> "tenant_real_2".equals(t.getId()));
         // 确实走了真实查询，而非内部写死列表
         verify(mapper).selectTenantOptions();
+    }
+
+    private static CapabilityDetailQuery detailQuery() {
+        CapabilityDetailQuery q = new CapabilityDetailQuery();
+        q.setType("PLUGIN");
+        q.setStartTime("2026-09-01");
+        q.setEndTime("2026-09-03");
+        return q;
+    }
+
+    @Test
+    void detail_未传排序默认按安装成功率降序() {
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(List.of());
+
+        service.detail(detailQuery());
+
+        // 明细是目录全量 LEFT JOIN，未安装项一律 0.0%；默认按调用量排序会在调用日志为空时
+        // 全部并列、按 id 升序占满首屏，把真正装过的项挤到末页。默认必须是 useRatio DESC。
+        verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class),
+                eq("useRatio"), eq("desc"), eq(0), eq(20));
+    }
+
+    @Test
+    void detail_显式指定排序列仍生效() {
+        CapabilityDetailQuery q = detailQuery();
+        q.setSortBy("invokeCount");
+        q.setSortDir("asc");
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(List.of());
+
+        service.detail(q);
+
+        verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class),
+                eq("invokeCount"), eq("asc"), eq(0), eq(20));
     }
 }

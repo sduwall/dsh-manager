@@ -7,7 +7,8 @@ import lombok.EqualsAndHashCode;
 /**
  * 能力明细页查询（独立筛选 + 分页 + 排序）。
  *
- * <p>排序字段限定 {@code invokeCount / useRatio}；非法值回退默认（invokeCount DESC）。
+ * <p>排序字段限定 {@code invokeCount / useRatio / invokeSuccessRatio}；未传或非法值
+ * 回退默认（{@code useRatio DESC}，让有安装记录的能力项排在首屏）。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)

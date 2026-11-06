@@ -334,8 +334,12 @@ public class CapabilityService {
     public PageResult<CapabilityDetailRowVO> detail(CapabilityDetailQuery q) {
         q.validate();
         String type = normalizeType(q.getType());
-        String sortBy = "useRatio".equals(q.getSortBy()) ? "useRatio"
-                : "invokeSuccessRatio".equals(q.getSortBy()) ? "invokeSuccessRatio" : "invokeCount";
+        // 默认按「安装成功率」降序。明细是目录全量 LEFT JOIN，窗口内没有安装/调用记录的
+        // 能力项一律显示 0.0%；若默认按调用量排序，在调用日志为空（或全为 0）时所有行
+        // 并列，次级按目录 id 升序会把演示/未安装项排满首屏，真正装过的少数项被挤到末页，
+        // 用户看到的全是 0.0%，误以为「一个都没安装」。显式传入其它排序列时仍以传入值为准。
+        String sortBy = "invokeCount".equals(q.getSortBy()) ? "invokeCount"
+                : "invokeSuccessRatio".equals(q.getSortBy()) ? "invokeSuccessRatio" : "useRatio";
         String sortDir = "asc".equalsIgnoreCase(q.getSortDir()) ? "asc" : "desc";
         int page = q.page();
         int size = q.size();

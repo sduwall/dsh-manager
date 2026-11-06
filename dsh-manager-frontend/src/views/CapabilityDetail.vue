@@ -38,8 +38,10 @@ const loading = ref(false)
 const page = ref(1)
 const size = ref(10)
 
-/** 列表排序字段：调用次数 / 安装成功率 / 调用成功率（后端均支持，desc 优先） */
-const sortBy = ref<'invokeCount' | 'useRatio' | 'invokeSuccessRatio'>('invokeCount')
+/** 列表排序字段：调用次数 / 安装成功率 / 调用成功率（后端均支持，desc 优先）
+ *  默认按安装成功率：明细是目录全量，未安装项显示 0.0%，按调用量排序时全为 0 会并列，
+ *  有安装记录的项会被排到末页。 */
+const sortBy = ref<'invokeCount' | 'useRatio' | 'invokeSuccessRatio'>('useRatio')
 
 /** 当前选中的明细（master-detail 右侧） */
 const selectedRow = ref<CapabilityDetailRow | null>(null)
