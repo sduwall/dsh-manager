@@ -7,8 +7,10 @@ import lombok.EqualsAndHashCode;
 /**
  * 能力明细页查询（独立筛选 + 分页 + 排序）。
  *
- * <p>排序字段限定 {@code invokeCount / useRatio / invokeSuccessRatio}；未传或非法值
- * 回退默认（{@code useRatio DESC}，让有安装记录的能力项排在首屏）。
+ * <p>排序字段限定 {@code invokeCount / userCount / useRatio / invokeSuccessRatio / name}
+ * （与明细表格列一致），方向为 {@code asc / desc}；未传或非法值回退默认
+ * （{@code useRatio DESC}，让有安装记录的能力项排在首屏）。字段走 Service 白名单 +
+ * Mapper 固定分支，不拼接用户输入，避免 SQL 注入。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -17,7 +19,7 @@ public class CapabilityDetailQuery extends CapabilityFilter {
     private Integer page;
     private Integer size;
 
-    /** 排序列：invokeCount / useRatio */
+    /** 排序列：invokeCount / userCount / useRatio / invokeSuccessRatio / name */
     private String sortBy;
 
     /** 排序方向：asc / desc */

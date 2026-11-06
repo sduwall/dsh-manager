@@ -222,6 +222,12 @@
             <when test="sortBy == 'invokeSuccessRatio'">
                 invokeSuccessRatio <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
             </when>
+            <when test="sortBy == 'userCount'">
+                userCount <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+            </when>
+            <when test="sortBy == 'name'">
+                i.cap_name <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
+            </when>
             <otherwise>
                 invokeCount <choose><when test="sortDir == 'asc'">ASC</when><otherwise>DESC</otherwise></choose>
             </otherwise>

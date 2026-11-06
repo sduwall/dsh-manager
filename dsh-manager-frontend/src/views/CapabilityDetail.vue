@@ -38,10 +38,12 @@ const loading = ref(false)
 const page = ref(1)
 const size = ref(10)
 
-/** 列表排序字段：调用次数 / 安装成功率 / 调用成功率（后端均支持，desc 优先）
- *  默认按安装成功率：明细是目录全量，未安装项显示 0.0%，按调用量排序时全为 0 会并列，
- *  有安装记录的项会被排到末页。 */
-const sortBy = ref<'invokeCount' | 'useRatio' | 'invokeSuccessRatio'>('useRatio')
+/** 列表排序字段：与左侧表格列一致（调用次数 / 使用用户 / 安装成功率 / 调用成功率 / 名称），
+ *  方向由 sortDir 控制；两者变化都回到第 1 页重新拉取。
+ *  默认按安装成功率降序：明细是目录全量，未安装项显示 0.0%，按调用量排序时全为 0 会并列，
+ *  有安装记录的项会被排到末页。字段/方向均经后端白名单校验，非法值回退默认。 */
+const sortBy = ref<'invokeCount' | 'userCount' | 'useRatio' | 'invokeSuccessRatio' | 'name'>('useRatio')
+const sortDir = ref<'asc' | 'desc'>('desc')
 
 /** 当前选中的明细（master-detail 右侧） */
 const selectedRow = ref<CapabilityDetailRow | null>(null)
@@ -79,7 +81,7 @@ function buildQuery(): CapabilityDetailQuery {
     page: page.value,
     size: size.value,
     sortBy: sortBy.value,
-    sortDir: 'desc',
+    sortDir: sortDir.value,
     rangeDays: filters.rangeDays ?? undefined,
     startTime: filters.startTime || undefined,
     endTime: filters.endTime || undefined,
@@ -162,7 +164,7 @@ function onQuery() {
   void fetchList()
 }
 
-/** 切换排序字段：回到第 1 页重新拉取（后端按 sortBy/sortDir 重排） */
+/** 切换排序字段或方向：回到第 1 页重新拉取（后端按 sortBy/sortDir 白名单重排） */
 function onSortChange() {
   page.value = 1
   void fetchList()
@@ -360,10 +362,17 @@ watch(activeType, () => {
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
         <el-input v-model="filters.name" :placeholder="`搜索${typeLabel}名称`" clearable style="width: 180px" :prefix-icon="Search" @keyup.enter="onQuery" />
-        <el-select v-model="sortBy" size="default" style="width: 140px" @change="onSortChange">
+        <span class="sort-label">排序</span>
+        <el-select v-model="sortBy" size="default" style="width: 148px" @change="onSortChange">
           <el-option label="按调用次数" value="invokeCount" />
+          <el-option label="按使用用户" value="userCount" />
           <el-option label="按安装成功率" value="useRatio" />
           <el-option label="按调用成功率" value="invokeSuccessRatio" />
+          <el-option label="按名称" value="name" />
+        </el-select>
+        <el-select v-model="sortDir" size="default" style="width: 96px" @change="onSortChange">
+          <el-option label="降序" value="desc" />
+          <el-option label="升序" value="asc" />
         </el-select>
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
         <el-button :icon="Refresh" @click="resetTime">重置</el-button>
@@ -561,6 +570,8 @@ watch(activeType, () => {
   box-shadow: 0 6px 16px -8px rgba(47, 108, 255, 0.6);
 }
 .sep { color: #9ca3af; }
+/* 排序控件前缀：与 .sep 同色系，不占控件高度，保证两个下拉与其它筛选项对齐 */
+.sort-label { color: #9ca3af; font-size: 13px; white-space: nowrap; }
 
 /* 主体 master-detail */
 .master-detail {

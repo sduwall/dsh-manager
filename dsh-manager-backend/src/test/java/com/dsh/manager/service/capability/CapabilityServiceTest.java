@@ -318,4 +318,41 @@ class CapabilityServiceTest {
                 any(LocalDate.class), any(LocalDate.class),
                 eq("invokeCount"), eq("asc"), eq(0), eq(20));
     }
+
+    @Test
+    void detail_使用用户数与名称可作排序列且方向生效() {
+        CapabilityDetailQuery q = detailQuery();
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(List.of());
+
+        q.setSortBy("userCount");
+        q.setSortDir("asc");
+        service.detail(q);
+        verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class),
+                eq("userCount"), eq("asc"), eq(0), eq(20));
+
+        q.setSortBy("name");
+        q.setSortDir("desc");
+        service.detail(q);
+        verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class),
+                eq("name"), eq("desc"), eq(0), eq(20));
+    }
+
+    @Test
+    void detail_非法排序列与方向回退默认() {
+        CapabilityDetailQuery q = detailQuery();
+        // 排序列经 Service 白名单 + Mapper 固定分支两道校验，注入串不会进入 SQL
+        q.setSortBy("id; DROP TABLE tbl_plugin_info");
+        q.setSortDir("DESCENDING");
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(List.of());
+
+        service.detail(q);
+
+        verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class),
+                eq("useRatio"), eq("desc"), eq(0), eq(20));
+    }
 }

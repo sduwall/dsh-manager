@@ -515,7 +515,10 @@ GROUP BY i.cap_code;
 | -------- | ---------------------------- |
 | **页面位置** | 点「查看详情」进入的明细页左侧列表            |
 | **业务定义** | 目录中每个能力项在统计窗口内的调用量、用户数、安装成功率 |
-| **默认排序** | 安装成功率降序（`useRatio DESC, i.id ASC`）；用户可切换为调用次数 / 调用成功率 |
+| **默认排序** | 安装成功率降序（`useRatio DESC, i.id ASC`） |
+| **可选排序** | 调用次数 `invokeCount` / 使用用户 `userCount` / 安装成功率 `useRatio` / 调用成功率 `invokeSuccessRatio` / 名称 `name`，每项均可切换升序 `asc` / 降序 `desc` |
+
+> **排序实现与性能**：`sortBy` 先经 Service 白名单（`DETAIL_SORT_COLUMNS`），非法或未传一律回退 `useRatio`；Mapper 用固定 `<when>` 分支生成 `ORDER BY`，列名不拼接用户输入，避免 SQL 注入。`sortDir` 只认 `asc`（忽略大小写），其余一律 `desc`。所有可排序列都是聚合后的目录行（行数 = 启用中的能力项数），排序发生在这份小结果集上，不会额外扫描日志表、也不影响时间列的范围索引；次级 `i.id ASC` 必须保留，否则大量并列时翻页会串行。
 
 > **为什么默认按安装成功率**：明细从目录全量 LEFT JOIN，窗口内无安装记录的能力项也列出来，且 `useRatio` 统一补 `0.0`（表示「窗口内没有安装记录」，**不是「未安装」状态**，也不区分「没装过」与「装了全失败」）。若默认按调用量排序，在调用日志为空时所有行调用量并列为 0，次级按目录 id 升序会让未安装项占满首屏，真正装过的少数项被挤到末页，看起来像「一个都没安装」。顶部指标卡是整体口径（只统计有安装事件的行），与明细单能力项口径不是平均关系。
 
@@ -532,7 +535,7 @@ FROM tbl_plugin_info i
 LEFT JOIN (... 按 cap_code 聚合的调用子查询 ...) inv ON inv.cap_code = i.cap_code
 LEFT JOIN (... 按 cap_code 聚合的安装子查询 ...) ins ON ins.cap_code = i.cap_code
 WHERE i.cap_enabled = 1
-ORDER BY useRatio DESC, i.id ASC                  -- 默认按安装成功率；次级排序必须有，否则翻页会串行
+ORDER BY useRatio DESC, i.id ASC                  -- 默认；实际列/方向由白名单分支生成；次级排序必须有，否则翻页会串行
 LIMIT #{offset}, #{size};
 ```
 

@@ -132,9 +132,9 @@ export function getCapabilityDistribution(
 export interface CapabilityDetailQuery extends CapabilityFilterParams {
   page: number
   size: number
-  /** 明细页表格支持的排序列：invokeCount 调用次数 / useRatio 安装成功率 / invokeSuccessRatio 调用成功率 */
-  sortBy?: 'invokeCount' | 'useRatio' | 'invokeSuccessRatio'
-  /** 排序方向 */
+  /** 明细页可排序列（与表格列一致）：调用次数 / 使用用户 / 安装成功率 / 调用成功率 / 名称 */
+  sortBy?: 'invokeCount' | 'userCount' | 'useRatio' | 'invokeSuccessRatio' | 'name'
+  /** 排序方向：asc 升序 / desc 降序；后端对非法值回退 desc */
   sortDir?: 'asc' | 'desc'
 }
 

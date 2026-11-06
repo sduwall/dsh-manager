@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 能力生态分析（插件 / 技能）服务。
@@ -330,6 +331,12 @@ public class CapabilityService {
         return vo;
     }
 
+    /** 明细分页允许排序的列，与 CapabilityMapper.selectDetailPage 的 when 分支一一对应。
+     *  列名经白名单校验后传给 Mapper，Mapper 再用固定分支生成 ORDER BY，用户输入不进 SQL。
+     *  新增可排序列必须同时改这里、Mapper 和前端下拉。 */
+    private static final Set<String> DETAIL_SORT_COLUMNS =
+            Set.of("invokeCount", "userCount", "useRatio", "invokeSuccessRatio", "name");
+
     /** 明细页（分页 + 排序 + 时间窗口）。 */
     public PageResult<CapabilityDetailRowVO> detail(CapabilityDetailQuery q) {
         q.validate();
@@ -337,9 +344,9 @@ public class CapabilityService {
         // 默认按「安装成功率」降序。明细是目录全量 LEFT JOIN，窗口内没有安装/调用记录的
         // 能力项一律显示 0.0%；若默认按调用量排序，在调用日志为空（或全为 0）时所有行
         // 并列，次级按目录 id 升序会把演示/未安装项排满首屏，真正装过的少数项被挤到末页，
-        // 用户看到的全是 0.0%，误以为「一个都没安装」。显式传入其它排序列时仍以传入值为准。
-        String sortBy = "invokeCount".equals(q.getSortBy()) ? "invokeCount"
-                : "invokeSuccessRatio".equals(q.getSortBy()) ? "invokeSuccessRatio" : "useRatio";
+        // 用户看到的全是 0.0%，误以为「一个都没安装」。用户可自选其它列与升降序。
+        String sortBy = q.getSortBy() != null && DETAIL_SORT_COLUMNS.contains(q.getSortBy())
+                ? q.getSortBy() : "useRatio";
         String sortDir = "asc".equalsIgnoreCase(q.getSortDir()) ? "asc" : "desc";
         int page = q.page();
         int size = q.size();
