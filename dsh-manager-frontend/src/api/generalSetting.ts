@@ -1,0 +1,187 @@
+/**
+ * 管控端「通用配置」接口契约（规模化版本）。
+ * 路径：/api/v1/admin/general-config（受共享 Bearer Token 保护）。
+ *
+ * 存储：tbl_dict 配置值（11 列不变）+ tbl_dict_version 全局版本号 + tbl_dict_his 行级变更历史。
+ * 同步：DB 唯一权威源，Redis 只做广播唤醒与带版本只读快照，另有版本探测 / 全量校对兜底。
+ *
+ * 读路径按需化：先用 /version 探版本（响应极小），版本没变就不拉全量；
+ * 配置页先拉 /blocks/meta 块清单，展开某块才取该块配置项；保存只 PATCH 脏字段。
+ *
+ * 控件显示名 / 类型 / 范围 / 下拉选项由本文件的 GENERAL_SCHEMA 按 code 内置，表里不存。
+ * 新增配置项只需往 tbl_dict 插一行；未内置 schema 的项自动降级为文本框。
+ */
+import { get, post, put, patch } from './request'
+
+export interface GeneralSetting {
+  /** 平台名称：侧栏 logo / 顶栏标题 / 浏览器标题前缀 */
+  platformName: string
+  /** 默认首页：访问 "/" 时的落地路径 */
+  defaultHome: string
+  /** 列表默认每页条数 */
+  pageSize: string
+  /** 页面默认轮询间隔（秒） */
+  refreshInterval: string
+  /** 内容区背景色相 0~360 */
+  themeHue: string
+  /** 是否显示发版轨迹新版本红点 */
+  showReleaseDot: string
+}
+
+/** 后端不可达 / tbl_dict 缺行时的内置兜底值（与 GeneralSettingService.FALLBACK 一致）。 */
+export const DEFAULT_GENERAL_SETTING: GeneralSetting = {
+  platformName: '客户端管控台',
+  defaultHome: '/online',
+  pageSize: '20',
+  refreshInterval: '30',
+  themeHue: '210',
+  showReleaseDot: 'true',
+}
+
+/** 全局 store 只需要这 6 个核心配置，避免每次拉全量字典。 */
+export const CORE_SETTING_KEYS = [
+  'platformName', 'defaultHome', 'pageSize', 'refreshInterval', 'themeHue', 'showReleaseDot',
+]
+
+/** 一行字典记录（后端 DictBlockVO.Item）。 */
+export interface DictItem {
+  id: number
+  /** dict_type_code */
+  key: string
+  /** dict_value */
+  value: string
+}
+
+/** dict_type_name 相等的行归为一个块。 */
+export interface DictBlock {
+  type: string
+  title: string
+  sort: number
+  items: DictItem[]
+}
+
+/** /blocks/meta 返回的轻量块清单：配置量大时先拉它做折叠懒加载。 */
+export interface BlockMeta {
+  type: string
+  title: string
+  sort: number
+  count: number
+}
+
+/** tbl_dict_his 的一行，含变更前后的值。 */
+export interface DictChange {
+  id: number
+  version: number
+  code: string
+  block: string
+  oldValue: string
+  newValue: string
+  operation: 'UPDATE' | 'INSERT' | 'DELETE' | 'ROLLBACK'
+  operator: string
+  createTime: string
+}
+
+export type DictValueType = 'text' | 'number' | 'switch' | 'select' | 'hue'
+
+/** 控件元数据：按 dict_type_code 内置，不落库。 */
+export interface DictSchema {
+  label: string
+  valueType: DictValueType
+  min?: number
+  max?: number
+  options?: Array<{ label: string; value: string }>
+  hint?: string
+}
+
+/** dict_value 是 varchar(100)，与后端 GeneralSettingService.MAX_VALUE_LENGTH 保持一致。 */
+export const MAX_DICT_VALUE_LENGTH = 100
+
+const HOME_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: '实时在线监控', value: '/online' },
+  { label: '版本分布统计', value: '/stats/version' },
+  { label: '异常追踪', value: '/exceptions' },
+  { label: '插件与技能分析', value: '/capability' },
+  { label: '模型管理', value: '/models' },
+  { label: '插件市场管理', value: '/plugins' },
+  { label: '用户反馈', value: '/feedback' },
+  { label: '发版轨迹', value: '/releases' },
+  { label: '通用配置', value: '/general-config' },
+  { label: '限流配置', value: '/rate-limit-config' },
+  { label: '埋点配置', value: '/track-config' },
+]
+
+/** 预置 6 个配置项的显示与校验规则；表里新增的行若未在此登记，页面降级为文本框。 */
+export const GENERAL_SCHEMA: Record<string, DictSchema> = {
+  platformName: {
+    label: '平台名称', valueType: 'text',
+    hint: '显示在侧栏、顶栏标题与浏览器标签页',
+  },
+  defaultHome: {
+    label: '默认首页', valueType: 'select', options: HOME_OPTIONS,
+    hint: '访问根路径 / 时跳转的页面',
+  },
+  pageSize: {
+    label: '默认每页条数', valueType: 'number', min: 10, max: 200,
+    hint: '已打开的页面在下次进入时生效',
+  },
+  refreshInterval: {
+    label: '默认轮询间隔（秒）', valueType: 'number', min: 5, max: 3600,
+    hint: '在线监控等页面手动开启轮询时的周期',
+  },
+  themeHue: {
+    label: '内容区背景色相', valueType: 'hue', min: 0, max: 360,
+    hint: '右下角色条仍可单独设置本浏览器偏好，优先级高于此处',
+  },
+  showReleaseDot: {
+    label: '发版红点提示', valueType: 'switch',
+    hint: '有新版本时在发版轨迹菜单显示红点',
+  },
+}
+
+export function schemaFor(key: string): DictSchema {
+  return GENERAL_SCHEMA[key] ?? { label: key, valueType: 'text' }
+}
+
+/** 当前全局版本号：极轻的单行查询，前端据此判断是否需要重新拉配置。 */
+export function getGeneralVersion(): Promise<number> {
+  return get<number>('/v1/admin/general-config/version')
+}
+
+/** 扁平值：不传 keys 取全量（兼容旧调用方），传 keys 只取指定项。 */
+export function getGeneralSetting(keys?: string[]): Promise<Record<string, string>> {
+  return get<Record<string, string>>('/v1/admin/general-config', {
+    params: keys?.length ? { keys: keys.join(',') } : undefined,
+  })
+}
+
+/** 全量保存（兼容旧调用方）：服务端内部仍只写真正变化的行。 */
+export function saveGeneralSetting(payload: Record<string, string>): Promise<Record<string, string>> {
+  return put<Record<string, string>>('/v1/admin/general-config', payload)
+}
+
+/** 增量保存：只提交脏字段，响应也只回传这些字段的新值。 */
+export function patchGeneralSetting(payload: Record<string, string>): Promise<Record<string, string>> {
+  return patch<Record<string, string>>('/v1/admin/general-config', payload)
+}
+
+export function getGeneralBlockMeta(): Promise<BlockMeta[]> {
+  return get<BlockMeta[]>('/v1/admin/general-config/blocks/meta')
+}
+
+/** 取全部块、指定块或按关键字搜索（服务端内存过滤，无 DB 查询）。 */
+export function getGeneralBlocks(type?: string, keyword?: string): Promise<DictBlock[]> {
+  return get<DictBlock[]>('/v1/admin/general-config/blocks', {
+    params: { ...(type ? { type } : {}), ...(keyword ? { keyword } : {}) },
+  })
+}
+
+export function getGeneralChanges(params?: { code?: string; limit?: number }): Promise<DictChange[]> {
+  return get<DictChange[]>('/v1/admin/general-config/changes', { params })
+}
+
+/** 撤销某一次保存：回滚本身也追加一条 ROLLBACK 历史。 */
+export function rollbackGeneralSetting(version: number): Promise<Record<string, string>> {
+  return post<Record<string, string>>('/v1/admin/general-config/rollback', undefined, {
+    params: { version },
+  })
+}

@@ -35,3 +35,4 @@ CREATE TABLE IF NOT EXISTS tbl_plugin_package (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件包本地存储元数据';
 
 -- 说明：tbl_plugin_catalog.install_method 为 VARCHAR，server 取值由代码写入，无需改表结构。
+-- 管控端「通用配置」不共用本表，独立存于 V16 的 tbl_dict（按 dict_type_name 分块）。

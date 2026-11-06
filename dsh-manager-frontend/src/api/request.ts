@@ -63,4 +63,16 @@ export async function post<T>(url: string, data?: unknown, config?: AxiosRequest
   return res.data.data as T
 }
 
+/** PUT 请求：后端 /info、/setting、通用配置等更新接口均为 PUT，勿用 post 代替（会 405）。 */
+export async function put<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+  const res = await instance.put<ApiResult<T>>(url, data, config)
+  return res.data.data as T
+}
+
+/** PATCH 请求：通用配置只提交脏字段，响应也只回传这些字段的新值。 */
+export async function patch<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+  const res = await instance.patch<ApiResult<T>>(url, data, config)
+  return res.data.data as T
+}
+
 export default instance

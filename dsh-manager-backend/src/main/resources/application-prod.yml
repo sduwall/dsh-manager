@@ -74,6 +74,21 @@ dsh:
   feedback:
     # 幂等窗口 (分钟) : 同一 fingerprint 在该窗口内重复提交直接返回原记录
     idempotent-window-minutes: 30
+  general-setting:
+    # 生产默认无 Redis：不装订阅容器，集群靠版本探测（15s，单行查询）对齐，广播仅为可选加速
+    # 若部署 Redis 并设 redis.enabled=true，可获得毫秒级广播唤醒 + 冷启动只读快照
+    version-probe-interval: 15s
+    probe-jitter-millis: 1500
+    # 全量校对周期：多节点部署按可接受的收敛延迟调整，调小对齐更快但 DB 查询略增
+    full-sync-interval: 10m
+    apply-jitter-millis: 200
+    snapshot-path: /opt/data/dsh-manager/general-setting-snapshot.json
+    redis-channel: "dsh:general-setting:refresh"
+    redis-version-key: "dsh:general-setting:version"
+    redis-snapshot-key-prefix: "dsh:general-setting:snapshot:"
+    redis-snapshot-ttl: 1h
+    default-history-page-size: 50
+    max-history-page-size: 200
   rate-limit:
     # 全局 API 限流: 计数键前缀; 规则存于 tbl_api_rate_limit (手动建表, 见 sql/20260901/tables.sql)
     # 默认无任何规则 = 全局不限流; 管理端改规则即时刷新集群缓存, 无需重启

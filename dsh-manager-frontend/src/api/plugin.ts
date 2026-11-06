@@ -4,7 +4,7 @@
  * 路径前缀：/api/v1/plugin（受共享 Token 保护）
  * 下列接口由前端 axios + /api 代理转发到真实后端。
  */
-import instance, { get, post } from './request'
+import instance, { get, post, put } from './request'
 
 /** 目录条目（与后端 CatalogVO 对齐）。 */
 export interface CatalogItem {
@@ -67,9 +67,9 @@ export function pullPlugin(payload: {
   return post('/v1/plugin/pull', payload)
 }
 
-/** 更新目录元数据。 */
+/** 更新目录元数据（后端 PUT /info）。 */
 export function updatePluginInfo(payload: Partial<CatalogItem>): Promise<void> {
-  return post('/v1/plugin/info', payload)
+  return put<void>('/v1/plugin/info', payload)
 }
 
 /** 删除目录条目及其包。 */
@@ -82,9 +82,9 @@ export function getPluginSetting(): Promise<PluginSetting> {
   return get<PluginSetting>('/v1/plugin/setting')
 }
 
-/** 保存分发设置。 */
+/** 保存分发设置（后端 PUT /setting）。 */
 export function savePluginSetting(payload: Partial<PluginSetting>): Promise<PluginSetting> {
-  return post<PluginSetting>('/v1/plugin/setting', payload)
+  return put<PluginSetting>('/v1/plugin/setting', payload)
 }
 
 /** 下载已存储的包（带鉴权，返回 blob）。 */

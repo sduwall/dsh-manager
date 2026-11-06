@@ -17,7 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * 鉴权过滤器：拦截 {@code /api/v1/client/**}、{@code /api/v1/capability/**} 与 {@code /api/v1/track**}，
+ * 鉴权过滤器：拦截 {@code /api/v1/client/**}、{@code /api/v1/capability/**}、
+ * {@code /api/v1/track**}、{@code /api/v1/plugin/**} 与 {@code /api/v1/admin/general-config}，
  * 校验共享 Token（{@code Authorization: Bearer <token>}）。
  *
  * <p>鉴权失败返回业务码 40101（HTTP 200 + JSON，与上报响应结构一致）；
@@ -28,7 +29,9 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class AuthFilter extends OncePerRequestFilter {
 
-    private static final String[] PROTECTED_PREFIXES = {"/api/v1/client/", "/api/v1/capability/", "/api/v1/track", "/api/v1/plugin/"};
+    private static final String[] PROTECTED_PREFIXES = {
+            "/api/v1/client/", "/api/v1/capability/", "/api/v1/track",
+            "/api/v1/plugin/", "/api/v1/admin/general-config"};
 
     private final TokenAuthProvider tokenAuthProvider;
     private final ObjectMapper objectMapper;

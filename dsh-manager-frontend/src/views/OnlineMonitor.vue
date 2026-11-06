@@ -8,6 +8,7 @@ import IpTag from '@/components/IpTag.vue'
 import { formatTime, formatDuration } from '@/utils/time'
 import { usePagination } from '@/composables/usePagination'
 import { usePolling } from '@/composables/usePolling'
+import { useGeneralSettingStore } from '@/stores/generalSetting'
 
 const router = useRouter()
 
@@ -51,7 +52,8 @@ function refresh() {
   void loadSummary()
 }
 
-const polling = usePolling(refresh, 30_000, false)
+// 轮询周期取「通用配置」下发值（秒），未配置时兜底 30s
+const polling = usePolling(refresh, useGeneralSettingStore().refreshInterval * 1000, false)
 
 /** 解包 active ref（模板中嵌套对象属性不会自动解包） */
 const pollingActive = computed(() => polling.active.value)

@@ -2,6 +2,7 @@
 -- 与 resources/db/V15__plugin_storage_and_setting.sql 内容一致，供手动执行（无 Flyway/Liquibase 时的手写迁移）。
 -- 适用环境：dev / prod（这两个 profile 不启用 spring.sql.init，建表全靠本目录脚本）。
 -- 幂等性：CREATE TABLE 均带 IF NOT EXISTS；INSERT 用 INSERT IGNORE（只补缺失键，不覆盖运营改过的值）。
+-- 说明：管控端「通用配置」不共用本表，独立存于 tbl_dict（见 tbl_dict.sql / V16__general_dict.sql）。
 -- 执行方式：
 --   docker exec -i mysql8 mysql -uroot -p<pwd> --default-character-set=utf8mb4 <库名> \
 --     < external_docs/sql/tbl_plugin_storage_and_setting.sql

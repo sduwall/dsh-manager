@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch, markRaw, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Monitor,
@@ -15,44 +15,138 @@ import {
   Timer,
   Aim,
   Box,
+  Setting,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { useGeneralSettingStore } from '@/stores/generalSetting'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
+import { navigationPending, preloadViews } from '@/router'
+
+interface MenuEntry {
+  path: string
+  label: string
+  icon: Component
+  /** 详情页等无独立菜单项的路径前缀，用于把高亮归属到父菜单 */
+  alias?: string[]
+  /** 是否承载「发版轨迹」新版本红点 */
+  dot?: boolean
+}
+interface MenuGroup {
+  key: string
+  title: string
+  icon: Component
+  entries: MenuEntry[]
+}
+
+/** 侧栏大类：数据驱动，新增页面只需往对应组里加一项，无需改模板。 */
+const groups: MenuGroup[] = [
+  {
+    key: 'monitor', title: '运行监控', icon: markRaw(Monitor),
+    entries: [
+      { path: '/online', label: '实时在线监控', icon: markRaw(Monitor), alias: ['/session/'] },
+      { path: '/stats/version', label: '版本分布统计', icon: markRaw(PieChart) },
+      { path: '/exceptions', label: '异常追踪', icon: markRaw(Warning) },
+    ],
+  },
+  {
+    key: 'capability', title: '能力分析', icon: markRaw(DataLine),
+    entries: [
+      { path: '/capability', label: '插件与技能分析', icon: markRaw(DataLine), alias: ['/capability/detail'] },
+    ],
+  },
+  {
+    key: 'resource', title: '资源分发', icon: markRaw(Box),
+    entries: [
+      { path: '/models', label: '模型管理', icon: markRaw(Cpu) },
+      { path: '/plugins', label: '插件市场管理', icon: markRaw(Box) },
+      { path: '/releases', label: '发版轨迹', icon: markRaw(Promotion), dot: true },
+    ],
+  },
+  {
+    key: 'operation', title: '用户运营', icon: markRaw(ChatDotRound),
+    entries: [
+      { path: '/feedback', label: '用户反馈', icon: markRaw(ChatDotRound), alias: ['/feedback/'] },
+    ],
+  },
+  {
+    key: 'system', title: '系统配置', icon: markRaw(Setting),
+    entries: [
+      { path: '/general-config', label: '通用配置', icon: markRaw(Setting) },
+      { path: '/rate-limit-config', label: '限流配置', icon: markRaw(Timer) },
+      { path: '/track-config', label: '埋点配置', icon: markRaw(Aim) },
+    ],
+  },
+]
+
+const allEntries = groups.flatMap((g) => g.entries)
+
+/** 把详情页路径映射回它所属的菜单项，避免详情页时整栏无高亮。 */
+function menuPathFor(path: string): string {
+  if (allEntries.some((e) => e.path === path)) return path
+  const aliased = allEntries.find((e) => e.alias?.some((prefix) => path.startsWith(prefix)))
+  return aliased?.path ?? path
+}
+
+function groupKeyFor(path: string): string {
+  const target = menuPathFor(path)
+  return groups.find((g) => g.entries.some((e) => e.path === target))?.key ?? groups[0].key
+}
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const activeMenu = () => route.path
+const general = useGeneralSettingStore()
 
-// 新版本红点：最新版本与本地已读版本不一致时，在「发版轨迹」菜单项上显示红点
-const { hasUpdate, loadLatest } = useReleaseUpdate()
+/**
+ * 菜单高亮自己维护，不再依赖 el-menu 的 router 模式。
+ * 原因：Element Plus 垂直菜单点击时**不会立即更新 activeIndex**，只 emit select，
+ * 要等 defaultActive 随路由变化后才高亮；路由 / 懒加载稍慢时表现为「点了没反应，要点两次」。
+ * 这里在 select 时先写入 activeMenu，点击瞬间即高亮，再由 watch(route.path) 与真实路由对齐。
+ */
+const activeMenu = ref(menuPathFor(route.path))
+const initialOpeneds = [groupKeyFor(route.path)]
+const menuRef = ref<{ open: (index: string) => void } | null>(null)
 
-onMounted(() => {
-  void loadLatest()
+function onMenuSelect(index: string) {
+  if (!index.startsWith('/')) return
+  activeMenu.value = index
+  if (index === route.path) return
+  void router.push(index).catch(() => {
+    // 重复导航 / 被守卫拦截：高亮由 watch(route.path) 自动纠正
+  })
+}
+
+/** 切换页面时自动展开目标大类（unique-opened 下侧栏始终只展开一组，避免菜单过长）。 */
+function syncOpenedGroup(path: string) {
+  // el-menu.open() 依赖 subMenus 注册，首帧可能尚未完成，失败时静默跳过即可
+  try {
+    menuRef.value?.open(groupKeyFor(path))
+  } catch {
+    // 忽略：下一帧路由变化会再次同步
+  }
+}
+
+watch(() => route.path, (path) => {
+  activeMenu.value = menuPathFor(path)
+  syncOpenedGroup(path)
 })
 
-// ===== 背景色选择条：右下角悬浮，拖动色相实时改变内容区背景 =====
-const BG_HUE_KEY = 'dsh-bg-hue'
-/** 默认色相：浅蓝灰，与原 #f5f7fa 背景接近 */
-const DEFAULT_HUE = 210
-const hue = ref<number>(DEFAULT_HUE)
-const hueBarRef = ref<HTMLDivElement>()
+// 新版本红点：最新版本与本地已读版本不一致时，在「发版轨迹」上显示红点
+const { hasUpdate, loadLatest } = useReleaseUpdate()
 
-/** 内容区背景：基于色相生成清晰可辨的浅色（默认 210 蓝相 → 浅蓝） */
+const platformName = computed(() => general.platformName)
+const hue = computed(() => general.effectiveHue)
 const mainBg = computed(() => `hsl(${hue.value}, 52%, 91%)`)
-/** 手柄在色相条上的位置（0~100%） */
 const thumbLeft = computed(() => `${(hue.value / 360) * 100}%`)
-
-function persistHue() {
-  localStorage.setItem(BG_HUE_KEY, String(hue.value))
-}
+const hueBarRef = ref<HTMLDivElement>()
+const showDot = computed(() => general.showReleaseDot && hasUpdate.value)
 
 function hueFromEvent(e: PointerEvent) {
   const el = hueBarRef.value
   if (!el) return
   const rect = el.getBoundingClientRect()
   const ratio = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1)
-  hue.value = Math.round(ratio * 360)
+  general.setLocalHue(ratio * 360, false)
 }
 
 function onHueDown(e: PointerEvent) {
@@ -65,19 +159,30 @@ function onHueDown(e: PointerEvent) {
 function onHueUp() {
   window.removeEventListener('pointermove', hueFromEvent)
   window.removeEventListener('pointerup', onHueUp)
-  persistHue()
+  // 拖动结束后一次性落盘本机偏好
+  general.setLocalHue(general.effectiveHue)
 }
 
 function resetHue() {
-  hue.value = DEFAULT_HUE
-  persistHue()
+  general.clearLocalHue()
 }
 
+/** 平台名称变化后同步浏览器标签页标题（router.afterEach 只在导航时更新）。 */
+watch([() => route.meta.title, platformName], ([title, name]) => {
+  document.title = `${String(title ?? name)} - ${name}`
+}, { immediate: true })
+
 onMounted(() => {
-  const saved = localStorage.getItem(BG_HUE_KEY)
-  if (saved != null) {
-    const n = Number(saved)
-    if (Number.isFinite(n) && n >= 0 && n <= 360) hue.value = n
+  void general.load()
+  void loadLatest()
+  syncOpenedGroup(route.path)
+
+  // 空闲时预取全部页面 chunk，首次点击菜单不再等待网络加载（解决「切换迟钝」）
+  const w = window as Window & { requestIdleCallback?: (cb: () => void) => number }
+  if (typeof w.requestIdleCallback === 'function') {
+    w.requestIdleCallback(() => preloadViews())
+  } else {
+    window.setTimeout(() => preloadViews(), 300)
   }
 })
 
@@ -94,57 +199,32 @@ function refreshPage() {
 
 <template>
   <el-container class="app-layout">
-    <el-aside width="220px" class="app-aside">
-      <div class="app-logo">客户端管控台</div>
-      <el-menu :default-active="activeMenu()" router background-color="#001529"
-               text-color="rgba(255,255,255,0.68)" active-text-color="#ffffff">
-        <el-menu-item index="/online">
-          <el-icon><Monitor /></el-icon>
-          <span>实时在线监控</span>
-        </el-menu-item>
-        <el-menu-item index="/stats/version">
-          <el-icon><PieChart /></el-icon>
-          <span>版本分布统计</span>
-        </el-menu-item>
-        <el-menu-item index="/exceptions">
-          <el-icon><Warning /></el-icon>
-          <span>异常追踪</span>
-        </el-menu-item>
-        <el-menu-item index="/capability">
-          <el-icon><DataLine /></el-icon>
-          <span>插件与技能分析</span>
-        </el-menu-item>
-        <el-menu-item index="/models">
-          <el-icon><Cpu /></el-icon>
-          <span>模型管理</span>
-        </el-menu-item>
-        <el-menu-item index="/plugins">
-          <el-icon><Box /></el-icon>
-          <span>插件市场管理</span>
-        </el-menu-item>
-        <el-menu-item index="/feedback">
-          <el-icon><ChatDotRound /></el-icon>
-          <span>用户反馈</span>
-        </el-menu-item>
-        <el-menu-item index="/releases">
-          <el-icon><Promotion /></el-icon>
-          <span>发版轨迹</span>
-          <span v-if="hasUpdate" class="menu-dot" aria-label="有新版本" />
-        </el-menu-item>
-        <el-menu-item index="/rate-limit-config">
-          <el-icon><Timer /></el-icon>
-          <span>限流配置</span>
-        </el-menu-item>
-        <el-menu-item index="/track-config">
-          <el-icon><Aim /></el-icon>
-          <span>埋点配置</span>
-        </el-menu-item>
-      </el-menu>
+    <el-aside width="228px" class="app-aside">
+      <div class="app-logo" :title="platformName">{{ platformName }}</div>
+      <div class="app-menu-wrap">
+        <el-menu ref="menuRef" :default-active="activeMenu" :default-openeds="initialOpeneds"
+                 unique-opened @select="onMenuSelect"
+                 background-color="#001529"
+                 text-color="rgba(255,255,255,0.68)" active-text-color="#ffffff">
+          <el-sub-menu v-for="g in groups" :key="g.key" :index="g.key">
+            <template #title>
+              <el-icon><component :is="g.icon" /></el-icon>
+              <span>{{ g.title }}</span>
+              <span v-if="g.entries.some((e) => e.dot) && showDot" class="menu-dot" aria-label="有新版本" />
+            </template>
+            <el-menu-item v-for="e in g.entries" :key="e.path" :index="e.path">
+              <el-icon><component :is="e.icon" /></el-icon>
+              <span>{{ e.label }}</span>
+              <span v-if="e.dot && showDot" class="menu-dot" aria-label="有新版本" />
+            </el-menu-item>
+          </el-sub-menu>
+        </el-menu>
+      </div>
     </el-aside>
 
     <el-container>
       <el-header class="app-header">
-        <span class="app-header-title">{{ route.meta.title ?? '客户端管控台' }}</span>
+        <span class="app-header-title">{{ route.meta.title ?? platformName }}</span>
         <div class="app-header-actions">
           <div class="app-admin">
             <el-avatar :size="28" class="app-admin-avatar">
@@ -167,7 +247,10 @@ function refreshPage() {
       </el-main>
     </el-container>
 
-    <!-- 背景色选择条：右下角悬浮，拖动色相实时改变内容区背景 -->
+    <!-- 导航反馈：点击菜单立即出现，路由解析完成后消失 -->
+    <div v-if="navigationPending" class="nav-progress" />
+
+    <!-- 背景色选择条：右下角悬浮，拖动色相实时改变内容区背景（本机覆盖，优先级高于服务端配置） -->
     <div class="bg-picker" title="拖动色条调整背景色">
       <div ref="hueBarRef" class="bg-picker-hue" @pointerdown="onHueDown">
         <span class="bg-picker-thumb" :style="{ left: thumbLeft }" />
@@ -179,11 +262,26 @@ function refreshPage() {
 
 <style scoped>
 .app-layout { height: 100vh; }
-.app-aside { background-color: #001529; }
-.app-logo {
-  height: 56px; line-height: 56px; text-align: center;
-  color: #fff; font-size: 16px; font-weight: 600; letter-spacing: 1px;
+.app-aside {
+  background-color: #001529;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
+.app-logo {
+  height: 56px; line-height: 56px; text-align: center; flex: none;
+  color: #fff; font-size: 16px; font-weight: 600; letter-spacing: 1px;
+  padding: 0 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 唯一滚动容器：分组全部展开时侧栏可滚动，不会被 100vh 裁掉 */
+.app-menu-wrap {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+}
+.app-menu-wrap::-webkit-scrollbar { width: 6px; }
+.app-menu-wrap::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
+.app-menu-wrap :deep(.el-menu) { border-right: none; }
+.app-menu-wrap :deep(.el-sub-menu__title) { font-weight: 600; }
 .app-header {
   display: flex; align-items: center; justify-content: space-between;
   border-bottom: 1px solid #e8e8e8; background: #fff;
@@ -228,13 +326,28 @@ function refreshPage() {
   right: 18px;
   width: 8px;
   height: 8px;
-  margin-top: -10px;
+  margin-top: -4px;
   border-radius: 50%;
   background: #f56c6c;
   box-shadow: 0 0 0 2px rgba(245, 108, 108, 0.18);
 }
 .app-header-title { font-size: 15px; font-weight: 600; color: #303133; }
 .app-main { background: #f5f7fa; overflow-y: auto; }
+
+/* 导航进度条：点击菜单即刻反馈 */
+.nav-progress {
+  position: fixed; top: 56px; left: 228px; right: 0; height: 2px;
+  z-index: 3000; overflow: hidden; background: rgba(64, 158, 255, 0.14);
+}
+.nav-progress::after {
+  content: ''; position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, #409eff, transparent);
+  animation: nav-slide 0.9s linear infinite;
+}
+@keyframes nav-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(350%); }
+}
 
 /* 背景色选择条（右下角悬浮） */
 .bg-picker {

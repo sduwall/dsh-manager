@@ -93,6 +93,20 @@ dsh:
   feedback:
     # 幂等窗口 (分钟) : 同一 fingerprint 在该窗口内重复提交直接返回原记录
     idempotent-window-minutes: 30
+  general-setting:
+    # redis.enabled=false：无广播唤醒，集群靠版本探测对齐（只读版本表单行，成本极低）
+    # DB 唯一权威源：tbl_dict 配置值 / tbl_dict_version 版本号 / tbl_dict_his 变更历史
+    version-probe-interval: 15s
+    probe-jitter-millis: 1500
+    full-sync-interval: 10m
+    apply-jitter-millis: 200
+    snapshot-path: data/general-setting-snapshot.json
+    redis-channel: "dsh:general-setting:refresh"
+    redis-version-key: "dsh:general-setting:version"
+    redis-snapshot-key-prefix: "dsh:general-setting:snapshot:"
+    redis-snapshot-ttl: 1h
+    default-history-page-size: 50
+    max-history-page-size: 200
   rate-limit:
     # 全局 API 限流: 计数键前缀; 规则存于 tbl_api_rate_limit (手动建表, 见 sql/20260901/tables.sql)
     # 默认无任何规则 = 全局不限流; 管理端改规则即时刷新集群缓存, 无需重启

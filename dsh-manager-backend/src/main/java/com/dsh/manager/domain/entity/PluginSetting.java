@@ -9,12 +9,13 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 插件分发设置（键值表）：当前仅两个键 ——
+ * 插件分发设置（键值表）：当前两个键 ——
  * <ul>
  *   <li>{@code plugin.source-base-url}：插件源 registry 基址（npm registry 风格取包），默认 npmjs.org</li>
  *   <li>{@code plugin.storage-path}：插件本地存储根目录，默认 ./data/plugins</li>
  * </ul>
- * 该表由管理端经前端实时修改并落库，服务进程经内存缓存读取，无需重启。
+ * 管控端「通用配置」不使用本表，独立存于 {@code tbl_dict}（按 dict_type_name 分块）。
+ * 本表由管理端经前端实时修改并落库，服务进程经内存缓存读取，无需重启。
  */
 @Data
 @TableName("tbl_plugin_setting")
