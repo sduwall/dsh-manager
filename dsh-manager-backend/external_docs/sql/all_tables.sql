@@ -365,6 +365,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_install_log` (
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
   `client_ip` varchar(64) NOT NULL,
+  `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `ins_op` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1-安装 0-卸载',
   `install_status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1-成功 0-失败',
   `install_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -394,6 +395,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_invoke_log` (
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
   `client_ip` varchar(64) NOT NULL,
+  `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `invoke_status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1-成功 0-失败',
   `duration_ms` int(11) DEFAULT NULL,
   `response_code` varchar(16) DEFAULT NULL,
@@ -422,13 +424,14 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_client_usage` (
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
   `client_ip` varchar(64) NOT NULL,
+  `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `is_used` tinyint(4) NOT NULL DEFAULT '0' COMMENT '当前是否在使用(已装/启用)',
   `is_called` tinyint(4) NOT NULL DEFAULT '0' COMMENT '当前是否在调用',
   `last_active_time` datetime DEFAULT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_client_cap` (`client_id`,`cap_code`)
+  UNIQUE KEY `uk_client_cap` (`client_id`,`profile`,`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件客户端当前在用/调用快照';
 
 -- ---------------------------------------------------------------------
@@ -477,6 +480,7 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_install_log` (
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
   `client_ip` varchar(64) NOT NULL,
+  `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `ins_op` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1-安装 0-卸载',
   `install_status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1-成功 0-失败',
   `install_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -506,6 +510,7 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_invoke_log` (
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
   `client_ip` varchar(64) NOT NULL,
+  `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `invoke_status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1-成功 0-失败',
   `duration_ms` int(11) DEFAULT NULL,
   `response_code` varchar(16) DEFAULT NULL,
@@ -534,13 +539,14 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_client_usage` (
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
   `client_ip` varchar(64) NOT NULL,
+  `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `is_used` tinyint(4) NOT NULL DEFAULT '0' COMMENT '当前是否在使用(已装/启用)',
   `is_called` tinyint(4) NOT NULL DEFAULT '0' COMMENT '当前是否在调用',
   `last_active_time` datetime DEFAULT NULL,
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_client_cap` (`client_id`,`cap_code`)
+  UNIQUE KEY `uk_client_cap` (`client_id`,`profile`,`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能客户端当前在用/调用快照';
 
 

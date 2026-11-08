@@ -31,4 +31,14 @@ public class CapabilityFilter {
 
     /** 能力编码精确匹配（可选）；与 name 同时给定时用于区分同名能力项 */
     private String capCode;
+
+    /**
+     * 安装环境 / dsh Profile 名（可选）。
+     *
+     * <p>不传（null）= 全部环境，统计口径与改造前完全一致（SQL 不附加任何环境条件）；
+     * 传空串 = 只看「未指定」环境（老客户端 / 未带环境的埋点）；
+     * 传具体值（如 web）= 只统计该环境的安装与调用事件。
+     * 目录表 {@code tbl_*_info} 不带 profile，条件一律落在事件日志表上。
+     */
+    private String profile;
 }

@@ -27,6 +27,17 @@
         </if>
     </sql>
 
+    <!-- 安装环境（dsh Profile）过滤：默认「全部」时 profile 为 null，不附加任何条件，
+         SQL 与改造前逐字等价；空串精确匹配「未指定」；具体值精确匹配该环境。
+         目录表 i 不带 profile，条件只能落在事件日志表别名 l（安装）/ v（调用）上。
+         注意：profile 列 NOT NULL DEFAULT ''，历史行为空串，不能用 IS NULL 兜底。 -->
+    <sql id="profileL">
+        <if test="profile != null">AND l.profile = #{profile}</if>
+    </sql>
+    <sql id="profileV">
+        <if test="profile != null">AND v.profile = #{profile}</if>
+    </sql>
+
     <!-- 用户去重键：优先登录账号，未上报账号时退化为设备 -->
     <sql id="userKeyL">CASE WHEN l.user_id IS NOT NULL AND l.user_id &lt;&gt; '' THEN l.user_id ELSE l.client_id END</sql>
     <sql id="userKeyV">CASE WHEN v.user_id IS NOT NULL AND v.user_id &lt;&gt; '' THEN v.user_id ELSE v.client_id END</sql>
@@ -61,6 +72,7 @@
                  WHERE l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
                    AND l.ins_op = 1
                    <include refid="tenantL"/>
+                   <include refid="profileL"/>
                    <include refid="nameCondI"/>
                  GROUP BY l.cap_code, <include refid="userKeyL"/>
                  <include refid="installedHaving"/>
@@ -73,6 +85,7 @@
                  WHERE l.install_time &gt;= #{prevStart} AND l.install_time &lt; #{start}
                    AND l.ins_op = 1
                    <include refid="tenantL"/>
+                   <include refid="profileL"/>
                    <include refid="nameCondI"/>
                  GROUP BY l.cap_code, <include refid="userKeyL"/>
                  <include refid="installedHaving"/>
@@ -89,6 +102,7 @@
         WHERE l.ins_op = 1
           AND l.install_time &gt;= #{prevStart} AND l.install_time &lt; #{endPlus1}
           <include refid="tenantL"/>
+          <include refid="profileL"/>
     </select>
 
     <!-- 当前/上一周期 调用次数（全部调用，含失败，与安装次数口径对称） -->
@@ -99,6 +113,7 @@
         FROM <include refid="invokeTbl"/> v
         WHERE v.invoke_time &gt;= #{prevStart} AND v.invoke_time &lt; #{endPlus1}
           <include refid="tenantV"/>
+          <include refid="profileV"/>
     </select>
 
     <!-- 安装成功率（成功安装 / 安装操作数 * 100），当前/上一周期；无安装时返回 NULL -->
@@ -114,6 +129,7 @@
         WHERE l.ins_op = 1
           AND l.install_time &gt;= #{prevStart} AND l.install_time &lt; #{endPlus1}
           <include refid="tenantL"/>
+          <include refid="profileL"/>
     </select>
 
     <!-- 按日聚合（安装/调用/用户）。日期补零在 Service 层做（fillDaily），SQL 只返回有事件的日子。
@@ -136,6 +152,7 @@
             WHERE l.ins_op = 1
               AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
               <include refid="tenantL"/>
+              <include refid="profileL"/>
             GROUP BY l.stat_date
             UNION ALL
             SELECT v.stat_date AS stat_date, 0 AS install_count, COUNT(*) AS invoke_count,
@@ -144,6 +161,7 @@
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
               <include refid="tenantV"/>
+              <include refid="profileV"/>
             GROUP BY v.stat_date
         ) d
         GROUP BY d.stat_date
@@ -162,6 +180,7 @@
         JOIN <include refid="infoTbl"/> i ON i.cap_code = v.cap_code AND i.cap_enabled = 1
         WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
           <include refid="tenantV"/>
+          <include refid="profileV"/>
           <include refid="nameCondI"/>
         GROUP BY i.cap_code, i.cap_name
         ORDER BY
@@ -201,6 +220,7 @@
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
               <include refid="tenantV"/>
+              <include refid="profileV"/>
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
@@ -210,6 +230,7 @@
             WHERE l.ins_op = 1
               AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
               <include refid="tenantL"/>
+              <include refid="profileL"/>
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
         WHERE i.cap_enabled = 1
@@ -274,6 +295,7 @@
             FROM <include refid="invokeTbl"/> v
             WHERE v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
               <include refid="tenantV"/>
+              <include refid="profileV"/>
             GROUP BY v.cap_code
         ) inv ON inv.cap_code = i.cap_code
         LEFT JOIN (
@@ -285,6 +307,7 @@
             WHERE l.ins_op = 1
               AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
               <include refid="tenantL"/>
+              <include refid="profileL"/>
             GROUP BY l.cap_code
         ) ins ON ins.cap_code = i.cap_code
         WHERE i.cap_enabled = 1 AND i.cap_name = #{name}
@@ -307,6 +330,7 @@
             WHERE i.id = #{itemId}
               AND l.ins_op = 1
               AND l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
+              <include refid="profileL"/>
             GROUP BY l.stat_date
             UNION ALL
             SELECT v.stat_date AS stat_date, 0 AS install_count, COUNT(*) AS invoke_count,
@@ -315,6 +339,7 @@
             JOIN <include refid="infoTbl"/> i ON i.cap_code = v.cap_code
             WHERE i.id = #{itemId}
               AND v.invoke_time &gt;= #{start} AND v.invoke_time &lt; #{endPlus1}
+              <include refid="profileV"/>
             GROUP BY v.stat_date
         ) d
         GROUP BY d.stat_date
@@ -345,6 +370,7 @@
                 WHERE l.install_time &gt;= #{start} AND l.install_time &lt; #{endPlus1}
                   AND l.ins_op = 1
                   <include refid="tenantL"/>
+                  <include refid="profileL"/>
                   <include refid="nameCondI"/>
                 GROUP BY user_key, l.cap_code
                 <include refid="installedHaving"/>
@@ -400,11 +426,12 @@
                 <when test="d.capKind == 'SKILL'">tbl_skill_install_log</when>
                 <otherwise>tbl_plugin_install_log</otherwise>
             </choose>
-            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, ins_op, install_status, install_time, uninstall_time, create_time)
+            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, ins_op, install_status, install_time, uninstall_time, create_time)
         VALUES (#{d.messageId},
             #{d.capCode},
             #{d.capVersion},
             COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.profile}, ''),
             COALESCE(#{d.installAction}, 1),
             COALESCE(#{d.installStatus}, 1),
             COALESCE(STR_TO_DATE(#{d.installTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
@@ -420,11 +447,12 @@
                 <when test="d.capKind == 'SKILL'">tbl_skill_invoke_log</when>
                 <otherwise>tbl_plugin_invoke_log</otherwise>
             </choose>
-            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, invoke_status, duration_ms, response_code, invoke_time, create_time)
+            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, invoke_status, duration_ms, response_code, invoke_time, create_time)
         VALUES (#{d.messageId},
             #{d.capCode},
             #{d.capVersion},
             COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.profile}, ''),
             COALESCE(#{d.invokeStatus}, 1),
             #{d.durationMs}, #{d.responseCode},
             COALESCE(STR_TO_DATE(#{d.invokeTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
@@ -438,10 +466,10 @@
                 <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
                 <otherwise>tbl_plugin_client_usage</otherwise>
             </choose>
-            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
+            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, is_used, is_called, last_active_time, create_time, update_time)
         VALUES (#{capCode},
             #{capVersion},
-            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp}, #{d.profile},
             CASE #{flag} WHEN 'used' THEN 1 ELSE 0 END,
             CASE #{flag} WHEN 'called' THEN 1 ELSE 0 END,
             NOW(), NOW(), NOW())
@@ -470,6 +498,7 @@
             </choose>,
             update_time = NOW()
         WHERE client_id = #{clientId}
+          AND profile = #{profile}
         <if test="capCodes != null and capCodes.size > 0">
             AND cap_code NOT IN
             <foreach collection="capCodes" item="c" open="(" separator="," close=")">#{c}</foreach>
@@ -477,17 +506,18 @@
     </update>
 
     <!-- 埋点链路维护客户端在用/调用快照（显式 value，支持卸载置 0）。
-         uk_client_cap (client_id, cap_code) 命中则更新对应 flag，未命中则插入。 -->
+         uk_client_cap (client_id, profile, cap_code) 命中则更新对应 flag，未命中则插入。
+         profile 由埋点 properties.profile 提供，缺失时按空串「未指定」单独成组。 -->
     <insert id="upsertClientUsageValue">
         INSERT INTO
             <choose>
                 <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
                 <otherwise>tbl_plugin_client_usage</otherwise>
             </choose>
-            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, is_used, is_called, last_active_time, create_time, update_time)
+            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, is_used, is_called, last_active_time, create_time, update_time)
         VALUES (#{capCode},
             #{capVersion},
-            COALESCE(#{tenantId}, ''), #{userId}, #{userName}, #{clientId}, #{clientIp},
+            COALESCE(#{tenantId}, ''), #{userId}, #{userName}, #{clientId}, #{clientIp}, #{profile},
             CASE #{flag} WHEN 'used' THEN #{value} ELSE 0 END,
             CASE #{flag} WHEN 'called' THEN #{value} ELSE 0 END,
             NOW(), NOW(), NOW())
@@ -504,32 +534,95 @@
     </insert>
 
     <!-- 按 clientId 查询当前客户端在用/调用快照（插件 + 技能 UNION）。
-         列名显式别名以兼容 MyBatis 驼峰映射；onlyUsed=true 仅返回当前在使用(is_used=1)。 -->
+         列名显式别名以兼容 MyBatis 驼峰映射；onlyUsed=true 仅返回当前在使用(is_used=1)。
+         行级 profile / user_id / user_name 与过滤条件同源，能力清单可逐行显示「哪个用户在哪个环境」。
+         UNION ALL 两段的列数、别名必须完全一致。 -->
     <select id="selectClientUsage" resultType="com.dsh.manager.domain.vo.ClientUsageItemVO">
         SELECT u.cap_code AS capCode,
                'PLUGIN' AS capKind,
                i.cap_name AS capName,
                u.cap_version AS capVersion,
+               u.profile AS profile,
+               u.user_id AS userId,
+               u.user_name AS userName,
                u.is_used AS isUsed,
                u.is_called AS isCalled,
                u.last_active_time AS lastActiveTime
         FROM tbl_plugin_client_usage u
         LEFT JOIN tbl_plugin_info i ON i.cap_code = u.cap_code
         WHERE u.client_id = #{clientId}
+          <if test="profile != null">AND u.profile = #{profile}</if>
           <if test="onlyUsed">AND u.is_used = 1</if>
         UNION ALL
         SELECT u.cap_code AS capCode,
                'SKILL' AS capKind,
                i.cap_name AS capName,
                u.cap_version AS capVersion,
+               u.profile AS profile,
+               u.user_id AS userId,
+               u.user_name AS userName,
                u.is_used AS isUsed,
                u.is_called AS isCalled,
                u.last_active_time AS lastActiveTime
         FROM tbl_skill_client_usage u
         LEFT JOIN tbl_skill_info i ON i.cap_code = u.cap_code
         WHERE u.client_id = #{clientId}
+          <if test="profile != null">AND u.profile = #{profile}</if>
           <if test="onlyUsed">AND u.is_used = 1</if>
         ORDER BY capKind, capCode
+    </select>
+
+    <!-- 管控端「客户端快照」列表：插件/技能两张快照表 UNION 后按 client_id + profile 聚合。
+         同一台机器在不同 dsh Profile（web / test …）下是独立两行，互不覆盖。
+         only_full_group_by 下非分组列一律用聚合函数；ORDER BY 用聚合别名加稳定尾列。
+         管理端低频查询，两张表的 uk_client_cap(client_id, profile, cap_code) 以 client_id 为前导列。 -->
+    <select id="selectClientSummaries" resultType="com.dsh.manager.domain.vo.ClientSummaryVO">
+        SELECT u.client_id AS clientId,
+               u.profile AS profile,
+               MAX(u.client_ip) AS clientIp,
+               MAX(u.user_id) AS userId,
+               MAX(u.user_name) AS userName,
+               SUM(CASE WHEN u.is_used = 1 THEN 1 ELSE 0 END) AS usedCount,
+               SUM(CASE WHEN u.is_called = 1 THEN 1 ELSE 0 END) AS calledCount,
+               MAX(u.last_active_time) AS lastActiveTime
+        FROM (
+            SELECT client_id, client_ip, profile, user_id, user_name, is_used, is_called, last_active_time FROM tbl_plugin_client_usage
+            UNION ALL
+            SELECT client_id, client_ip, profile, user_id, user_name, is_used, is_called, last_active_time FROM tbl_skill_client_usage
+        ) u
+        WHERE 1 = 1
+        <if test="keyword != null and keyword != ''">
+            AND (u.client_id LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.client_ip LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.profile LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.user_name LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <!-- 环境下拉：null=全部（现状），空串=只看「未指定」，具体值=精确匹配 -->
+        <if test="profile != null">AND u.profile = #{profile}</if>
+        GROUP BY u.client_id, u.profile
+        ORDER BY lastActiveTime DESC, clientId ASC, profile ASC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 客户端列表总数：与 selectClientSummaries 保持完全一致的过滤条件与分组维度。 -->
+    <select id="countClientSummaries" resultType="long">
+        SELECT COUNT(*) FROM (
+            SELECT u.client_id
+            FROM (
+                SELECT client_id, client_ip, profile, user_name FROM tbl_plugin_client_usage
+                UNION ALL
+                SELECT client_id, client_ip, profile, user_name FROM tbl_skill_client_usage
+            ) u
+            WHERE 1 = 1
+            <if test="keyword != null and keyword != ''">
+                AND (u.client_id LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.client_ip LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.profile LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.user_name LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="profile != null">AND u.profile = #{profile}</if>
+            GROUP BY u.client_id, u.profile
+        ) g
     </select>
 
     <!-- 租户下拉：plugin/skill 四张事件日志表真实出现过的 tenant_id（排除 NULL/空），UNION 去重。
@@ -542,6 +635,20 @@
         SELECT tenant_id FROM tbl_skill_install_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
         UNION
         SELECT tenant_id FROM tbl_skill_invoke_log WHERE tenant_id IS NOT NULL AND tenant_id &lt;&gt; ''
+    </select>
+
+    <!-- 「安装环境」下拉：6 张事实表里真实出现过的 dsh Profile，UNION 去重升序。
+         空串会被保留，前端渲染成「未指定」；目录表不带 profile，不参与。
+         管理端页面加载时拉一次，结果集为环境个数（个位数），不做缓存。
+         大表场景可改为字典表维护，或给 4 张事件日志表补 (profile) 索引走索引扫描。 -->
+    <select id="selectProfileOptions" resultType="string">
+        SELECT profile FROM tbl_plugin_install_log
+        UNION SELECT profile FROM tbl_plugin_invoke_log
+        UNION SELECT profile FROM tbl_skill_install_log
+        UNION SELECT profile FROM tbl_skill_invoke_log
+        UNION SELECT profile FROM tbl_plugin_client_usage
+        UNION SELECT profile FROM tbl_skill_client_usage
+        ORDER BY profile
     </select>
 
 </mapper>

@@ -10,6 +10,10 @@ import java.util.List;
  *
  * <p>客户端上报其当前装了/在用的 plugin·skill 清单（{@code items}），
  * 以及当前正在调用的清单（由不同接口区分）。必带 {@code clientId} 与 {@code clientIp}。
+ *
+ * <p>{@code profile} 是上报时的 dsh 环境（Profile 名，如 {@code web}），
+ * 与 clientId 一起构成快照的唯一维度：同一台机器在不同 Profile 下的清单互不覆盖。
+ * 老客户端不传该字段时按空串处理，管控端显示为「未指定」。
  */
 @Data
 public class CapabilityUsageUpload {
@@ -20,6 +24,9 @@ public class CapabilityUsageUpload {
     /** 客户端 IP（必填） */
     private String clientIp;
 
+    /** 当前 dsh 环境 / Profile 名（选填；为空按空串「未指定」落库） */
+    private String profile;
+
     /**
      * 租户ID（选填；对应数据库列 tenant_id）。
      *
@@ -29,10 +36,10 @@ public class CapabilityUsageUpload {
     @JsonAlias("tenant")
     private String tenantId;
 
-    /** 云桌面账号（选填） */
+    /** 用户 ID（选填；桌面端由本机用户名生成，或云端设置里手动覆盖） */
     private String userId;
 
-    /** 云桌面账号名（选填） */
+    /** 用户名称（选填；桌面端默认取本机登录用户名，可在云端设置里覆盖） */
     private String userName;
 
     /** 当前在用 / 当前调用的能力清单（编码 + 类型） */
@@ -55,7 +62,7 @@ public class CapabilityUsageUpload {
         /** PLUGIN / SKILL */
         private String capKind;
 
-        /** 版本号（上报时快照，可选） */
+        /** 版本号（必填；为空 / 空白的项会被忽略，不写入能力目录与客户端快照） */
         private String capVersion;
     }
 }

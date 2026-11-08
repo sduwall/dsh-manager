@@ -37,6 +37,42 @@ export interface CapabilityFilterParams {
   name?: string
   /** 能力编码精确匹配（可选）；与 name 同给时用于区分同名能力项 */
   capCode?: string
+  /**
+   * 安装环境 / dsh Profile（可选）。
+   * 不传 = 全部（默认，后端统计口径与改造前完全一致）；
+   * 空串 = 只看「未指定」；具体值（如 web）= 只统计该环境的安装与调用。
+   */
+  profile?: string
+}
+
+/**
+ * 「全部环境」哨兵值：下拉里用它代表不传 profile。
+ * 不能复用空串，因为空串在后端有明确含义 —— 精确匹配「未指定」环境。
+ */
+export const ALL_PROFILES = '__ALL__'
+
+export interface ProfileOption {
+  value: string
+  label: string
+}
+
+/** GET /api/v1/capability/profiles — 6 张事实表里真实出现过的环境（含空串「未指定」）。 */
+export function listCapabilityProfiles(): Promise<string[]> {
+  return get<string[]>('/v1/capability/profiles')
+}
+
+/** 把后端原始环境值转成下拉选项：首项固定「全部环境」，空串显示「未指定」。 */
+export function toProfileOptions(values: string[] | null | undefined): ProfileOption[] {
+  return [
+    { value: ALL_PROFILES, label: '全部环境' },
+    ...(values ?? []).map((v) => ({ value: v, label: v.trim() ? v : '未指定' })),
+  ]
+}
+
+/** 清单行 / 图表标题里的环境文案。 */
+export function profileLabel(value: string | null | undefined): string {
+  if (value == null || value === ALL_PROFILES) return '全部环境'
+  return value.trim() ? value : '未指定'
 }
 
 /** TOP10 排序依据 */
@@ -159,6 +195,69 @@ export function getCapabilityDetailByName(
 /** 明细页所有可租户选项（用于顶部下拉） */
 export function listCapabilityTenants(): Promise<{ list: { id: string; name: string }[] }> {
   return get<{ list: { id: string; name: string }[] }>('/v1/capability/tenants')
+}
+
+/** 客户端快照：某台客户端当前在用 / 调用的能力项（插件 + 技能 UNION）。 */
+export interface ClientUsageItem {
+  capCode: string
+  capKind: 'PLUGIN' | 'SKILL'
+  /** 能力名称来自目录表，目录未登记时为 null */
+  capName: string | null
+  capVersion: string | null
+  /** 该快照所属的 dsh 环境；旧版后端未返回时为 undefined，前端回退到所选客户端行 */
+  profile?: string | null
+  /** 上报该快照的用户 ID / 名称；旧版后端未返回时同样回退 */
+  userId?: string | null
+  userName?: string | null
+  isUsed: number
+  isCalled: number
+  lastActiveTime: string | null
+}
+
+/** 客户端快照：上报过快照的客户端汇总行（按 clientId + profile 分行）。 */
+export interface ClientSummary {
+  clientId: string
+  clientIp: string | null
+  /** dsh 环境 / Profile 名；空串为「未指定」（旧客户端或未带环境的埋点） */
+  profile: string | null
+  /** 上报时携带的用户 ID / 名称，旧数据可能为 null */
+  userId: string | null
+  userName: string | null
+  usedCount: number
+  calledCount: number
+  lastActiveTime: string | null
+}
+
+export interface ClientSummaryPage {
+  list: ClientSummary[]
+  total: number
+  page: number
+  size: number
+}
+
+/** GET /api/v1/capability/client/list — 客户端分页列表（按最近活跃倒序）。 */
+export function listCapabilityClients(params: {
+  keyword?: string
+  /** 不传 = 全部环境；空串 = 只看「未指定」；具体值 = 精确筛选 */
+  profile?: string
+  page: number
+  size: number
+}): Promise<ClientSummaryPage> {
+  return get<ClientSummaryPage>('/v1/capability/client/list', { params })
+}
+
+/**
+ * GET /api/v1/capability/client/usage — 某客户端的能力清单（插件 + 技能）。
+ * profile 传空串表示精确查「未指定」环境；不传则后端不过滤环境（兼容旧调用）。
+ */
+export function getCapabilityClientUsage(
+  clientId: string,
+  onlyUsed = false,
+  profile?: string,
+): Promise<ClientUsageItem[]> {
+  return get<ClientUsageItem[]>('/v1/capability/client/usage', {
+    params: { clientId, onlyUsed, ...(profile !== undefined ? { profile } : {}) },
+  })
 }
 
 /** 类型守卫：明细页行是否具备合法 type */

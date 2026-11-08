@@ -65,6 +65,7 @@ CREATE TABLE tbl_plugin_install_log (
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
   client_ip     VARCHAR(64) NOT NULL,
+  profile       VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   ins_op        TINYINT     NOT NULL DEFAULT 1 COMMENT '1-安装 0-卸载',
   install_status TINYINT    NOT NULL DEFAULT 1 COMMENT '1-成功 0-失败',
   install_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -93,6 +94,7 @@ CREATE TABLE tbl_plugin_invoke_log (
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
   client_ip     VARCHAR(64) NOT NULL,
+  profile       VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   invoke_status TINYINT     NOT NULL DEFAULT 1 COMMENT '1-成功 0-失败',
   duration_ms   INT         DEFAULT NULL,
   response_code VARCHAR(16) DEFAULT NULL,
@@ -119,6 +121,7 @@ CREATE TABLE tbl_skill_install_log (
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
   client_ip     VARCHAR(64) NOT NULL,
+  profile       VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   ins_op        TINYINT     NOT NULL DEFAULT 1 COMMENT '1-安装 0-卸载',
   install_status TINYINT    NOT NULL DEFAULT 1 COMMENT '1-成功 0-失败',
   install_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -147,6 +150,7 @@ CREATE TABLE tbl_skill_invoke_log (
   user_name     VARCHAR(128) DEFAULT NULL,
   client_id     VARCHAR(128) NOT NULL,
   client_ip     VARCHAR(64) NOT NULL,
+  profile       VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   invoke_status TINYINT     NOT NULL DEFAULT 1 COMMENT '1-成功 0-失败',
   duration_ms   INT         DEFAULT NULL,
   response_code VARCHAR(16) DEFAULT NULL,
@@ -171,13 +175,14 @@ CREATE TABLE tbl_plugin_client_usage (
   user_name       VARCHAR(128) DEFAULT NULL,
   client_id       VARCHAR(128) NOT NULL,
   client_ip       VARCHAR(64) NOT NULL,
+  profile         VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   is_used         TINYINT     NOT NULL DEFAULT 0 COMMENT '当前是否在使用(已装/启用)',
   is_called       TINYINT     NOT NULL DEFAULT 0 COMMENT '当前是否在调用',
   last_active_time DATETIME   DEFAULT NULL,
   create_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_client_cap (client_id, cap_code)
+  UNIQUE KEY uk_client_cap (client_id, profile, cap_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件客户端当前在用/调用快照';
 
 -- 8) 技能客户端当前在用/调用快照（upload/used 与 upload/called 写入）
@@ -190,11 +195,12 @@ CREATE TABLE tbl_skill_client_usage (
   user_name       VARCHAR(128) DEFAULT NULL,
   client_id       VARCHAR(128) NOT NULL,
   client_ip       VARCHAR(64) NOT NULL,
+  profile         VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   is_used         TINYINT     NOT NULL DEFAULT 0 COMMENT '当前是否在使用(已装/启用)',
   is_called       TINYINT     NOT NULL DEFAULT 0 COMMENT '当前是否在调用',
   last_active_time DATETIME   DEFAULT NULL,
   create_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_client_cap (client_id, cap_code)
+  UNIQUE KEY uk_client_cap (client_id, profile, cap_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能客户端当前在用/调用快照';

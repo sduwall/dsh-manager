@@ -8,6 +8,7 @@ import com.dsh.manager.domain.vo.CapabilityDetailInfoVO;
 import com.dsh.manager.domain.vo.CapabilityDetailRowVO;
 import com.dsh.manager.domain.vo.CapabilityOverviewVO;
 import com.dsh.manager.domain.vo.CapabilityTenantResultVO;
+import com.dsh.manager.domain.vo.ClientSummaryVO;
 import com.dsh.manager.domain.vo.ClientUsageItemVO;
 import com.dsh.manager.domain.vo.DistributionResultVO;
 import com.dsh.manager.domain.vo.InstallTrendResultVO;
@@ -88,5 +89,39 @@ public class CapabilityController {
     @GetMapping("/tenants")
     public ApiResult<CapabilityTenantResultVO> tenants() {
         return ApiResult.success(capabilityService.tenants());
+    }
+
+    /**
+     * 「安装环境」下拉原始值（含空串「未指定」）。
+     * 前端自行补「全部」首项；「全部」不传 profile，后端统计口径与改造前完全一致。
+     */
+    @GetMapping("/profiles")
+    public ApiResult<List<String>> profiles() {
+        return ApiResult.success(capabilityService.profileOptions());
+    }
+
+    /**
+     * 某客户端当前「在用 / 调用」的能力清单（插件 + 技能 UNION）。
+     * clientId 必填；onlyUsed=true 只返回 is_used=1 的行。
+     * profile 选填：传 dsh 环境名则只看该环境的快照；不传则不过滤（兼容旧调用）。
+     */
+    @GetMapping("/client/usage")
+    public ApiResult<List<ClientUsageItemVO>> clientUsage(
+            @RequestParam String clientId,
+            @RequestParam(required = false) String profile,
+            @RequestParam(required = false, defaultValue = "false") boolean onlyUsed) {
+        return capabilityService.clientUsage(clientId, profile, onlyUsed);
+    }
+
+    /** 上报过快照的客户端列表（按 clientId + profile 分行；关键字可匹配 clientId/clientIp/profile）。 */
+    @GetMapping("/client/list")
+    public ApiResult<PageResult<ClientSummaryVO>> clientList(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String profile,
+            @RequestParam(required = false, defaultValue = "1") int page,
+            @RequestParam(required = false, defaultValue = "20") int size) {
+        // service 已返回 ApiResult<PageResult<...>>，不能再包一层 success。
+        // profile: 不传=全部环境（现状），空串=只看「未指定」，具体值=精确筛选。
+        return capabilityService.clientSummaries(keyword, profile, page, size);
     }
 }

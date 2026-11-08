@@ -48,10 +48,10 @@ public class CapabilityInstallUpload {
     @JsonAlias("tenant")
     private String tenantId;
 
-    /** 云桌面账号（选填） */
+    /** 用户 ID（选填；桌面端由本机用户名生成，或云端设置里手动覆盖） */
     private String userId;
 
-    /** 云桌面账号名（选填） */
+    /** 用户名称（选填；桌面端默认取本机登录用户名，可在云端设置里覆盖） */
     private String userName;
 
     /** 客户端/机器标识（必填） */
@@ -59,4 +59,7 @@ public class CapabilityInstallUpload {
 
     /** 客户端 IP（必填） */
     private String clientIp;
+
+    /** 当前 dsh 环境 / Profile 名（选填；仅作事实记录，不参与统计聚合） */
+    private String profile;
 }

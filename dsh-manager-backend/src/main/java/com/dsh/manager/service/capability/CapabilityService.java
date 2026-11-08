@@ -78,6 +78,16 @@ public class CapabilityService {
     }
 
     /**
+     * 安装环境过滤参数规范化。
+     * <p>null / 未传 = 全部环境（默认，SQL 与改造前逐字等价）；
+     * 空串 = 只看「未指定」（旧客户端 / 未带环境的埋点落库为 ''）；
+     * 其它值 trim 后精确匹配 dsh Profile 名。profile 列 NOT NULL，不需要 IS NULL 兜底。
+     */
+    private static String filterProfile(String raw) {
+        return raw == null ? null : raw.trim();
+    }
+
+    /**
      * 解析日期区间为「当前周期 + 上一周期（等长、紧邻）」。
      *
      * <p>对外暴露三个边界：{@code prevStart} / {@code start} / {@code endPlus1}，
@@ -205,32 +215,33 @@ public class CapabilityService {
     public CapabilityOverviewVO overview(CapabilityFilter f) {
         String type = normalizeType(f.getType());
         Range r = resolveRange(f);
+        String profile = filterProfile(f.getProfile());
 
         CapabilityOverviewVO vo = new CapabilityOverviewVO();
         vo.setType(type);
 
         // ① 能力数量 = 窗口内「安装过」的能力项数（存在用户安装成功，不排除之后卸载）
         CapabilityInstalledAggVO eff = mapper.installedItemCountRange(
-                type, f.getTenantId(), f.getName(), r.prevStart, r.start, r.endPlus1);
+                type, f.getTenantId(), f.getName(), r.prevStart, r.start, r.endPlus1, profile);
         vo.setCount((int) eff.getInstalledCur());
         vo.setWeekRatio(pct(eff.getInstalledCur(), eff.getInstalledPrev()));
 
         // ② 安装次数（ins_op=1，含失败）
         CapabilityPeriodAggVO inst = mapper.sumInstallRange(
-                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1, profile);
         vo.setInstallCount(inst.getInstallCur());
         vo.setInstallWeekRatio(pct(inst.getInstallCur(), inst.getInstallPrev()));
 
         // ③ 调用次数（全部调用，含失败，与安装次数口径对称）
         CapabilityPeriodAggVO inv = mapper.sumInvokeRange(
-                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1, profile);
         vo.setInvokeCount(inv.getInvokeCur());
         vo.setInvokeWeekRatio(pct(inv.getInvokeCur(), inv.getInvokePrev()));
 
         // ④ 安装成功率 + 百分点差。SQL 在无安装记录时返回 NULL，此处统一补 0.0：
         // 前端要求「时间范围内没有数据显示 0」，不能显示 '-'。
         CapabilityUseRatioAggVO ur = mapper.installSuccessRatioRange(
-                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1);
+                type, f.getTenantId(), r.prevStart, r.start, r.endPlus1, profile);
         Double curRatio = ur != null ? ur.getCur() : null;
         Double prevRatio = ur != null ? ur.getPrev() : null;
         vo.setUseRatio(curRatio == null ? ZERO : curRatio);
@@ -243,8 +254,9 @@ public class CapabilityService {
         String type = normalizeType(f.getType());
         String m = "userCount".equals(metric) ? "userCount" : "invokeCount";
         Range range = resolveRange(f);
+        String profile = filterProfile(f.getProfile());
         List<TopItemVO> rows = mapper.selectTop(type, f.getTenantId(), f.getName(), m, 10,
-                range.start, range.endPlus1);
+                range.start, range.endPlus1, profile);
         int rank = 1;
         for (TopItemVO r : rows) {
             r.setRank(rank++);
@@ -259,7 +271,7 @@ public class CapabilityService {
     public InstallTrendResultVO installTrend(CapabilityFilter f, String metric) {
         String type = normalizeType(f.getType());
         Range r = resolveRange(f);
-        List<CapabilityDailyAggVO> aggs = dailyTrend(type, f.getTenantId(), r);
+        List<CapabilityDailyAggVO> aggs = dailyTrend(type, f.getTenantId(), filterProfile(f.getProfile()), r);
         InstallTrendResultVO vo = new InstallTrendResultVO();
         // 前端默认 metric=installGrowth（见 capability.ts getCapabilityInstallTrend），仅显式传入 installCount 才切换
         vo.setMetric("installCount".equals(metric) ? "installCount" : "installGrowth");
@@ -272,7 +284,7 @@ public class CapabilityService {
         String type = normalizeType(f.getType());
         Range r = resolveRange(f);
         InvokeTrendResultVO vo = new InvokeTrendResultVO();
-        vo.setItems(toTrendItems(dailyTrend(type, f.getTenantId(), r), false));
+        vo.setItems(toTrendItems(dailyTrend(type, f.getTenantId(), filterProfile(f.getProfile()), r), false));
         return vo;
     }
 
@@ -282,8 +294,8 @@ public class CapabilityService {
      * <p>SQL 只会返回有事件的日期；不补零会导致：① 图表点位凭空缺失，看起来像数据断更；
      * ② 日环比的分母变成"上一个有数据的日子"，跨了好几天仍标称"日环比"。
      */
-    private List<CapabilityDailyAggVO> dailyTrend(String type, String tenantId, Range r) {
-        List<CapabilityDailyAggVO> aggs = mapper.selectDailyTrend(type, tenantId, r.start, r.endPlus1);
+    private List<CapabilityDailyAggVO> dailyTrend(String type, String tenantId, String profile, Range r) {
+        List<CapabilityDailyAggVO> aggs = mapper.selectDailyTrend(type, tenantId, r.start, r.endPlus1, profile);
         Map<LocalDate, CapabilityDailyAggVO> byDate = new LinkedHashMap<>();
         for (CapabilityDailyAggVO a : aggs) {
             if (a.getStatDate() != null) {
@@ -305,11 +317,12 @@ public class CapabilityService {
     /** 本地安装分布（INSTALL_DIST 区间 / INSTALL_TREND 按日）。 */
     public DistributionResultVO distribution(CapabilityFilter f, String metric) {
         String type = normalizeType(f.getType());
+        String profile = filterProfile(f.getProfile());
         DistributionResultVO vo = new DistributionResultVO();
         if ("INSTALL_TREND".equals(metric)) {
             vo.setMetric("INSTALL_TREND");
             Range r = resolveRange(f);
-            List<CapabilityDailyAggVO> aggs = dailyTrend(type, f.getTenantId(), r);
+            List<CapabilityDailyAggVO> aggs = dailyTrend(type, f.getTenantId(), profile, r);
             List<DistributionBucketVO> buckets = new ArrayList<>();
             for (CapabilityDailyAggVO a : aggs) {
                 DistributionBucketVO b = new DistributionBucketVO();
@@ -326,7 +339,7 @@ public class CapabilityService {
             Range r = resolveRange(f);
             // 与 INSTALL_TREND 保持同一套筛选：租户 + 名称都要传，否则两个模式数字对不上
             vo.setBuckets(mapper.selectInstallDist(type, f.getTenantId(), f.getName(),
-                    r.start, r.endPlus1));
+                    r.start, r.endPlus1, profile));
         }
         return vo;
     }
@@ -341,6 +354,7 @@ public class CapabilityService {
     public PageResult<CapabilityDetailRowVO> detail(CapabilityDetailQuery q) {
         q.validate();
         String type = normalizeType(q.getType());
+        String profile = filterProfile(q.getProfile());
         // 默认按「安装成功率」降序。明细是目录全量 LEFT JOIN，窗口内没有安装/调用记录的
         // 能力项一律显示 0.0%；若默认按调用量排序，在调用日志为空（或全为 0）时所有行
         // 并列，次级按目录 id 升序会把演示/未安装项排满首屏，真正装过的少数项被挤到末页，
@@ -355,7 +369,7 @@ public class CapabilityService {
         Range r = resolveRange(q);
         List<CapabilityDetailRowVO> list =
                 mapper.selectDetailPage(type, q.getTenantId(), q.getName(), r.start, r.endPlus1,
-                        sortBy, sortDir, offset, size);
+                        sortBy, sortDir, offset, size, profile);
         long total = mapper.countDetail(type, q.getTenantId(), q.getName());
         return new PageResult<>(list, total, page, size);
     }
@@ -366,13 +380,14 @@ public class CapabilityService {
     public CapabilityDetailInfoVO detailByName(CapabilityFilter f) {
         String type = normalizeType(f.getType());
         Range r = resolveRange(f);
+        String profile = filterProfile(f.getProfile());
         CapabilityItemBaseVO base = mapper.selectItemByName(type, f.getTenantId(), f.getName(),
-                f.getCapCode(), r.start, r.endPlus1);
+                f.getCapCode(), r.start, r.endPlus1, profile);
         if (base == null) {
             return null;
         }
         List<CapabilityDailyAggVO> aggs = fillItemDaily(
-                mapper.selectItemDaily(base.getId(), type, r.start, r.endPlus1), r);
+                mapper.selectItemDaily(base.getId(), type, r.start, r.endPlus1, profile), r);
 
         CapabilityDetailInfoVO info = new CapabilityDetailInfoVO();
         info.setCapCode(base.getCapCode());
@@ -429,6 +444,15 @@ public class CapabilityService {
         CapabilityTenantResultVO vo = new CapabilityTenantResultVO();
         vo.setList(list);
         return vo;
+    }
+
+    /**
+     * 「安装环境」下拉选项：6 张事实表里真实出现过的 dsh Profile（含空串「未指定」）。
+     * 前端在此基础上自行补首项「全部」（不传 profile），默认保持现状统计口径。
+     */
+    public List<String> profileOptions() {
+        List<String> values = mapper.selectProfileOptions();
+        return values == null ? List.of() : values;
     }
 
     private static CapabilityTenantVO buildTenant(String id, String name) {
@@ -488,17 +512,27 @@ public class CapabilityService {
             return ApiResult.fail(1002, err);
         }
         String flag = called ? "called" : "used";
+        // 环境（dsh Profile 名）是快照的唯一维度之一：写入与「清单外归零」必须用同一个值，
+        // 否则切换 Profile 上报会把另一环境的在用状态误清。老客户端不传时归为空串。
+        String profile = nullToEmpty(d.getProfile());
+        d.setProfile(profile);
         List<String> pluginCodes = new ArrayList<>();
         List<String> skillCodes = new ArrayList<>();
         if (d.getItems() != null) {
             for (CapUsageItem it : d.getItems()) {
+                // 能力项必须有版本：无版本视为无效数据，不写目录也不写快照，
+                // 避免 tbl_*_client_usage 出现 cap_version 为空/空白的脏行。
+                String version = trimToNull(it.getCapVersion());
+                if (version == null) {
+                    continue;
+                }
                 // capCode 允许为空：按归类规则用 capName 兜底；两者都空则跳过该项
                 String code = CapabilityIdentity.resolveCode(it.getCapCode(), it.getCapName());
                 if (code == null) {
                     continue;
                 }
-                ensureCapability(code, it.getCapName(), it.getCapKind(), it.getCapVersion());
-                mapper.upsertClientUsage(d, code, it.getCapKind(), flag, it.getCapVersion());
+                ensureCapability(code, it.getCapName(), it.getCapKind(), version);
+                mapper.upsertClientUsage(d, code, it.getCapKind(), flag, version);
                 if ("SKILL".equalsIgnoreCase(it.getCapKind())) {
                     skillCodes.add(code);
                 } else {
@@ -507,9 +541,9 @@ public class CapabilityService {
             }
         }
         // 清单外的该客户端能力：对应 flag 归零（清单内已由 upsert 置 1）。
-        // 快照代表客户端当前完整集合，故插件/技能两表各自独立重置。
-        mapper.resetClientUsageFlag(d.getClientId(), pluginCodes.isEmpty() ? null : pluginCodes, flag, "PLUGIN");
-        mapper.resetClientUsageFlag(d.getClientId(), skillCodes.isEmpty() ? null : skillCodes, flag, "SKILL");
+        // 快照代表「该客户端 + 该环境」当前完整集合，插件/技能两表各自独立重置。
+        mapper.resetClientUsageFlag(d.getClientId(), profile, pluginCodes.isEmpty() ? null : pluginCodes, flag, "PLUGIN");
+        mapper.resetClientUsageFlag(d.getClientId(), profile, skillCodes.isEmpty() ? null : skillCodes, flag, "SKILL");
         return ApiResult.success();
     }
 
@@ -519,14 +553,46 @@ public class CapabilityService {
      * <p>数据来自 {@code tbl_plugin_client_usage} / {@code tbl_skill_client_usage}，
      * 由直传上传（/upload/used、/upload/called）与埋点消费（安装/卸载/调用事件）共同维护。
      *
+     * @param profile  dsh 环境（Profile 名）；null=不过滤环境（兼容旧调用），空串=只看「未指定」
      * @param onlyUsed true=仅返回当前在使用(is_used=1)；false=返回全部快照行（含仅调用过）
      */
-    public ApiResult<List<ClientUsageItemVO>> clientUsage(String clientId, boolean onlyUsed) {
+    public ApiResult<List<ClientUsageItemVO>> clientUsage(String clientId, String profile, boolean onlyUsed) {
         if (clientId == null || clientId.isBlank()) {
             return ApiResult.fail(1002, "clientId 必填");
         }
-        List<ClientUsageItemVO> list = mapper.selectClientUsage(clientId, onlyUsed);
+        String p = profile == null ? null : profile.trim();
+        List<ClientUsageItemVO> list = mapper.selectClientUsage(clientId, p, onlyUsed);
         return ApiResult.success(list);
+    }
+
+    /**
+     * 管控端「客户端快照」列表：上报过快照的客户端，按最近活跃倒序分页。
+     *
+     * <p>按 client_id + profile 聚合插件/技能两张快照表，管理端低频读接口；
+     * keyword 对 clientId / clientIp / profile 做包含匹配，size 上限 200 防止一次拉全表。
+     */
+    public ApiResult<PageResult<ClientSummaryVO>> clientSummaries(String keyword, String profile, int page, int size) {
+        int p = Math.max(1, page);
+        int s = Math.min(Math.max(1, size), 200);
+        String kw = keyword == null ? "" : keyword.trim();
+        String pf = filterProfile(profile);
+        long total = mapper.countClientSummaries(kw, pf);
+        List<ClientSummaryVO> list = mapper.selectClientSummaries(kw, pf, (p - 1) * s, s);
+        return ApiResult.success(new PageResult<>(list, total, p, s));
+    }
+
+    /** 版本号空白视为缺失（能力项不允许无版本）。 */
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String v = value.trim();
+        return v.isEmpty() ? null : v;
+    }
+
+    /** 环境名空白视为空串「未指定」；profile 列 NOT NULL，且唯一键不能出现 NULL。 */
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private String validateClient(String clientId, String clientIp) {

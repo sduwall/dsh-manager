@@ -7,7 +7,12 @@ import {
   getCapabilityDetail,
   getCapabilityDetailByName,
   listCapabilityTenants,
+  listCapabilityProfiles,
+  ALL_PROFILES,
+  toProfileOptions,
+  profileLabel,
   type CapabilityDetailQuery,
+  type ProfileOption,
 } from '@/api/capability'
 import type { CapabilityDetailRow, CapabilityDetailInfo } from '@/types/api'
 
@@ -23,15 +28,20 @@ const filters = reactive<{
   rangeDays: 7 | 30 | 90 | null
   tenantId: string
   name: string
+  /** 默认「全部环境」= 不向后端传 profile，明细口径与改造前完全一致 */
+  profile: string
 }>({
   startTime: '',
   endTime: '',
   rangeDays: 7,
   tenantId: '',
   name: '',
+  profile: ALL_PROFILES,
 })
 
 const tenants = ref<{ id: string; name: string }[]>([])
+const profileOptions = ref<ProfileOption[]>(toProfileOptions([]))
+const currentProfileLabel = computed(() => profileLabel(filters.profile))
 const list = ref<CapabilityDetailRow[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -87,6 +97,7 @@ function buildQuery(): CapabilityDetailQuery {
     endTime: filters.endTime || undefined,
     tenantId: filters.tenantId || undefined,
     name: filters.name || undefined,
+    ...(filters.profile === ALL_PROFILES ? {} : { profile: filters.profile }),
   }
 }
 
@@ -136,6 +147,7 @@ async function fetchDetail(row: CapabilityDetailRow) {
       startTime: filters.startTime || undefined,
       endTime: filters.endTime || undefined,
       tenantId: filters.tenantId || undefined,
+      ...(filters.profile === ALL_PROFILES ? {} : { profile: filters.profile }),
     })
     detailInfo.value = info
     // 切换能力项或时间窗口后天数变化，分页必须回到第 1 页，否则可能停在越界页显示空白
@@ -192,6 +204,7 @@ function resetTime() {
   filters.rangeDays = null
   filters.startTime = ''
   filters.endTime = ''
+  filters.profile = ALL_PROFILES
   onQuery()
 }
 
@@ -205,6 +218,7 @@ function goBack() {
       endTime: filters.endTime,
       tenantId: filters.tenantId,
       name: filters.name,
+      profile: filters.profile,
     },
   })
 }
@@ -299,12 +313,18 @@ onMounted(async () => {
   filters.endTime = (q.endTime as string) || ''
   filters.tenantId = (q.tenantId as string) || ''
   filters.name = (q.name as string) || ''
+  if (typeof q.profile === 'string') filters.profile = q.profile
 
   try {
     const t = await listCapabilityTenants()
     tenants.value = t.list
   } catch {
     tenants.value = [{ id: '', name: '全部租户' }]
+  }
+  try {
+    profileOptions.value = toProfileOptions(await listCapabilityProfiles())
+  } catch {
+    profileOptions.value = toProfileOptions([])
   }
   await fetchList()
   window.addEventListener('resize', resizeChart)
@@ -361,6 +381,9 @@ watch(activeType, () => {
         <el-select v-model="filters.tenantId" placeholder="租户范围" style="width: 160px" clearable>
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
+        <el-select v-model="filters.profile" placeholder="全部环境" style="width: 150px" @change="onQuery">
+          <el-option v-for="o in profileOptions" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
         <el-input v-model="filters.name" :placeholder="`搜索${typeLabel}名称`" clearable style="width: 180px" :prefix-icon="Search" @keyup.enter="onQuery" />
         <span class="sort-label">排序</span>
         <el-select v-model="sortBy" size="default" style="width: 148px" @change="onSortChange">
@@ -397,6 +420,7 @@ watch(activeType, () => {
               <span class="rank">{{ list.indexOf(row) + 1 }}</span>
               {{ row.name }}
               <span v-if="row.capCode" class="cap-code">{{ row.capCode }}</span>
+              <span style="margin-left: 6px; font-size: 11px; color: #475569; background: #f1f5f9; padding: 1px 6px; border-radius: 4px; white-space: nowrap">{{ currentProfileLabel }}</span>
             </div>
             <div class="master-item-stats">
               <div class="stat-line">
@@ -441,6 +465,7 @@ watch(activeType, () => {
               <p class="detail-desc">{{ detailInfo.description }}</p>
             </div>
             <div class="detail-meta">
+              <span class="meta-row">统计环境：{{ currentProfileLabel }}</span>
               <span class="meta-row">最近活跃：{{ fmtTime(detailInfo.recentActiveTime) }}</span>
             </div>
           </header>

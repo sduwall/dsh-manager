@@ -80,22 +80,22 @@ class CapabilityServiceTest {
         CapabilityInstalledAggVO a = new CapabilityInstalledAggVO();
         a.setInstalledCur(12);
         a.setInstalledPrev(10);
-        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any())).thenReturn(a);
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any(), isNull())).thenReturn(a);
 
         CapabilityPeriodAggVO inst = new CapabilityPeriodAggVO();
         inst.setInstallCur(700);
         inst.setInstallPrev(500);
-        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any())).thenReturn(inst);
+        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull())).thenReturn(inst);
 
         CapabilityPeriodAggVO inv = new CapabilityPeriodAggVO();
         inv.setInvokeCur(4200);
         inv.setInvokePrev(3000);
-        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any())).thenReturn(inv);
+        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull())).thenReturn(inv);
 
         CapabilityUseRatioAggVO u = new CapabilityUseRatioAggVO();
         u.setCur(92.4);
         u.setPrev(90.0);
-        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any())).thenReturn(u);
+        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull())).thenReturn(u);
 
         CapabilityOverviewVO vo = service.overview(f);
         assertThat(vo.getCount()).isEqualTo(12);
@@ -116,19 +116,19 @@ class CapabilityServiceTest {
         CapabilityInstalledAggVO a = new CapabilityInstalledAggVO();
         a.setInstalledCur(5);
         a.setInstalledPrev(0);
-        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any())).thenReturn(a);
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any(), isNull())).thenReturn(a);
 
         CapabilityPeriodAggVO inst = new CapabilityPeriodAggVO();
         inst.setInstallCur(50);
         inst.setInstallPrev(0);
-        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any())).thenReturn(inst);
+        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull())).thenReturn(inst);
 
         CapabilityPeriodAggVO inv = new CapabilityPeriodAggVO();
         inv.setInvokeCur(0);
         inv.setInvokePrev(0);
-        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any())).thenReturn(inv);
+        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull())).thenReturn(inv);
 
-        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityUseRatioAggVO());
 
         CapabilityOverviewVO vo = service.overview(f);
@@ -150,17 +150,17 @@ class CapabilityServiceTest {
     @Test
     void overview_成功率环比用百分点差() {
         CapabilityFilter f = filter();
-        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any()))
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityInstalledAggVO());
-        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityPeriodAggVO());
-        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityPeriodAggVO());
 
         CapabilityUseRatioAggVO u = new CapabilityUseRatioAggVO();
         u.setCur(90.0);
         u.setPrev(92.4);
-        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any())).thenReturn(u);
+        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull())).thenReturn(u);
 
         assertThat(service.overview(f).getUseRatioWeekRatio()).isEqualTo(-2.4);
     }
@@ -174,8 +174,8 @@ class CapabilityServiceTest {
         com.dsh.manager.domain.vo.CapabilityItemBaseVO base = new com.dsh.manager.domain.vo.CapabilityItemBaseVO();
         base.setUseRatio(96.1);
         base.setInvokeSuccessRatio(92.5);
-        when(mapper.selectItemByName(eq("PLUGIN"), isNull(), eq("终端防火墙"), isNull(), any(), any())).thenReturn(base);
-        when(mapper.selectItemDaily(isNull(), eq("PLUGIN"), any(), any())).thenReturn(List.of());
+        when(mapper.selectItemByName(eq("PLUGIN"), isNull(), eq("终端防火墙"), isNull(), any(), any(), isNull())).thenReturn(base);
+        when(mapper.selectItemDaily(isNull(), eq("PLUGIN"), any(), any(), isNull())).thenReturn(List.of());
 
         CapabilityDetailInfoVO info = service.detailByName(f);
         assertThat(info).isNotNull();
@@ -188,7 +188,7 @@ class CapabilityServiceTest {
     void installTrend_缺失日期补零且增长率按自然次日计算() {
         CapabilityFilter f = filter();
         // 只返回 09-01 与 09-03 两天，09-02 缺失
-        when(mapper.selectDailyTrend(eq("PLUGIN"), isNull(), any(), any()))
+        when(mapper.selectDailyTrend(eq("PLUGIN"), isNull(), any(), any(), isNull()))
                 .thenReturn(List.of(
                         agg(LocalDate.of(2026, 9, 1), 10, 100, 5),
                         agg(LocalDate.of(2026, 9, 3), 15, 150, 6)));
@@ -220,7 +220,7 @@ class CapabilityServiceTest {
     void distribution_安装趋势用安装用户数而非调用用户数() {
         CapabilityFilter f = filter();
         // 刻意让两个口径不同：调用用户 50/60/70，安装用户 5/6/7
-        when(mapper.selectDailyTrend(eq("PLUGIN"), isNull(), any(), any()))
+        when(mapper.selectDailyTrend(eq("PLUGIN"), isNull(), any(), any(), isNull()))
                 .thenReturn(List.of(
                         agg(LocalDate.of(2026, 9, 1), 10, 100, 50, 5),
                         agg(LocalDate.of(2026, 9, 2), 12, 120, 60, 6),
@@ -243,7 +243,7 @@ class CapabilityServiceTest {
         CapabilityFilter f = new CapabilityFilter();
         f.setType("PLUGIN");
         f.setName("不存在X");
-        when(mapper.selectItemByName(eq("PLUGIN"), isNull(), eq("不存在X"), isNull(), any(), any())).thenReturn(null);
+        when(mapper.selectItemByName(eq("PLUGIN"), isNull(), eq("不存在X"), isNull(), any(), any(), isNull())).thenReturn(null);
 
         CapabilityDetailInfoVO info = service.detailByName(f);
         assertThat(info).isNull();
@@ -252,13 +252,13 @@ class CapabilityServiceTest {
     @Test
     void type缺省归为PLUGIN() {
         CapabilityFilter f = new CapabilityFilter(); // type = null
-        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any()))
+        when(mapper.installedItemCountRange(eq("PLUGIN"), isNull(), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityInstalledAggVO());
-        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+        when(mapper.sumInstallRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityPeriodAggVO());
-        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+        when(mapper.sumInvokeRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityPeriodAggVO());
-        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any()))
+        when(mapper.installSuccessRatioRange(eq("PLUGIN"), isNull(), any(), any(), any(), isNull()))
                 .thenReturn(new CapabilityUseRatioAggVO());
 
         assertThat(service.overview(f).getType()).isEqualTo("PLUGIN");
@@ -282,6 +282,78 @@ class CapabilityServiceTest {
         verify(mapper).selectTenantOptions();
     }
 
+    /**
+     * 「安装环境」下拉选中具体环境时，profile 必须精确透传给全部 4 个 overview 统计方法；
+     * 不传（null = 全部）的语义已由上面各用例的 isNull() 断言覆盖。
+     */
+    @Test
+    void overview_安装环境精确透传各统计方法() {
+        CapabilityFilter f = filter();
+        f.setProfile("web");
+        when(mapper.installedItemCountRange(any(), any(), any(), any(), any(), any(), eq("web")))
+                .thenReturn(new CapabilityInstalledAggVO());
+        when(mapper.sumInstallRange(any(), any(), any(), any(), any(), eq("web")))
+                .thenReturn(new CapabilityPeriodAggVO());
+        when(mapper.sumInvokeRange(any(), any(), any(), any(), any(), eq("web")))
+                .thenReturn(new CapabilityPeriodAggVO());
+        when(mapper.installSuccessRatioRange(any(), any(), any(), any(), any(), eq("web")))
+                .thenReturn(new CapabilityUseRatioAggVO());
+
+        service.overview(f);
+
+        verify(mapper).installedItemCountRange(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class), any(LocalDate.class), eq("web"));
+        verify(mapper).sumInstallRange(eq("PLUGIN"), isNull(),
+                any(LocalDate.class), any(LocalDate.class), any(LocalDate.class), eq("web"));
+        verify(mapper).sumInvokeRange(eq("PLUGIN"), isNull(),
+                any(LocalDate.class), any(LocalDate.class), any(LocalDate.class), eq("web"));
+        verify(mapper).installSuccessRatioRange(eq("PLUGIN"), isNull(),
+                any(LocalDate.class), any(LocalDate.class), any(LocalDate.class), eq("web"));
+    }
+
+    /** 明细也要带环境；空白环境归一为空串（只看「未指定」），绝不能当「全部」丢掉。 */
+    @Test
+    void detail_安装环境透传且空白归一为未指定() {
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
+                .thenReturn(List.of());
+
+        CapabilityDetailQuery web = detailQuery();
+        web.setProfile("web");
+        service.detail(web);
+        verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class),
+                eq("useRatio"), eq("desc"), eq(0), eq(20), eq("web"));
+
+        CapabilityDetailQuery blank = detailQuery();
+        blank.setProfile("  ");
+        service.detail(blank);
+        verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
+                any(LocalDate.class), any(LocalDate.class),
+                eq("useRatio"), eq("desc"), eq(0), eq(20), eq(""));
+    }
+
+    /** 环境下拉取 6 张事实表 UNION 出的真实值，空串代表「未指定」。 */
+    @Test
+    void profileOptions_返回真实环境列表且容忍null() {
+        when(mapper.selectProfileOptions()).thenReturn(List.of("", "web"));
+        assertThat(service.profileOptions()).containsExactly("", "web");
+
+        when(mapper.selectProfileOptions()).thenReturn(null);
+        assertThat(service.profileOptions()).isEmpty();
+    }
+
+    /** 客户端快照列表：环境过滤与关键字一起精确下推到 count / page 两个查询。 */
+    @Test
+    void clientSummaries_环境过滤透传() {
+        when(mapper.countClientSummaries(any(), any())).thenReturn(1L);
+        when(mapper.selectClientSummaries(any(), any(), anyInt(), anyInt())).thenReturn(List.of());
+
+        service.clientSummaries("walls", "web", 1, 20);
+
+        verify(mapper).countClientSummaries(eq("walls"), eq("web"));
+        verify(mapper).selectClientSummaries(eq("walls"), eq("web"), eq(0), eq(20));
+    }
+
     private static CapabilityDetailQuery detailQuery() {
         CapabilityDetailQuery q = new CapabilityDetailQuery();
         q.setType("PLUGIN");
@@ -292,7 +364,7 @@ class CapabilityServiceTest {
 
     @Test
     void detail_未传排序默认按安装成功率降序() {
-        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenReturn(List.of());
 
         service.detail(detailQuery());
@@ -301,7 +373,7 @@ class CapabilityServiceTest {
         // 全部并列、按 id 升序占满首屏，把真正装过的项挤到末页。默认必须是 useRatio DESC。
         verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
                 any(LocalDate.class), any(LocalDate.class),
-                eq("useRatio"), eq("desc"), eq(0), eq(20));
+                eq("useRatio"), eq("desc"), eq(0), eq(20), isNull());
     }
 
     @Test
@@ -309,20 +381,20 @@ class CapabilityServiceTest {
         CapabilityDetailQuery q = detailQuery();
         q.setSortBy("invokeCount");
         q.setSortDir("asc");
-        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenReturn(List.of());
 
         service.detail(q);
 
         verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
                 any(LocalDate.class), any(LocalDate.class),
-                eq("invokeCount"), eq("asc"), eq(0), eq(20));
+                eq("invokeCount"), eq("asc"), eq(0), eq(20), isNull());
     }
 
     @Test
     void detail_使用用户数与名称可作排序列且方向生效() {
         CapabilityDetailQuery q = detailQuery();
-        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenReturn(List.of());
 
         q.setSortBy("userCount");
@@ -330,14 +402,14 @@ class CapabilityServiceTest {
         service.detail(q);
         verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
                 any(LocalDate.class), any(LocalDate.class),
-                eq("userCount"), eq("asc"), eq(0), eq(20));
+                eq("userCount"), eq("asc"), eq(0), eq(20), isNull());
 
         q.setSortBy("name");
         q.setSortDir("desc");
         service.detail(q);
         verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
                 any(LocalDate.class), any(LocalDate.class),
-                eq("name"), eq("desc"), eq(0), eq(20));
+                eq("name"), eq("desc"), eq(0), eq(20), isNull());
     }
 
     @Test
@@ -346,13 +418,13 @@ class CapabilityServiceTest {
         // 排序列经 Service 白名单 + Mapper 固定分支两道校验，注入串不会进入 SQL
         q.setSortBy("id; DROP TABLE tbl_plugin_info");
         q.setSortDir("DESCENDING");
-        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+        when(mapper.selectDetailPage(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenReturn(List.of());
 
         service.detail(q);
 
         verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
                 any(LocalDate.class), any(LocalDate.class),
-                eq("useRatio"), eq("desc"), eq(0), eq(20));
+                eq("useRatio"), eq("desc"), eq(0), eq(20), isNull());
     }
 }

@@ -9,6 +9,7 @@ import com.dsh.manager.domain.vo.CapabilityDetailRowVO;
 import com.dsh.manager.domain.vo.CapabilityItemBaseVO;
 import com.dsh.manager.domain.vo.CapabilityPeriodAggVO;
 import com.dsh.manager.domain.vo.CapabilityUseRatioAggVO;
+import com.dsh.manager.domain.vo.ClientSummaryVO;
 import com.dsh.manager.domain.vo.ClientUsageItemVO;
 import com.dsh.manager.domain.vo.DistributionBucketVO;
 import com.dsh.manager.domain.vo.TopItemVO;
@@ -43,28 +44,32 @@ public interface CapabilityMapper {
                                                      @Param("name") String name,
                                                      @Param("prevStart") LocalDate prevStart,
                                                      @Param("start") LocalDate start,
-                                                     @Param("endPlus1") LocalDate endPlus1);
+                                                     @Param("endPlus1") LocalDate endPlus1,
+                                                     @Param("profile") String profile);
 
     /** 当前/上一周期 安装操作次数（ins_op=1，含失败）。 */
     CapabilityPeriodAggVO sumInstallRange(@Param("type") String type,
                                           @Param("tenantId") String tenantId,
                                           @Param("prevStart") LocalDate prevStart,
                                           @Param("start") LocalDate start,
-                                          @Param("endPlus1") LocalDate endPlus1);
+                                          @Param("endPlus1") LocalDate endPlus1,
+                                          @Param("profile") String profile);
 
     /** 当前/上一周期 调用次数（全部调用，含失败，与安装次数口径对称）。 */
     CapabilityPeriodAggVO sumInvokeRange(@Param("type") String type,
                                          @Param("tenantId") String tenantId,
                                          @Param("prevStart") LocalDate prevStart,
                                          @Param("start") LocalDate start,
-                                         @Param("endPlus1") LocalDate endPlus1);
+                                         @Param("endPlus1") LocalDate endPlus1,
+                                         @Param("profile") String profile);
 
     /** 当前/上一周期 安装成功率 %（成功安装 / 安装操作数）。 */
     CapabilityUseRatioAggVO installSuccessRatioRange(@Param("type") String type,
                                                      @Param("tenantId") String tenantId,
                                                      @Param("prevStart") LocalDate prevStart,
                                                      @Param("start") LocalDate start,
-                                                     @Param("endPlus1") LocalDate endPlus1);
+                                                     @Param("endPlus1") LocalDate endPlus1,
+                                                     @Param("profile") String profile);
 
     /**
      * 按日聚合，用于安装趋势、使用趋势、安装分布-趋势模式。
@@ -79,7 +84,8 @@ public interface CapabilityMapper {
     List<CapabilityDailyAggVO> selectDailyTrend(@Param("type") String type,
                                                 @Param("tenantId") String tenantId,
                                                 @Param("start") LocalDate start,
-                                                @Param("endPlus1") LocalDate endPlus1);
+                                                @Param("endPlus1") LocalDate endPlus1,
+                                                @Param("profile") String profile);
 
     /** TOP N（按 metric 降序，窗口内累计）。 */
     List<TopItemVO> selectTop(@Param("type") String type,
@@ -88,7 +94,8 @@ public interface CapabilityMapper {
                               @Param("metric") String metric,
                               @Param("limit") int limit,
                               @Param("start") LocalDate start,
-                              @Param("endPlus1") LocalDate endPlus1);
+                              @Param("endPlus1") LocalDate endPlus1,
+                              @Param("profile") String profile);
 
     /**
      * 明细分页（窗口内累计，按筛选 start/endPlus1 过滤）。
@@ -104,7 +111,8 @@ public interface CapabilityMapper {
                                                  @Param("sortBy") String sortBy,
                                                  @Param("sortDir") String sortDir,
                                                  @Param("offset") int offset,
-                                                 @Param("size") int size);
+                                                 @Param("size") int size,
+                                                 @Param("profile") String profile);
 
     /** 明细计数（仅目录维度，不受时间窗口影响：窗口只过滤聚合值，不改变分页总条数）。 */
     long countDetail(@Param("type") String type,
@@ -117,13 +125,15 @@ public interface CapabilityMapper {
                                           @Param("name") String name,
                                           @Param("capCode") String capCode,
                                           @Param("start") LocalDate start,
-                                          @Param("endPlus1") LocalDate endPlus1);
+                                          @Param("endPlus1") LocalDate endPlus1,
+                                          @Param("profile") String profile);
 
     /** 单条能力项每日聚合（by-name 右侧趋势）。 */
     List<CapabilityDailyAggVO> selectItemDaily(@Param("itemId") Long itemId,
                                                @Param("type") String type,
                                                @Param("start") LocalDate start,
-                                               @Param("endPlus1") LocalDate endPlus1);
+                                               @Param("endPlus1") LocalDate endPlus1,
+                                               @Param("profile") String profile);
 
     /**
      * 本地安装分布：按「用户安装的能力项个数」分桶，返回每个区间的去重用户数。
@@ -134,7 +144,8 @@ public interface CapabilityMapper {
                                                  @Param("tenantId") String tenantId,
                                                  @Param("name") String name,
                                                  @Param("start") LocalDate start,
-                                                 @Param("endPlus1") LocalDate endPlus1);
+                                                 @Param("endPlus1") LocalDate endPlus1,
+                                                 @Param("profile") String profile);
 
     // ===================== 上传写入（客户端事件） =====================
 
@@ -166,8 +177,12 @@ public interface CapabilityMapper {
                            @Param("flag") String flag,
                            @Param("capVersion") String capVersion);
 
-    /** 重置某客户端非清单内的 flag（used/called），按 kind 清空对应分表。 */
+    /**
+     * 重置某客户端非清单内的 flag（used/called），按 kind 清空对应分表。
+     * profile 必传：只归零同一 dsh 环境下的行，不能误清该机器其他 Profile 的快照。
+     */
     void resetClientUsageFlag(@Param("clientId") String clientId,
+                              @Param("profile") String profile,
                               @Param("capCodes") List<String> capCodes,
                               @Param("flag") String flag,
                               @Param("kind") String kind);
@@ -181,12 +196,31 @@ public interface CapabilityMapper {
                                @Param("userId") String userId,
                                @Param("userName") String userName,
                                @Param("clientIp") String clientIp,
+                               @Param("profile") String profile,
                                @Param("flag") String flag,
                                @Param("value") int value);
 
-    /** 按 clientId 查询当前客户端在用 / 调用快照（UNION 插件 + 技能）。 */
+    /**
+     * 按 clientId 查询当前客户端在用 / 调用快照（UNION 插件 + 技能）。
+     * profile 为 null 时不过滤环境（兼容旧调用）；空串精确匹配「未指定」环境。
+     */
     List<ClientUsageItemVO> selectClientUsage(@Param("clientId") String clientId,
+                                              @Param("profile") String profile,
                                               @Param("onlyUsed") boolean onlyUsed);
+
+    /**
+     * 管控端客户端快照列表：按 client_id + profile 聚合 plugin/skill 两张快照表，带关键字与分页。
+     * 管理端低频查询，两张表各 uk_client_cap(client_id, profile, cap_code) 以 client_id 为前导列，
+     * 按客户端分组时可走索引扫描；keyword 为后置模糊，命中少量管理端查询，不用于在线链路。
+     */
+    List<ClientSummaryVO> selectClientSummaries(@Param("keyword") String keyword,
+                                                @Param("profile") String profile,
+                                                @Param("offset") int offset,
+                                                @Param("size") int size);
+
+    /** 客户端快照列表总数（与 selectClientSummaries 同一过滤条件）。 */
+    long countClientSummaries(@Param("keyword") String keyword,
+                              @Param("profile") String profile);
 
     /**
      * 租户下拉选项：plugin/skill 四张事件日志表真实出现过的 tenant_id（排除 NULL/空），去重。
@@ -195,4 +229,11 @@ public interface CapabilityMapper {
      * 故下拉的 id 与 name 均用 tenant_id 原值（前端标签即展示 tenant_id）。
      */
     List<String> selectTenantOptions();
+
+    /**
+     * 「安装环境」下拉：6 张事实表里真实出现过的 dsh Profile 名，UNION 去重后升序。
+     * 空串代表「未指定」（旧客户端 / 未带环境的埋点），由前端渲染成中文标签。
+     * 环境数量有限且只在管理端页面加载时拉取一次，不做缓存。
+     */
+    List<String> selectProfileOptions();
 }

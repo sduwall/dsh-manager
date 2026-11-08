@@ -10,14 +10,23 @@ import {
   getCapabilityOverview,
   getCapabilityTop,
   listCapabilityTenants,
+  listCapabilityProfiles,
+  ALL_PROFILES,
+  toProfileOptions,
+  profileLabel,
   type CapabilityFilterParams,
+  type ProfileOption,
   type DistributionMetric,
   type TopMetric,
 } from '@/api/capability'
 import type { CapabilityOverview } from '@/types/api'
+import ClientUsagePanel from '@/components/ClientUsagePanel.vue'
 
 const route = useRoute()
 const router = useRouter()
+
+/** 一级视图：聚合概览 / 客户端快照（快照按客户端维度展示实际上报清单） */
+const activeView = ref<'overview' | 'clients'>('overview')
 
 /** 当前激活的能力类型：PLUGIN 插件 / SKILL 技能 */
 const activeType = ref<'PLUGIN' | 'SKILL'>('PLUGIN')
@@ -28,15 +37,20 @@ const filters = reactive<{
   rangeDays: 7 | 30 | 90 | null
   tenantId: string
   name: string
+  /** 默认「全部环境」= 不向后端传 profile，统计口径与改造前完全一致 */
+  profile: string
 }>({
   startTime: '',
   endTime: '',
   rangeDays: 7,
   tenantId: '',
   name: '',
+  profile: ALL_PROFILES,
 })
 
 const tenants = ref<{ id: string; name: string }[]>([])
+const profileOptions = ref<ProfileOption[]>(toProfileOptions([]))
+const currentProfileLabel = computed(() => profileLabel(filters.profile))
 const overview = ref<CapabilityOverview | null>(null)
 const loading = ref(false)
 
@@ -87,6 +101,8 @@ function buildParams(): CapabilityFilterParams {
     endTime: filters.endTime || undefined,
     tenantId: filters.tenantId || undefined,
     name: filters.name || undefined,
+    // 全部环境不传参；空串「未指定」必须原样传出，不能当空值丢掉
+    ...(filters.profile === ALL_PROFILES ? {} : { profile: filters.profile }),
   }
 }
 
@@ -146,6 +162,7 @@ function resetTime() {
   filters.rangeDays = null
   filters.startTime = ''
   filters.endTime = ''
+  filters.profile = ALL_PROFILES
   void fetchAll()
 }
 
@@ -160,6 +177,7 @@ function gotoDetail() {
       endTime: filters.endTime,
       tenantId: filters.tenantId,
       name: filters.name,
+      profile: filters.profile,
     },
   })
 }
@@ -662,6 +680,11 @@ function resizeCharts() {
   distributionChart?.resize()
 }
 
+/** 切回概览时，v-show 隐藏期间图表容器宽度为 0，必须重算尺寸后再显示。 */
+watch(activeView, (v) => {
+  if (v === 'overview') void nextTick(() => resizeCharts())
+})
+
 onMounted(async () => {
   // 从 query 恢复筛选（从明细页返回时）
   const q = route.query
@@ -674,13 +697,19 @@ onMounted(async () => {
   filters.endTime = (q.endTime as string) || ''
   filters.tenantId = (q.tenantId as string) || ''
   filters.name = (q.name as string) || ''
+  if (typeof q.profile === 'string') filters.profile = q.profile
 
-  // 加载租户列表
+  // 加载租户列表与「安装环境」下拉
   try {
     const t = await listCapabilityTenants()
     tenants.value = t.list
   } catch {
     tenants.value = [{ id: '', name: '全部租户' }]
+  }
+  try {
+    profileOptions.value = toProfileOptions(await listCapabilityProfiles())
+  } catch {
+    profileOptions.value = toProfileOptions([])
   }
   await fetchAll()
   window.addEventListener('resize', resizeCharts)
@@ -708,6 +737,21 @@ function refreshHandler() {
 
 <template>
   <div class="capability-page">
+    <div class="view-tab-bar">
+      <button
+        class="view-tab"
+        :class="{ active: activeView === 'overview' }"
+        @click="activeView = 'overview'"
+      >能力概览</button>
+      <button
+        class="view-tab"
+        :class="{ active: activeView === 'clients' }"
+        @click="activeView = 'clients'"
+      >客户端快照</button>
+    </div>
+
+    <!-- 概览用 v-show 保留 ECharts 实例；切走时容器宽度为 0，切回由 watch 触发 resize。 -->
+    <div v-show="activeView === 'overview'">
     <header class="tab-actions-row">
       <div class="tab-bar">
         <button
@@ -764,9 +808,16 @@ function refreshHandler() {
         <el-select v-model="filters.tenantId" placeholder="全部租户" style="width: 160px" clearable>
           <el-option v-for="t in tenants" :key="t.id || t.name" :label="t.name" :value="t.id" />
         </el-select>
+        <el-select v-model="filters.profile" placeholder="全部环境" style="width: 150px" @change="onQuery">
+          <el-option v-for="o in profileOptions" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
         <el-input v-model="filters.name" :placeholder="`输入${typeLabel}名称`" clearable style="width: 180px" @keyup.enter="onQuery" />
         <el-button type="primary" :loading="loading" :icon="Calendar" @click="onQuery">查询</el-button>
         <el-button :icon="Refresh" @click="resetTime">重置</el-button>
+      </div>
+      <div class="filter-scope" style="margin-top: 8px; font-size: 12px; color: #6b7280">
+        当前统计环境：<strong style="color: #111827">{{ currentProfileLabel }}</strong>
+        <span style="margin-left: 8px">选择环境后，安装次数、成功率、调用、TOP10、趋势、分布与明细统一按该环境过滤；「全部环境」为原有口径。</span>
       </div>
     </section>
 
@@ -846,7 +897,7 @@ function refreshHandler() {
     <section class="charts-grid">
       <article class="chart-card">
         <header class="chart-header">
-          <span class="chart-title">{{ typeLabel }}使用热度 TOP10</span>
+          <span class="chart-title">{{ typeLabel }}使用热度 TOP10 · {{ currentProfileLabel }}</span>
           <el-radio-group v-model="topMetric" size="small" @change="onTopMetricChange">
             <el-radio-button label="invokeCount" value="invokeCount">调用次数</el-radio-button>
             <el-radio-button label="userCount" value="userCount">使用用户数</el-radio-button>
@@ -996,6 +1047,9 @@ function refreshHandler() {
         <div ref="distributionChartRef" class="chart-body" />
       </article>
     </section>
+    </div>
+
+    <ClientUsagePanel v-show="activeView === 'clients'" />
   </div>
 </template>
 
@@ -1007,6 +1061,32 @@ function refreshHandler() {
 }
 
 /* Tab + 查看明细 同行 */
+/* 一级视图 tab：与下方「插件/技能」二级 tab 保持同样的按钮尺寸与配色 */
+.view-tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #e6efff;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+}
+.view-tab {
+  border: 1px solid #e6efff;
+  background: #fff;
+  color: #1f2a44;
+  padding: 8px 22px;
+  border-radius: 18px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.view-tab:hover { background: #eaf1ff; }
+.view-tab.active {
+  background: linear-gradient(135deg, #2f6cff, #5aa1ff);
+  color: #fff;
+  box-shadow: 0 6px 16px -8px rgba(47, 108, 255, 0.6);
+}
 .tab-actions-row {
   display: flex;
   align-items: center;

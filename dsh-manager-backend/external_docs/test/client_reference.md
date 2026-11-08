@@ -59,9 +59,11 @@
 | POST | `/api/v1/client/feedback/submit` | ✅ Bearer | 反馈直传（跳过消费链路、立即落 `tbl_feedback`） | ★★（备选） |
 | POST | `/api/v1/capability/upload/install` | ✅ Bearer | 能力安装直传（立即落 `*_install_log`） | ★★（备选） |
 | POST | `/api/v1/capability/upload/invoke` | ✅ Bearer | 能力调用直传 | ★★（备选） |
-| POST | `/api/v1/capability/upload/used` | ✅ Bearer | 客户端在用能力清单快照 | ★★（备选） |
-| POST | `/api/v1/capability/upload/called` | ✅ Bearer | 客户端正在调用能力清单快照 | ★★（备选） |
-| GET  | `/api/v1/capability/client/usage` | ✅ Bearer | 查询某客户端当前在用/调用快照（回答「当前在用哪些」） | ★★★ |
+| POST | `/api/v1/capability/upload/used` | ✅ Bearer | 客户端在用能力清单快照；`profile` 带当前 dsh 环境（如 `web`），`items[].capVersion` 必填，无版本项被忽略 | ★★（备选） |
+| POST | `/api/v1/capability/upload/called` | ✅ Bearer | 客户端正在调用能力清单快照；同上，`profile` 与版本规则一致 | ★★（备选） |
+| GET  | `/api/v1/capability/client/usage` | ✅ Bearer | 查询某客户端当前在用/调用快照；可传 `profile` 只看某个 dsh 环境，不传则不过滤；每行返回 `profile` / `userId` / `userName` | ★★★ |
+| GET  | `/api/v1/capability/client/list` | ✅ Bearer | 管控端：上报过快照的客户端分页列表（keyword/page/size/可选 `profile`），按 `client_id + profile` 分行并返回用户，keyword 可匹配环境名/用户名 | ★★★ |
+| GET  | `/api/v1/capability/profiles` | ✅ Bearer | 「安装环境」下拉原始值：6 张事实表真实出现过的 `profile`（含空串「未指定」），前端自行补首项「全部环境」 | ★★★ |
 | POST | `/api/v1/admin/track-config/list` | ❌ 内部 | 后台：列埋点配置 | — |
 | POST | `/api/v1/admin/track-config/create` | ❌ 内部 | 后台：建埋点配置 | — |
 | POST | `/api/v1/admin/track-config/update/{id}` | ❌ 内部 | 后台：改埋点配置 | — |
@@ -682,10 +684,11 @@ POST /api/v1/capability/upload/install
   "installAction": 1,
   "installStatus": 1,
   "tenantId":      "t_001",                        // 旧字段名 tenant 仍兼容（@JsonAlias）
-  "userId":        "u_1001",
+  "userId":        "u_1001",                       // 桌面端自动注入本机用户名，可在云端设置覆盖
   "userName":      "张三",
   "clientId":      "MAC-CURL-0001",
-  "clientIp":      "10.0.0.1"
+  "clientIp":      "10.0.0.1",
+  "profile":       "web"                           // 安装发生在哪个 dsh Profile；仅记录不参与统计
 }
 ```
 
@@ -696,6 +699,7 @@ POST /api/v1/capability/upload/used
 {
   "clientId":  "MAC-CURL-0001",
   "clientIp":  "10.0.0.1",
+  "profile":   "web",             // 当前 dsh 环境 / Profile 名；不传按「未指定」单独成组
   "tenantId":  "t_001",
   "userId":    "u_1001",
   "userName":  "张三",
@@ -728,6 +732,48 @@ POST /api/v1/capability/upload/used
 | **客户端正在调用**的能力清单快照 | `/api/v1/capability/upload/called`（精确全量归零） | ✅ 埋点 invoke 增量维护 |
 | **查询某客户端当前在用/调用** | `GET /api/v1/capability/client/usage` | 两条通道共用同一快照，统一查询 |
 | SDK 自动采集（启动耗时/按钮点击/异常等） | `/api/v1/track`（自定义 entry_key） | 无 |
+
+**环境维度（profile）：**
+
+- `upload/used` / `upload/called` 请求体可带 `profile`（当前 dsh Profile 名，如 `web`）。
+  两张快照表唯一键为 `(client_id, profile, cap_code)`，同一台机器切换环境上报互不覆盖。
+- 「清单外归零」限定在同一 `client_id + profile` 范围，不会误清另一个环境的在用状态。
+- 不传 `profile` 的旧客户端、以及 `properties.profile` 缺失的埋点事件归为「未指定」（空串），
+  管控端单独成行；目录表 `tbl_*_info` 仍按 `cap_code` 全局聚合，不按环境拆分。
+- `GET /client/list` 按 `client_id + profile` 分行，keyword 可匹配环境名；
+  `GET /client/usage` 传 `profile` 则精确查某环境，不传则不过滤（兼容旧调用）；
+  返回项同时带 `profile` / `userId` / `userName`，管控端能力清单逐行展示「哪个用户在哪个环境使用该能力」，
+  字段缺失（旧客户端 / 旧版服务）时按「未指定」/「—」兜底。
+- 升级脚本：`db/V18__client_usage_profile.sql`（verify 自动执行）与
+  `external_docs/sql/20261108/client_usage_profile.sql`（dev/prod 手工执行），均幂等可重跑。
+
+**「安装环境」筛选（统计接口）：**
+
+- `overview` / `top` / `trend/install` / `trend/invoke` / `distribution` / `detail` /
+  `detail/by-name` 均支持可选查询参数 `profile`，`client/list` 同样支持。
+  **默认「全部环境」= 不传 `profile`，统计口径完全保持现状**（SQL 不附加任何环境条件，与改造前逐字等价）。
+- 传 `profile=web` 时：安装次数、安装成功率、调用次数、TOP10、安装/使用趋势、安装分布、
+  明细与单条明细全部按该环境的安装/调用日志精确过滤；目录表 `tbl_*_info` 不带 `profile`，
+  条件只落在事件日志表别名 `l` / `v` 上，通过公共片段 `profileL` / `profileV` 注入。
+  不按 `profile` 做 `GROUP BY`，目录计数 `countDetail` 也不变（分页总数稳定）。
+- 传 `profile=`（空串）精确匹配「未指定」环境；`GET /profiles` 返回下拉可选值（含空串）。
+- 管控端「能力概览 / 使用明细 / 客户端快照」与桌面端「能力分析」都有该下拉，默认「全部环境」；
+  切换后页面会显示当前统计环境。4 张事件日志表目前**没有** `profile` 索引：
+  默认路径性能不变，若按环境筛选成为高频查询，建议补 `(profile, install_time)` /
+  `(profile, invoke_time)` 复合索引，或把环境列表改为字典表 + 缓存。
+
+**用户信息与「统计口径不变」：**
+
+- 6 张事实表（2 张快照 + 4 张安装/调用日志）原本就有 `tenant_id / user_id / user_name` 列，
+  缺的是客户端没带值。桌面端 `cloud_capability_upload` 现在统一注入：
+  `userName` 默认取本机登录用户名，`userId` 默认 `用户名@clientId`；
+  云端设置里的「用户名称 / 用户 ID」可手动覆盖，便于对接企业账号或多人共用机器。
+- 4 张事件日志表同时新增 `profile` 列，记录「安装/调用发生在哪个环境」。
+  迁移阶段仅作事实字段留存（不建索引、不加入任何 `GROUP BY`）；后续新增的「安装环境」筛选
+  默认「全部环境」时不传参数，成功率、次数、TOP10、趋势、分布、明细等统计口径**完全保持现状**；
+  只有显式选择环境时才追加等值 `WHERE` 条件，分组维度始终不变。
+- 埋点链路从 `properties.profile` 读取环境，缺失时按空串「未指定」处理；
+  用户的 `tenant_id / user_id / user_name` 仍取 `tbl_track_events` 原有字段。
 
 **安装成功率公式（useRatio）说明：**
 - 公式：`SUM(install_status=1) / SUM(ins_op=1) * 100%`（分子分母都在 `tbl_*_install_log`，永远 0~100%）

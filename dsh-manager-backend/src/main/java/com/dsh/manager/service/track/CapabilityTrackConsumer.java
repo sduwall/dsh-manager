@@ -139,9 +139,14 @@ public class CapabilityTrackConsumer {
         // 所有真正触发"安装/卸载/调用"的事件，先注册能力目录（无 cap_desc）
         capabilityMapper.upsertCapabilityInfo(capCode, capName, capKind, capVersion);
 
+        // dsh 环境（Profile 名）由埋点 properties.profile 携带；旧埋点没有该字段时按
+        // 空串「未指定」单独成组，不与带环境的快照互相覆盖。
+        String profile = nullToEmpty(text(props, "profile"));
+
         if (entryKey.endsWith("_invoke")) {
             CapabilityInvokeUpload d = new CapabilityInvokeUpload();
             applyCommon(d, row, capCode, capName, capKind, capVersion);
+            d.setProfile(profile);
             d.setInvokeStatus(intVal(props, "invokeStatus", 1));
             d.setDurationMs(intOrNull(props, "durationMs"));
             d.setResponseCode(text(props, "responseCode"));
@@ -150,7 +155,7 @@ public class CapabilityTrackConsumer {
             // 同步维护「当前调用」快照：调用即置 called=1
             capabilityMapper.upsertClientUsageValue(capCode, capKind, row.getClientId(), capVersion,
                     row.getTenantId(), row.getUserId(), row.getUserName(), row.getClientIp(),
-                    "called", 1);
+                    profile, "called", 1);
             return;
         }
 
@@ -160,6 +165,7 @@ public class CapabilityTrackConsumer {
         int installStatus = intVal(props, "installStatus", 1);
         CapabilityInstallUpload d = new CapabilityInstallUpload();
         applyCommon(d, row, capCode, capName, capKind, capVersion);
+        d.setProfile(profile);
         d.setInstallAction(insOp);
         d.setInstallStatus(installStatus);
         d.setInstallTime(eventTime);
@@ -171,7 +177,7 @@ public class CapabilityTrackConsumer {
         int used = (!uninstall && installStatus == 1) ? 1 : 0;
         capabilityMapper.upsertClientUsageValue(capCode, capKind, row.getClientId(), capVersion,
                 row.getTenantId(), row.getUserId(), row.getUserName(), row.getClientIp(),
-                "used", used);
+                profile, "used", used);
     }
 
     /** 公共字段填充（安装/调用共用）。 */
