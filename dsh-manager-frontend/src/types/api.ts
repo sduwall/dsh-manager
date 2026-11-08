@@ -462,3 +462,23 @@ export interface TrackConfigSavePayload {
   allowDimensions?: string[]
   remark?: string
 }
+
+/** 客户端安装包（按 version + os + arch 唯一） */
+export interface AppPackageItem {
+  id: number
+  version: string
+  /** windows / macos / linux，与 std::env::consts::OS 一致 */
+  os: string
+  /** x86_64 / aarch64 / universal，空串表示通用包 */
+  arch: string
+  fileName: string
+  fileSize: number
+  sha256: string
+  status: 'DRAFT' | 'PUBLISHED' | 'OFFLINE'
+  notes?: string | null
+  mandatory?: boolean
+  /** 相对下载路径，客户端自行拼接 base_url */
+  downloadPath: string
+  createBy?: string | null
+  createTime?: string
+}

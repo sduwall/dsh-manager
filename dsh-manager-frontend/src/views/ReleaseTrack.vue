@@ -16,6 +16,7 @@ import { usePagination } from '@/composables/usePagination'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
 import ReleaseEditDialog from '@/components/release/ReleaseEditDialog.vue'
 import ReleaseTimeline from '@/components/release/ReleaseTimeline.vue'
+import AppPackagePanel from '@/components/release/AppPackagePanel.vue'
 import TimerangePicker from '@/components/TimerangePicker.vue'
 import { formatTime } from '@/utils/time'
 
@@ -28,6 +29,8 @@ const STATUS_OPTIONS: { value: ReleaseStatus; label: string; type: 'success' | '
 
 const loading = ref(false)
 const list = ref<ReleaseNote[]>([])
+/** 主 Tab：发布说明 / 客户端安装包 */
+const activeTab = ref<'notes' | 'packages'>('notes')
 /** 视图模式：时间线 / 表格 */
 const viewMode = ref<'timeline' | 'table'>('timeline')
 
@@ -155,6 +158,8 @@ async function onDelete(release: ReleaseNote): Promise<void> {
 
 <template>
   <div>
+    <el-tabs v-model="activeTab" class="release-tabs">
+      <el-tab-pane label="发布说明" name="notes">
     <!-- 查询条件 -->
     <el-card class="page-card">
       <div class="filter-bar">
@@ -252,6 +257,11 @@ async function onDelete(release: ReleaseNote): Promise<void> {
     </el-card>
 
     <ReleaseEditDialog v-model="editVisible" :release="editing" @saved="onSaved" />
+      </el-tab-pane>
+      <el-tab-pane label="安装包" name="packages">
+        <AppPackagePanel v-if="activeTab === 'packages'" />
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 

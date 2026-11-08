@@ -18,6 +18,12 @@ spring:
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss
+  servlet:
+    multipart:
+      # 插件包很小，但客户端安装包（exe/msi/dmg/AppImage）通常几十到上百 MB，
+      # Spring Boot 默认 1MB 会在上传阶段直接拒绝，这里按单包上限放宽。
+      max-file-size: 512MB
+      max-request-size: 512MB
 
 # ===== MyBatis-Plus =====
 mybatis-plus:

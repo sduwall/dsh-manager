@@ -7,6 +7,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AppPackagePanel: typeof import('./src/components/release/AppPackagePanel.vue')['default']
     ClientUsagePanel: typeof import('./src/components/ClientUsagePanel.vue')['default']
     DictControl: typeof import('./src/components/DictControl.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
