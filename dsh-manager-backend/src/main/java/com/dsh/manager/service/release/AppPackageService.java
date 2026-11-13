@@ -3,8 +3,11 @@ package com.dsh.manager.service.release;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.dsh.manager.common.VersionCompareUtil;
 import com.dsh.manager.domain.entity.AppPackage;
+import com.dsh.manager.domain.entity.AppPackageDownloadLog;
 import com.dsh.manager.domain.vo.AppPackageVO;
+import com.dsh.manager.repository.AppPackageDownloadLogMapper;
 import com.dsh.manager.repository.AppPackageMapper;
+import com.dsh.manager.service.auth.AuthContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -56,6 +59,7 @@ public class AppPackageService {
             "linux", List.of(".appimage", ".deb"));
 
     private final AppPackageMapper mapper;
+    private final AppPackageDownloadLogMapper downloadLogMapper;
 
     /** 管理列表：全状态，按 id 倒序（最新版本在前）。 */
     public List<AppPackageVO> list() {
@@ -94,7 +98,7 @@ public class AppPackageService {
      */
     public AppPackageVO upload(String version, String os, String arch, String originalFileName,
                                InputStream in, long declaredSize, String notes, boolean mandatory,
-                               boolean publishNow, String createBy) throws IOException {
+                               boolean publishNow, String createBy, String createByName) throws IOException {
         String v = version == null ? "" : version.trim();
         if (!VersionCompareUtil.isValid(v)) {
             throw new IllegalArgumentException("版本号须为 x.y.z 形式，可带预发布后缀");
@@ -156,7 +160,11 @@ public class AppPackageService {
             entity = new AppPackage();
             entity.setCreateTime(LocalDateTime.now());
             entity.setCreateBy(createBy);
+            entity.setCreateByName(createByName);
         }
+        // 覆盖上传同样刷新最后操作人：create_by 保留首次上传人，update_by 记录本次操作人。
+        entity.setUpdateBy(AuthContext.stableId());
+        entity.setUpdateByName(AuthContext.operator());
         entity.setVersion(v);
         entity.setOs(o);
         entity.setArch(a);
@@ -178,8 +186,8 @@ public class AppPackageService {
         return toVO(entity);
     }
 
-    /** 下载：只允许已发布包，且文件必须仍在磁盘上。 */
-    public Path resolveForDownload(Long id) throws IOException {
+    /** 下载：只允许已发布包，且文件必须仍在磁盘上；同时返回实体供下载记录取版本快照。 */
+    public AppPackage requireDownloadable(Long id) throws IOException {
         AppPackage p = mapper.selectById(id);
         if (p == null) {
             throw new IOException("安装包不存在");
@@ -191,7 +199,38 @@ public class AppPackageService {
         if (path == null || !Files.isRegularFile(path)) {
             throw new IOException("安装包文件已丢失，请在管控端重新上传");
         }
-        return path;
+        return p;
+    }
+
+    public Path resolveForDownload(Long id) throws IOException {
+        return Paths.get(requireDownloadable(id).getStoragePath());
+    }
+
+    /**
+     * 追加一条下载记录。审计写入失败（含幂等键重复）绝不影响文件下载本身，
+     * 因此在服务层吞掉异常只记日志；流式返回不受阻塞。
+     */
+    public void recordDownload(AppPackageDownloadLog entry) {
+        try {
+            if (entry.getDownloadTime() == null) {
+                entry.setDownloadTime(LocalDateTime.now());
+            }
+            if (entry.getCreateTime() == null) {
+                entry.setCreateTime(entry.getDownloadTime());
+            }
+            downloadLogMapper.insert(entry);
+        } catch (Exception e) {
+            log.warn("[AppPackage] 下载记录写入失败（不影响下载）packageId={} reason={}",
+                    entry.getPackageId(), e.getMessage());
+        }
+    }
+
+    /** 管控端下载记录：按时间倒序取最近 N 条，硬上限 500 防止拖库。 */
+    public List<AppPackageDownloadLog> listDownloadLogs(int limit) {
+        int size = Math.max(1, Math.min(limit <= 0 ? 100 : limit, 500));
+        return downloadLogMapper.selectList(new LambdaQueryWrapper<AppPackageDownloadLog>()
+                .orderByDesc(AppPackageDownloadLog::getId)
+                .last("LIMIT " + size));
     }
 
     public AppPackageVO setStatus(Long id, String status) {
@@ -200,6 +239,8 @@ public class AppPackageService {
             throw new IllegalArgumentException("安装包不存在");
         }
         p.setStatus(status);
+        p.setUpdateBy(AuthContext.stableId());
+        p.setUpdateByName(AuthContext.operator());
         p.setUpdateTime(LocalDateTime.now());
         mapper.updateById(p);
         return toVO(p);
@@ -248,7 +289,11 @@ public class AppPackageService {
         vo.setMandatory(p.getMandatory() != null && p.getMandatory() == 1);
         vo.setDownloadPath(DOWNLOAD_PREFIX + p.getId());
         vo.setCreateBy(p.getCreateBy());
+        vo.setCreateByName(p.getCreateByName());
         vo.setCreateTime(p.getCreateTime());
+        vo.setUpdateBy(p.getUpdateBy());
+        vo.setUpdateByName(p.getUpdateByName());
+        vo.setUpdateTime(p.getUpdateTime());
         return vo;
     }
 

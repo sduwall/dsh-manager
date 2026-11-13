@@ -55,11 +55,23 @@ public class AppPackage {
     @TableField("mandatory")
     private Integer mandatory;
 
+    /** 上传人的 OIDC sub（稳定标识，不随改名变化）。 */
     @TableField("create_by")
     private String createBy;
 
+    /** 上传人的显示名（access_token 的 name / preferred_username）。 */
+    @TableField("create_by_name")
+    private String createByName;
+
     @TableField("create_time")
     private LocalDateTime createTime;
+
+    /** 最后一次覆盖上传 / 状态变更人的 sub。 */
+    @TableField("update_by")
+    private String updateBy;
+
+    @TableField("update_by_name")
+    private String updateByName;
 
     @TableField("update_time")
     private LocalDateTime updateTime;

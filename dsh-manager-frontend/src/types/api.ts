@@ -482,3 +482,19 @@ export interface AppPackageItem {
   createBy?: string | null
   createTime?: string
 }
+
+/** 安装包下载记录（客户端每次下载安装包时上报，供管控端审计） */
+export interface AppPackageDownloadLog {
+  id: number
+  packageId: number
+  version: string
+  os: string
+  arch: string
+  fileName: string
+  userSub: string
+  userName: string
+  clientId: string
+  clientIp: string
+  userAgent: string
+  downloadTime: string
+}

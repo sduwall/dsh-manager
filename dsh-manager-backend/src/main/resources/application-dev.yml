@@ -43,14 +43,16 @@ client:
     partition-prebuild-months: 2
     timeline-max-rows: 5000
 
-# ===== 鉴权 =====
+# ===== OIDC 资源服务（标准协议，可替换任意兼容 IdP）=====
 security:
   auth:
-    # 共享鉴权 Token（固定静态值，所有客户端共用，保持不变）：Authorization: Bearer <token>
-    token: "dsh-manager-token-2026"
-    # 管控台登录账号密码
-    username: admin
-    password: Admin2026
+    oidc:
+      issuer: ${DSH_OIDC_ISSUER:http://127.0.0.1:9000}
+      audience: ${DSH_OIDC_AUDIENCE:dsh-manager}
+      jwks-uri: ${DSH_OIDC_JWKS_URI:}
+      metadata-cache-seconds: 3600
+      clock-skew-seconds: 60
+      http-timeout-seconds: 5
 
 # ===== Redis 加速层（可选） =====
 redis:

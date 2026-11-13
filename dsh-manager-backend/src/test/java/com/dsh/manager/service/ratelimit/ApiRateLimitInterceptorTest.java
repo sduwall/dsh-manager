@@ -100,7 +100,7 @@ class ApiRateLimitInterceptorTest {
     }
 
     @Test
-    void TOKEN维度_计数键包含token() throws Exception {
+    void TOKEN维度_无用户上下文时按令牌摘要计数且不泄露token明文() throws Exception {
         load(rule(1L, "/api/v1/client/feedback/submit", "TOKEN", 3, 60));
         when(counter.tryAcquire(any(), anyInt(), anyInt())).thenReturn(true);
         MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/client/feedback/submit");
@@ -109,7 +109,33 @@ class ApiRateLimitInterceptorTest {
         interceptor.preHandle(req, res, new Object());
         ArgumentCaptor<String> keyCap = ArgumentCaptor.forClass(String.class);
         verify(counter).tryAcquire(keyCap.capture(), anyInt(), anyInt());
-        assertThat(keyCap.getValue()).contains("secret-token");
+        assertThat(keyCap.getValue()).contains(":tok:");
+        // JWT 明文绝不进入 Redis 计数键，避免凭据通过监控/日志外泄。
+        assertThat(keyCap.getValue()).doesNotContain("secret-token");
+    }
+
+    @Test
+    void TOKEN维度_有OIDC用户上下文时按真实用户sub计数() throws Exception {
+        load(rule(1L, "/api/v1/client/feedback/submit", "TOKEN", 3, 60));
+        when(counter.tryAcquire(any(), anyInt(), anyInt())).thenReturn(true);
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/client/feedback/submit");
+        req.addHeader("Authorization", "Bearer secret-token");
+        com.dsh.manager.service.auth.AuthContext.set(req,
+                new com.dsh.manager.service.auth.OidcPrincipal("user-sub-01", "alice", "Alice",
+                        "alice@localhost", "dsh-manager-console", "openid profile email", 0L));
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(req));
+        try {
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            interceptor.preHandle(req, res, new Object());
+            ArgumentCaptor<String> keyCap = ArgumentCaptor.forClass(String.class);
+            verify(counter).tryAcquire(keyCap.capture(), anyInt(), anyInt());
+            assertThat(keyCap.getValue()).contains("sub:user-sub-01");
+            assertThat(keyCap.getValue()).doesNotContain("secret-token");
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            com.dsh.manager.service.auth.AuthContext.clear(req);
+        }
     }
 
     @Test

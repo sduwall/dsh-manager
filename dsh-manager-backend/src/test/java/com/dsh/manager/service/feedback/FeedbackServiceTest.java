@@ -1,7 +1,6 @@
 package com.dsh.manager.service.feedback;
 
 import com.dsh.manager.config.FeedbackProperties;
-import com.dsh.manager.config.SecurityAuthProperties;
 import com.dsh.manager.domain.dto.FeedbackQueryCondition;
 import com.dsh.manager.domain.dto.FeedbackSubmitRequest;
 import com.dsh.manager.domain.entity.Feedback;
@@ -40,7 +39,7 @@ class FeedbackServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new FeedbackService(mapper, new SecurityAuthProperties(), new FeedbackProperties());
+        service = new FeedbackService(mapper, new FeedbackProperties());
     }
 
     private FeedbackSubmitRequest request(Integer rating, String content, List<String> issueTypes) {

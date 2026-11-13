@@ -53,13 +53,17 @@ client:
     partition-prebuild-months: 2
     timeline-max-rows: 5000
 
+# ===== OIDC 资源服务 =====
+# 生产必须注入 DSH_OIDC_ISSUER（对外可达的 IdP 地址），audience 与 IdP 配置保持一致。
 security:
   auth:
-    # 共享鉴权 Token（固定静态值，所有客户端共用，保持不变；生产使用强随机值）
-    token: "dsh-manager-token-2026"
-    # 管控台登录账号密码（生产务必修改默认值）
-    username: admin
-    password: Admin2026
+    oidc:
+      issuer: ${DSH_OIDC_ISSUER:http://127.0.0.1:9000}
+      audience: ${DSH_OIDC_AUDIENCE:dsh-manager}
+      jwks-uri: ${DSH_OIDC_JWKS_URI:}
+      metadata-cache-seconds: 3600
+      clock-skew-seconds: 60
+      http-timeout-seconds: 5
 
 # ===== 设置模块（意见反馈 / 版本情况）=====
 # 集群说明: 版本"最新/NEW"标记不落库、查询时计算；缓存仅加速读，Redis 不可用时降级 DB

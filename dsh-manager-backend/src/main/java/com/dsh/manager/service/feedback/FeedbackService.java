@@ -2,7 +2,7 @@ package com.dsh.manager.service.feedback;
 
 import com.dsh.manager.common.LenientLocalDateTimeParser;
 import com.dsh.manager.config.FeedbackProperties;
-import com.dsh.manager.config.SecurityAuthProperties;
+import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.domain.dto.FeedbackQueryCondition;
 import com.dsh.manager.domain.dto.FeedbackSubmitRequest;
 import com.dsh.manager.domain.dto.PageResult;
@@ -56,7 +56,6 @@ public class FeedbackService {
     private static final int MAX_ENV_INFO = 1000;
 
     private final FeedbackMapper feedbackMapper;
-    private final SecurityAuthProperties authProperties;
     private final FeedbackProperties feedbackProperties;
 
     /**
@@ -281,8 +280,8 @@ public class FeedbackService {
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max);
     }
 
-    /** 当前操作人：管控台登录用户名（共享 token 鉴权下即配置的登录账号）。 */
+    /** 当前操作人：OIDC access_token 中的真实用户名（非 HTTP 请求场景降级 system）。 */
     private String currentOperator() {
-        return authProperties.getUsername();
+        return AuthContext.operator();
     }
 }

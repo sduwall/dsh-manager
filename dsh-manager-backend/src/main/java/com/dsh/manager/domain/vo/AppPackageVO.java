@@ -25,8 +25,17 @@ public class AppPackageVO {
     private String notes;
     private Boolean mandatory;
     private String downloadPath;
+    /** 上传人的 OIDC sub。 */
     private String createBy;
+    /** 上传人的显示名。 */
+    private String createByName;
+    /** 最后操作人的 sub / 显示名。 */
+    private String updateBy;
+    private String updateByName;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     private LocalDateTime createTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+    private LocalDateTime updateTime;
 }

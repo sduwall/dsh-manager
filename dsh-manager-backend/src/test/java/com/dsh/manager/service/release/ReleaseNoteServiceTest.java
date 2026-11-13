@@ -1,7 +1,6 @@
 package com.dsh.manager.service.release;
 
 import com.dsh.manager.config.ReleaseProperties;
-import com.dsh.manager.config.SecurityAuthProperties;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.dto.ReleaseQueryCondition;
 import com.dsh.manager.domain.dto.ReleaseSaveRequest;
@@ -54,9 +53,7 @@ class ReleaseNoteServiceTest {
 
     @BeforeEach
     void setUp() {
-        SecurityAuthProperties authProperties = new SecurityAuthProperties();
-        authProperties.setUsername("admin");
-        service = new ReleaseNoteService(mapper, authProperties, new ReleaseProperties(), latestCache);
+        service = new ReleaseNoteService(mapper, new ReleaseProperties(), latestCache);
     }
 
     private ReleaseNote note(Long id, String version, ReleaseStatus status, LocalDateTime publishTime) {

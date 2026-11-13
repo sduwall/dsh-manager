@@ -1,7 +1,7 @@
 package com.dsh.manager.service.ratelimit;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.dsh.manager.config.SecurityAuthProperties;
+import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.domain.dto.ApiRateLimitRuleSaveRequest;
 import com.dsh.manager.domain.entity.ApiRateLimitRule;
 import com.dsh.manager.domain.enums.RateLimitScope;
@@ -27,7 +27,6 @@ public class ApiRateLimitRuleService {
 
     private final ApiRateLimitRuleMapper mapper;
     private final RateLimitRuleCache ruleCache;
-    private final SecurityAuthProperties authProperties;
 
     /** 全部规则（含停用，供管理端表格展示）。 */
     public List<ApiRateLimitRule> listAll() {
@@ -113,7 +112,8 @@ public class ApiRateLimitRuleService {
         return entity;
     }
 
+    /** 当前操作人：OIDC access_token 中的真实用户名（非 HTTP 请求场景降级 system）。 */
     private String currentOperator() {
-        return authProperties.getUsername();
+        return AuthContext.operator();
     }
 }

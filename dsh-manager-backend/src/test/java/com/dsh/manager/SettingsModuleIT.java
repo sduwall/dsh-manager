@@ -52,7 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 }, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class SettingsModuleIT {
 
-    private static final String TOKEN = "dsh-manager-token-2026";
+    private static final String TOKEN = ItOidcTestSupport.IT_TOKEN;
 
     @Autowired
     private MockMvc mockMvc;

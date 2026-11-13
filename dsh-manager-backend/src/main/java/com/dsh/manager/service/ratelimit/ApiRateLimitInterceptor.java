@@ -6,6 +6,8 @@ import com.dsh.manager.config.RateLimitProperties;
 import com.dsh.manager.domain.entity.ApiRateLimitRule;
 import com.dsh.manager.domain.enums.RateLimitScope;
 import com.dsh.manager.exception.ErrorCode;
+import com.dsh.manager.service.auth.AuthContext;
+import com.dsh.manager.service.auth.OidcPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,6 +20,9 @@ import org.springframework.util.AntPathMatcher;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /**
  * 全局 API 限流拦截器：注册到 {@code /api/**}。
@@ -75,8 +80,14 @@ public class ApiRateLimitInterceptor implements HandlerInterceptor {
             case API:
                 return scope.name().toLowerCase();
             case TOKEN: {
+                // OIDC 场景下按真实用户 sub 计数（同一用户换设备/换令牌仍一致）；
+                // 无鉴权上下文时退化为令牌摘要，绝不把 JWT 明文写进 Redis 计数键。
+                OidcPrincipal principal = AuthContext.current();
+                if (principal != null && !principal.stableId().isBlank()) {
+                    return "sub:" + principal.stableId();
+                }
                 String token = bearerToken(request);
-                return token != null ? token : fallbackIp(request);
+                return token != null ? "tok:" + digest(token) : fallbackIp(request);
             }
             case CLIENT: {
                 String clientId = request.getHeader("X-Client-Id");
@@ -103,6 +114,20 @@ public class ApiRateLimitInterceptor implements HandlerInterceptor {
             return token.isEmpty() ? null : token;
         }
         return null;
+    }
+
+    private static String digest(String value) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(32);
+            for (int i = 0; i < 8; i++) {
+                sb.append(String.format("%02x", hash[i]));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            return "sha-unavailable";
+        }
     }
 
     private void writeTooManyRequests(HttpServletResponse response) throws IOException {

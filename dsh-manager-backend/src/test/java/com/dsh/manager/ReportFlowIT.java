@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportFlowIT {
 
     /** 共享鉴权 Token（与 application-it.yml 中 security.auth.token 一致） */
-    private static final String TOKEN = "dsh-manager-token-2026";
+    private static final String TOKEN = ItOidcTestSupport.IT_TOKEN;
     /** 上报携带的 apiKey（仅作上报信息字段落库审计，不参与鉴权） */
     private static final String API_KEY = "ak-test-001";
     private static final String CLIENT_ID = "AA-BB-CC-DD-EE-01";

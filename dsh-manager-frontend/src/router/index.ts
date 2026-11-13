@@ -50,6 +50,12 @@ function defaultHome(): string {
 const routes: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue'), meta: { title: '登录' } },
   {
+    path: '/oidc/callback',
+    name: 'oidc-callback',
+    component: () => import('@/views/OidcCallback.vue'),
+    meta: { title: '登录回调' },
+  },
+  {
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
     children: [
@@ -153,7 +159,9 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   navigationPending.value = true
   const auth = useAuthStore()
-  if (to.name !== 'login' && !auth.isAuthed) {
+  // 登录页与 OIDC 回调页放行（回调时用户尚未登录，必须能进入）
+  const isPublic = to.name === 'login' || to.name === 'oidc-callback'
+  if (!isPublic && !auth.isAuthed) {
     return { name: 'login' }
   }
   if (to.path === '/') {

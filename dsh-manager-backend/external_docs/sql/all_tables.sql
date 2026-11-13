@@ -790,10 +790,117 @@ CREATE TABLE IF NOT EXISTS `tbl_app_package` (
   `dsh_status` varchar(16) NOT NULL DEFAULT 'DRAFT' COMMENT 'DRAFT/PUBLISHED/OFFLINE',
   `notes` varchar(2000) DEFAULT NULL COMMENT '本次更新说明',
   `mandatory` tinyint(4) NOT NULL DEFAULT '0' COMMENT '是否强制更新',
-  `create_by` varchar(64) DEFAULT NULL COMMENT '上传人',
+  `create_by` varchar(64) DEFAULT NULL COMMENT '上传人的 OIDC sub',
+  `create_by_name` varchar(128) DEFAULT NULL COMMENT '上传人显示名（OIDC name / preferred_username）',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_by` varchar(64) DEFAULT NULL COMMENT '最后操作人的 OIDC sub',
+  `update_by_name` varchar(128) DEFAULT NULL COMMENT '最后操作人显示名',
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_app_pkg` (`dsh_version`,`os`,`arch`),
   KEY `idx_status_platform` (`dsh_status`,`os`,`arch`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端安装包分发（按版本与平台）';
+
+-- ===== tbl_app_package_download_log（安装包下载记录，真实用户） =====
+-- 与 src/main/resources/db/V20__app_package_audit.sql 同源。
+-- 用户标识只存 OIDC 标准 sub + 展示名，不引用 IdP 私有表，替换 Keycloak/dex 后仍可对账。
+
+CREATE TABLE IF NOT EXISTS `tbl_app_package_download_log` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `message_id` varchar(64) DEFAULT NULL COMMENT '客户端上报的幂等键（重试/断点续传去重）',
+  `package_id` bigint(20) NOT NULL COMMENT 'tbl_app_package.id',
+  `dsh_version` varchar(32) NOT NULL COMMENT '下载时的版本快照',
+  `os` varchar(16) NOT NULL DEFAULT '' COMMENT '下载时的平台快照',
+  `arch` varchar(16) NOT NULL DEFAULT '' COMMENT '下载时的架构快照',
+  `file_name` varchar(255) DEFAULT NULL COMMENT '下载时的文件名快照',
+  `user_sub` varchar(64) NOT NULL DEFAULT '' COMMENT 'OIDC access_token 的 sub',
+  `user_name` varchar(128) DEFAULT NULL COMMENT 'OIDC name / preferred_username',
+  `client_id` varchar(128) NOT NULL DEFAULT '' COMMENT '发起下载的 OIDC 客户端',
+  `client_ip` varchar(64) NOT NULL DEFAULT '' COMMENT '来源 IP',
+  `user_agent` varchar(512) DEFAULT NULL COMMENT '客户端 UA',
+  `download_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_app_pkg_dl_msg` (`message_id`),
+  KEY `idx_app_pkg_dl_time` (`download_time`),
+  KEY `idx_app_pkg_dl_user` (`user_sub`),
+  KEY `idx_app_pkg_dl_pkg` (`package_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端安装包下载记录（真实用户）';
+
+-- ===== dsh-oidc-sso（独立 OIDC 服务，与上面各表共用同一个库） =====
+-- 与 dsh-oidc-sso/src/main/resources/db/schema.sql 同源，dev / prod 手工脚本见
+-- external_docs/sql/20261113/dsh_oidc_sso.sql。服务自身 spring.sql.init.mode=always 会自动建表。
+-- 明文 refresh_token 不落库，只存 SHA-256；授权码一次性；签名密钥按 kid 支持轮换。
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_user` (
+  `sub` varchar(64) NOT NULL COMMENT 'OIDC subject，稳定不变的用户标识',
+  `username` varchar(64) NOT NULL COMMENT '登录名',
+  `password_hash` varchar(255) NOT NULL COMMENT 'pbkdf2$iterations$salt$hash',
+  `display_name` varchar(128) DEFAULT NULL COMMENT '真实姓名 / 显示名',
+  `email` varchar(128) DEFAULT NULL,
+  `is_enabled` tinyint(4) NOT NULL DEFAULT '1',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`sub`),
+  UNIQUE KEY `uk_oidc_username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='OIDC 用户目录';
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_client` (
+  `client_id` varchar(64) NOT NULL,
+  `redirect_uris` varchar(1000) NOT NULL COMMENT '逗号分隔，精确匹配；{port} 表示允许任意回环端口',
+  `scopes` varchar(255) NOT NULL DEFAULT 'openid profile email',
+  `is_pkce_required` tinyint(4) NOT NULL DEFAULT '1',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`client_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='OIDC 客户端注册（public client，强制 PKCE）';
+
+INSERT IGNORE INTO `tbl_oidc_client` (`client_id`, `redirect_uris`, `scopes`, `is_pkce_required`) VALUES
+('dsh-manager-console', 'http://127.0.0.1:5173/oidc/callback', 'openid profile email', 1),
+('wall-harness-desk', 'http://127.0.0.1:{port}/oauth/callback', 'openid profile email', 1);
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_auth_code` (
+  `code` varchar(128) NOT NULL,
+  `client_id` varchar(64) NOT NULL,
+  `sub` varchar(64) NOT NULL,
+  `redirect_uri` varchar(512) NOT NULL,
+  `scope` varchar(255) DEFAULT NULL,
+  `nonce` varchar(255) DEFAULT NULL,
+  `code_challenge` varchar(128) NOT NULL,
+  `expires_at` bigint(20) NOT NULL COMMENT 'epoch seconds',
+  `auth_time` bigint(20) NOT NULL DEFAULT '0' COMMENT '用户实际认证时间',
+  `is_used` tinyint(4) NOT NULL DEFAULT '0',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`code`),
+  KEY `idx_oidc_code_exp` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='一次性授权码';
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_refresh_token` (
+  `token_hash` char(64) NOT NULL COMMENT '令牌明文的 SHA-256，明文不落库',
+  `sub` varchar(64) NOT NULL,
+  `client_id` varchar(64) NOT NULL,
+  `scope` varchar(255) DEFAULT NULL,
+  `expires_at` bigint(20) NOT NULL,
+  `is_revoked` tinyint(4) NOT NULL DEFAULT '0',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`token_hash`),
+  KEY `idx_oidc_refresh_sub` (`sub`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='刷新令牌（轮换制）';
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_login_session` (
+  `session_id` char(64) NOT NULL,
+  `sub` varchar(64) NOT NULL,
+  `auth_time` bigint(20) NOT NULL,
+  `expires_at` bigint(20) NOT NULL,
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`session_id`),
+  KEY `idx_oidc_session_exp` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='IdP 登录会话，支撑多客户端免密 SSO';
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_signing_key` (
+  `kid` varchar(64) NOT NULL,
+  `private_der` text NOT NULL COMMENT 'PKCS8 DER 的 Base64',
+  `public_der` text NOT NULL COMMENT 'X509 DER 的 Base64',
+  `is_active` tinyint(4) NOT NULL DEFAULT '0',
+  `created_at` bigint(20) NOT NULL,
+  PRIMARY KEY (`kid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='RS256 签名密钥，按 kid 支持轮换';

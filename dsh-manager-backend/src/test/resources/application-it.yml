@@ -18,9 +18,11 @@ spring:
 redis:
   enabled: true
 
+# 集成测试不启动 IdP：由 ItOidcTestSupport 提供测试专用验签桩（仅 it profile 生效），
+# 业务侧仍然走完整的 AuthFilter -> OidcPrincipal -> AuthContext 链路。
 security:
   auth:
-    # 共享鉴权 Token（固定，所有客户端共用）：Authorization: Bearer <token>
-    token: "dsh-manager-token-2026"
-    username: admin
-    password: Admin2026
+    oidc:
+      issuer: http://127.0.0.1:9000
+      audience: dsh-manager
+      metadata-cache-seconds: 3600

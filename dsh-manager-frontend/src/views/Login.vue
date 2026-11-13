@@ -1,30 +1,20 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { ElMessage } from 'element-plus'
 
-const router = useRouter()
 const authStore = useAuthStore()
 
-const username = ref('')
-const password = ref('')
 const loading = ref(false)
+const errorText = ref('')
 
-async function submit() {
-  if (!username.value.trim() || !password.value) {
-    ElMessage.warning('请输入用户名和密码')
-    return
-  }
+async function startLogin() {
+  errorText.value = ''
   loading.value = true
   try {
-    await authStore.login(username.value.trim(), password.value)
-    ElMessage.success('登录成功')
-    void router.push('/online')
+    await authStore.startLogin()
+    // 正常流程会整页跳转到 IdP 授权页，不会执行到这里
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '登录失败'
-    ElMessage.error(msg)
-  } finally {
+    errorText.value = err instanceof Error ? err.message : '跳转统一身份认证失败'
     loading.value = false
   }
 }
@@ -36,15 +26,11 @@ async function submit() {
       <template #header>
         <div class="login-title">客户端管控台</div>
       </template>
-      <el-form label-position="top" @submit.prevent="submit">
-        <el-form-item label="用户名">
-          <el-input v-model="username" placeholder="请输入用户名" @keyup.enter="submit" />
-        </el-form-item>
-        <el-form-item label="密码">
-          <el-input v-model="password" type="password" show-password placeholder="请输入密码" @keyup.enter="submit" />
-        </el-form-item>
-        <el-button type="primary" class="login-submit" :loading="loading" @click="submit">登录</el-button>
-      </el-form>
+      <el-button type="primary" class="login-submit" :loading="loading" @click="startLogin">
+        使用统一身份认证登录
+      </el-button>
+      <p v-if="errorText" class="login-error">{{ errorText }}</p>
+      <p class="login-hint">由 OIDC 身份提供方统一认证</p>
     </el-card>
   </div>
 </template>
@@ -67,5 +53,18 @@ async function submit() {
 }
 .login-submit {
   width: 100%;
+}
+.login-error {
+  margin: 12px 0 0;
+  color: #f56c6c;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+.login-hint {
+  margin: 14px 0 0;
+  color: #909399;
+  font-size: 12px;
+  text-align: center;
 }
 </style>

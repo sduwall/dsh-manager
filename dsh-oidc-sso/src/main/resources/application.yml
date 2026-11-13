@@ -1,0 +1,48 @@
+server:
+  port: ${DSH_OIDC_PORT:9000}
+
+spring:
+  application:
+    name: dsh-oidc-sso
+  profiles:
+    # 本地自动加载被 gitignore 的 application-local.yml；生产必须注入环境变量
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    url: ${DSH_DB_URL:jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${DSH_DB_USER:root}
+    # 不设默认值：本地由 application-local.yml 提供，生产由 DSH_DB_PASSWORD 注入，避免凭据入库
+    password: ${DSH_DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      # 建表脚本完全幂等（CREATE TABLE IF NOT EXISTS + INSERT IGNORE），可每次启动重跑。
+      # dev / prod 若由 DBA 手工执行 external_docs/sql/20261113/dsh_oidc_sso.sql，可改成 never。
+      mode: always
+      schema-locations: classpath:db/schema.sql
+      continue-on-error: false
+
+dsh:
+  oidc:
+    # 对外可达的 issuer，必须与客户端配置的 issuer 完全一致（含 scheme / host / port，结尾无斜杠）。
+    issuer: ${DSH_OIDC_ISSUER:http://127.0.0.1:9000}
+    # access_token 的 aud，资源服务（dsh-manager-backend）验签时校验此值。
+    audience: dsh-manager
+    access-token-ttl: 3600
+    id-token-ttl: 3600
+    refresh-token-ttl: 2592000
+    code-ttl: 300
+    session-ttl: 43200
+    # https 部署时置 true，使会话 Cookie 带 Secure。
+    secure-cookie: false
+    # 允许跨域调用 /token /userinfo /jwks 等标准端点的 RP 来源（逗号分隔，精确匹配）。
+    # 管控端 SPA dev server 默认 5173；生产把实际域名加入即可，替换 IdP 时业务代码零改动。
+    allowed-origins: ${DSH_OIDC_ALLOWED_ORIGINS:http://127.0.0.1:5173,http://localhost:5173}
+    # RP-Initiated Logout 的回跳白名单，与登录 redirect_uri 分开注册。
+    post-logout-redirect-uris: ${DSH_OIDC_POST_LOGOUT_URIS:http://127.0.0.1:5173/login,http://localhost:5173/login}
+    bootstrap:
+      enabled: true
+      username: admin
+      # 仅本地开发的初始账号；值由 application-local.yml 或环境变量提供，生产必须改密。
+      password: ${DSH_OIDC_BOOTSTRAP_PASSWORD}
+      display-name: 管理员
+      email: admin@localhost

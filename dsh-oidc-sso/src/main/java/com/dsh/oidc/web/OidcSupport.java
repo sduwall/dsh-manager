@@ -1,0 +1,180 @@
+package com.dsh.oidc.web;
+
+import com.dsh.oidc.config.OidcProperties;
+import com.dsh.oidc.store.KeyManager;
+import com.dsh.oidc.store.OidcRepository;
+import com.dsh.oidc.support.JwtSigner;
+import org.springframework.stereotype.Component;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** 端点共用的客户端校验、令牌签发与验签逻辑。 */
+@Component
+public class OidcSupport {
+
+    private final OidcProperties properties;
+    private final OidcRepository repository;
+    private final KeyManager keyManager;
+    private final JwtSigner signer = new JwtSigner();
+
+    public OidcSupport(OidcProperties properties, OidcRepository repository, KeyManager keyManager) {
+        this.properties = properties;
+        this.repository = repository;
+        this.keyManager = keyManager;
+    }
+
+    public OidcProperties properties() {
+        return properties;
+    }
+
+    public OidcRepository repository() {
+        return repository;
+    }
+
+    public OidcRepository.SsoClient validateClient(String clientId) {
+        if (clientId == null || clientId.isBlank()) {
+            throw OidcException.invalidClient("缺少 client_id");
+        }
+        return repository.findClient(clientId)
+                .orElseThrow(() -> OidcException.invalidClient("未注册的 client_id"));
+    }
+
+    /** redirect_uri 必须与注册值精确相等，不接受前缀匹配或子串匹配，防止开放重定向。 */
+    public boolean redirectAllowed(OidcRepository.SsoClient client, String redirectUri) {
+        if (redirectUri == null || redirectUri.isBlank() || client.redirectUris() == null) {
+            return false;
+        }
+        for (String entry : client.redirectUris().split(",")) {
+            String allowed = entry.trim();
+            if (redirectUri.equals(allowed)) {
+                return true;
+            }
+            // RFC 8252：原生应用可监听随机回环端口，注册值用 {port} 占位，只放行数字端口
+            int marker = allowed.indexOf("{port}");
+            if (marker >= 0) {
+                String regex = Pattern.quote(allowed.substring(0, marker))
+                        + "\\d{1,5}"
+                        + Pattern.quote(allowed.substring(marker + "{port}".length()));
+                if (Pattern.matches(regex, redirectUri)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public void requireRedirect(OidcRepository.SsoClient client, String redirectUri) {
+        if (!redirectAllowed(client, redirectUri)) {
+            throw OidcException.invalidRequest("redirect_uri 未注册");
+        }
+    }
+
+    public boolean constantEquals(String left, String right) {
+        if (left == null || right == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(left.getBytes(StandardCharsets.UTF_8),
+                right.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public Map<String, Object> verifyAccessToken(String jwt) throws Exception {
+        return signer.verify(jwt, keyManager.publicKey(signer.kid(jwt)),
+                properties.getIssuer(), properties.getAudience());
+    }
+
+    /** 签发 ID Token / Access Token / Refresh Token；refresh token 为不透明随机串，仅存哈希。 */
+    public Map<String, Object> issueTokens(OidcRepository.SsoUser user, String clientId,
+                                           String scope, String nonce, long authTime) throws Exception {
+        long now = JwtSigner.nowSeconds();
+        JwtSigner.SigningKey key = keyManager.active();
+        Map<String, Object> header = new LinkedHashMap<>();
+        header.put("alg", "RS256");
+        header.put("typ", "JWT");
+        header.put("kid", key.kid());
+
+        Map<String, Object> idClaims = identityClaims(user, clientId, now, authTime);
+        idClaims.put("exp", now + properties.getIdTokenTtl());
+        if (nonce != null && !nonce.isBlank()) {
+            idClaims.put("nonce", nonce);
+        }
+        String idToken = signer.sign(header, idClaims, key.privateKey());
+
+        Map<String, Object> accessClaims = identityClaims(user, null, now, authTime);
+        accessClaims.put("aud", properties.getAudience());
+        accessClaims.put("exp", now + properties.getAccessTokenTtl());
+        accessClaims.put("client_id", clientId);
+        accessClaims.put("scope", scope == null ? "openid" : scope);
+        String accessToken = signer.sign(header, accessClaims, key.privateKey());
+
+        String refreshToken = JwtSigner.randomToken(32);
+        repository.insertRefresh(new OidcRepository.RefreshRecord(
+                JwtSigner.sha256Hex(refreshToken), user.sub(), clientId,
+                scope == null ? "openid" : scope, now + properties.getRefreshTokenTtl(), false));
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("access_token", accessToken);
+        body.put("token_type", "Bearer");
+        body.put("expires_in", properties.getAccessTokenTtl());
+        body.put("refresh_token", refreshToken);
+        body.put("id_token", idToken);
+        body.put("scope", scope == null ? "openid" : scope);
+        return body;
+    }
+
+    private Map<String, Object> identityClaims(OidcRepository.SsoUser user, String audience,
+                                               long now, long authTime) {
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", properties.getIssuer());
+        claims.put("sub", user.sub());
+        if (audience != null) {
+            claims.put("aud", audience);
+        }
+        claims.put("iat", now);
+        claims.put("auth_time", authTime);
+        claims.put("preferred_username", user.username());
+        claims.put("name", user.name() == null || user.name().isBlank() ? user.username() : user.name());
+        if (user.email() != null && !user.email().isBlank()) {
+            claims.put("email", user.email());
+        }
+        return claims;
+    }
+
+    public static String appendQuery(String base, Map<String, String> params) {
+        StringBuilder url = new StringBuilder(base);
+        boolean first = !base.contains("?");
+        for (Map.Entry<String, String> entry : params.entrySet()) {
+            if (entry.getValue() == null) {
+                continue;
+            }
+            url.append(first ? '?' : '&');
+            first = false;
+            url.append(encode(entry.getKey())).append('=').append(encode(entry.getValue()));
+        }
+        return url.toString();
+    }
+
+    public static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    public static String html(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    public static String[] scopesOf(String scope) {
+        if (scope == null || scope.isBlank()) {
+            return new String[0];
+        }
+        return Arrays.stream(scope.split(" ")).filter(item -> !item.isBlank()).toArray(String[]::new);
+    }
+}

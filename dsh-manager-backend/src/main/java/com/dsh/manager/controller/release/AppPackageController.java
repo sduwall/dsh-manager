@@ -1,8 +1,13 @@
 package com.dsh.manager.controller.release;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.domain.entity.AppPackage;
+import com.dsh.manager.domain.entity.AppPackageDownloadLog;
 import com.dsh.manager.domain.vo.AppPackageVO;
+import com.dsh.manager.service.auth.AuthContext;
+import com.dsh.manager.service.auth.OidcPrincipal;
 import com.dsh.manager.service.release.AppPackageService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.FileSystemResource;
@@ -26,13 +31,14 @@ import java.util.Map;
 /**
  * 客户端安装包分发接口。
  *
- * <p>挂在 {@code /api/v1/client/} 前缀下，直接复用 AuthFilter 的静态 Bearer 鉴权，
- * 无需改动过滤器。端点：
+ * <p>挂在 {@code /api/v1/client/} 前缀下，由 AuthFilter 校验 OIDC access_token
+ * 并写入真实用户上下文。端点：
  * <ul>
- *   <li>POST /upload — 管控端按 version + os + arch 上传安装包（同组合覆盖）</li>
+ *   <li>POST /upload — 管控端按 version + os + arch 上传安装包（同组合覆盖），记录上传人</li>
  *   <li>POST /list — 管理列表（全状态）</li>
  *   <li>POST /latest — 客户端更新检查，返回该平台最新已发布包，无包时 data 为 null</li>
- *   <li>GET  /download/{id} — 客户端流式下载（FileSystemResource，不整包进内存）</li>
+ *   <li>GET  /download/{id} — 客户端流式下载，同时按真实用户追加一条下载记录</li>
+ *   <li>POST /download-logs — 管控端查看最近下载记录</li>
  *   <li>POST /publish/{id}、/offline/{id}、/delete/{id} — 状态管理与删除</li>
  * </ul>
  *
@@ -44,6 +50,9 @@ import java.util.Map;
 @RequestMapping("/api/v1/client/app-package")
 @RequiredArgsConstructor
 public class AppPackageController {
+
+    private static final int MAX_USER_AGENT = 512;
+    private static final int MAX_MESSAGE_ID = 64;
 
     private final AppPackageService appPackageService;
 
@@ -60,8 +69,11 @@ public class AppPackageController {
             if (file == null || file.isEmpty()) {
                 return ApiResult.fail(1, "上传文件为空");
             }
+            // 旧的硬编码操作人已移除：create_by 存 OIDC sub，create_by_name 存展示名。
+            OidcPrincipal principal = AuthContext.require();
             AppPackageVO vo = appPackageService.upload(version, os, arch, file.getOriginalFilename(),
-                    file.getInputStream(), file.getSize(), notes, mandatory, publishNow, "admin");
+                    file.getInputStream(), file.getSize(), notes, mandatory, publishNow,
+                    principal.stableId(), principal.operatorName());
             return ApiResult.success(vo);
         } catch (IllegalArgumentException e) {
             return ApiResult.fail(1, e.getMessage());
@@ -84,9 +96,11 @@ public class AppPackageController {
     }
 
     @GetMapping("/download/{id}")
-    public ResponseEntity<?> download(@PathVariable Long id) {
+    public ResponseEntity<?> download(@PathVariable Long id, HttpServletRequest request) {
         try {
-            Path file = appPackageService.resolveForDownload(id);
+            AppPackage pkg = appPackageService.requireDownloadable(id);
+            Path file = java.nio.file.Paths.get(pkg.getStoragePath());
+            appPackageService.recordDownload(buildDownloadLog(pkg, request));
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_OCTET_STREAM)
                     .header(HttpHeaders.CONTENT_DISPOSITION,
@@ -97,6 +111,17 @@ public class AppPackageController {
             log.warn("[AppPackage] 下载失败 id={} reason={}", id, e.getMessage());
             return ResponseEntity.status(404).body(ApiResult.fail(404, e.getMessage()));
         }
+    }
+
+    /** 管控端下载记录：默认最近 100 条，服务端硬上限 500。 */
+    @PostMapping("/download-logs")
+    public ApiResult<List<AppPackageDownloadLog>> downloadLogs(
+            @RequestBody(required = false) Map<String, Object> body) {
+        int limit = 100;
+        if (body != null && body.get("limit") instanceof Number n) {
+            limit = n.intValue();
+        }
+        return ApiResult.success(appPackageService.listDownloadLogs(limit));
     }
 
     @PostMapping("/publish/{id}")
@@ -126,5 +151,40 @@ public class AppPackageController {
         } catch (IllegalArgumentException e) {
             return ApiResult.fail(1, e.getMessage());
         }
+    }
+
+    /** 下载记录的用户信息只来自已验签的 OIDC Principal，不信任请求体里的自报身份。 */
+    private AppPackageDownloadLog buildDownloadLog(AppPackage pkg, HttpServletRequest request) {
+        OidcPrincipal principal = AuthContext.require();
+        AppPackageDownloadLog entry = new AppPackageDownloadLog();
+        entry.setPackageId(pkg.getId());
+        entry.setVersion(pkg.getVersion());
+        entry.setOs(pkg.getOs());
+        entry.setArch(pkg.getArch());
+        entry.setFileName(pkg.getFileName());
+        entry.setUserSub(principal.stableId());
+        entry.setUserName(principal.operatorName());
+        entry.setClientId(principal.clientId());
+        entry.setClientIp(clientIp(request));
+        entry.setUserAgent(truncate(request.getHeader(HttpHeaders.USER_AGENT), MAX_USER_AGENT));
+        // 客户端可用 X-Download-Id 提供幂等键，避免断点续传/重试时重复计数。
+        String messageId = truncate(request.getHeader("X-Download-Id"), MAX_MESSAGE_ID);
+        entry.setMessageId(messageId == null || messageId.isBlank() ? null : messageId);
+        return entry;
+    }
+
+    private static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        String ip = forwarded != null && !forwarded.isBlank()
+                ? forwarded.split(",")[0].trim()
+                : request.getRemoteAddr();
+        return truncate(ip, 64);
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
     }
 }

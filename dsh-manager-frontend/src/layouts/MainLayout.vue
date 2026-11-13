@@ -214,9 +214,19 @@ onUnmounted(() => {
   window.removeEventListener('pointermove', onPickerMove)
 })
 
-function logout() {
+async function logout() {
+  let url: string | null = null
+  try {
+    url = await authStore.buildLogoutUrl()
+  } catch {
+    // discovery 不可用等异常：降级为本地登录页
+  }
   authStore.logout()
-  void router.push('/login')
+  if (url) {
+    window.location.assign(url)
+  } else {
+    void router.push('/login')
+  }
 }
 
 function refreshPage() {
@@ -258,7 +268,7 @@ function refreshPage() {
             <el-avatar :size="28" class="app-admin-avatar">
               <el-icon><UserFilled /></el-icon>
             </el-avatar>
-            <span class="app-admin-name">管理员</span>
+            <span class="app-admin-name">{{ authStore.user?.name || authStore.user?.preferredUsername || '未登录' }}</span>
           </div>
           <button class="app-pill" @click="refreshPage">
             <el-icon class="app-pill-icon"><Refresh /></el-icon>

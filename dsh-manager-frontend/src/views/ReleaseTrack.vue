@@ -11,7 +11,8 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import { deleteRelease, listReleases, offlineRelease, publishRelease } from '@/api/release'
-import type { ReleaseNote, ReleaseStatus } from '@/types/api'
+import { listAppPackageDownloadLogs } from '@/api/appPackage'
+import type { AppPackageDownloadLog, ReleaseNote, ReleaseStatus } from '@/types/api'
 import { usePagination } from '@/composables/usePagination'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
 import ReleaseEditDialog from '@/components/release/ReleaseEditDialog.vue'
@@ -62,6 +63,22 @@ const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePa
   }
 })
 
+/** 安装包下载记录（折叠展示，进入页面即加载） */
+const downloadLogs = ref<AppPackageDownloadLog[]>([])
+const downloadLogsLoading = ref(false)
+
+async function loadDownloadLogs(): Promise<void> {
+  downloadLogsLoading.value = true
+  try {
+    downloadLogs.value = await listAppPackageDownloadLogs(100)
+  } catch {
+    // 下载记录接口暂不可用时留空，不阻断发版轨迹主流程
+    downloadLogs.value = []
+  } finally {
+    downloadLogsLoading.value = false
+  }
+}
+
 const editVisible = ref(false)
 const editing = ref<ReleaseNote | null>(null)
 
@@ -77,6 +94,7 @@ async function reloadAll(): Promise<void> {
 
 onMounted(() => {
   void reloadAll()
+  void loadDownloadLogs()
   window.addEventListener('workbuddy:refresh-page', onRefresh)
 })
 
@@ -86,6 +104,7 @@ onUnmounted(() => {
 
 function onRefresh(): void {
   void reloadAll()
+  void loadDownloadLogs()
 }
 
 function onSearch(): void {
@@ -259,7 +278,37 @@ async function onDelete(release: ReleaseNote): Promise<void> {
     <ReleaseEditDialog v-model="editVisible" :release="editing" @saved="onSaved" />
       </el-tab-pane>
       <el-tab-pane label="安装包" name="packages">
-        <AppPackagePanel v-if="activeTab === 'packages'" />
+        <AppPackagePanel v-if="activeTab === 'packages'" @changed="loadDownloadLogs" />
+        <el-collapse v-if="activeTab === 'packages'" class="download-collapse">
+          <el-collapse-item title="安装包下载记录" name="download-logs">
+            <div class="download-toolbar">
+              <span class="download-count">共 {{ downloadLogs.length }} 条</span>
+              <el-button size="small" :icon="Refresh" :loading="downloadLogsLoading" @click="loadDownloadLogs">
+                刷新
+              </el-button>
+            </div>
+            <el-table v-loading="downloadLogsLoading" :data="downloadLogs" border stripe size="small" max-height="360">
+              <el-table-column label="下载时间" min-width="170">
+                <template #default="{ row }">{{ formatTime(row.downloadTime) }}</template>
+              </el-table-column>
+              <el-table-column label="用户" min-width="120" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.userName || row.userSub || '-' }}</template>
+              </el-table-column>
+              <el-table-column label="版本" width="100">
+                <template #default="{ row }">v{{ row.version }}</template>
+              </el-table-column>
+              <el-table-column label="平台 / 架构" width="140">
+                <template #default="{ row }">{{ row.os }} · {{ row.arch || '通用' }}</template>
+              </el-table-column>
+              <el-table-column prop="fileName" label="文件名" min-width="160" show-overflow-tooltip />
+              <el-table-column label="客户端 IP" width="140" show-overflow-tooltip>
+                <template #default="{ row }">{{ row.clientIp || '-' }}</template>
+              </el-table-column>
+              <el-table-column prop="userAgent" label="User-Agent" min-width="220" show-overflow-tooltip />
+            </el-table>
+            <el-empty v-if="!downloadLogsLoading && downloadLogs.length === 0" description="暂无下载记录" :image-size="80" />
+          </el-collapse-item>
+        </el-collapse>
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -302,5 +351,18 @@ async function onDelete(release: ReleaseNote): Promise<void> {
 }
 .table-flag {
   margin-left: 6px;
+}
+.download-collapse {
+  margin-top: 16px;
+}
+.download-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.download-count {
+  color: #909399;
+  font-size: 12px;
 }
 </style>

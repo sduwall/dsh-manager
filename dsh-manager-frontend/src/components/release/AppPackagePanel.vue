@@ -18,6 +18,9 @@ import {
 } from '@/api/appPackage'
 import type { AppPackageItem } from '@/types/api'
 
+/** 上传 / 发布 / 下线成功后通知父组件刷新下载记录等联动数据 */
+const emit = defineEmits<{ changed: [] }>()
+
 const OS_OPTIONS = [
   { value: 'windows', label: 'Windows', ext: '.exe / .msi' },
   { value: 'macos', label: 'macOS', ext: '.app.tar.gz / .dmg' },
@@ -124,6 +127,7 @@ async function submit(): Promise<void> {
     if (fileInput.value) fileInput.value.value = ''
     form.notes = ''
     await load()
+    emit('changed')
   } finally {
     uploading.value = false
   }
@@ -134,6 +138,7 @@ async function changeStatus(row: AppPackageItem, published: boolean): Promise<vo
   else await offlineAppPackage(row.id)
   ElMessage.success(published ? '已发布，客户端下次检查即可收到' : '已下线')
   await load()
+  emit('changed')
 }
 
 async function onDelete(row: AppPackageItem): Promise<void> {

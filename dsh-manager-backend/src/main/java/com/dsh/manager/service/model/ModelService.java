@@ -6,7 +6,7 @@ import com.dsh.manager.domain.dto.ModelSaveRequest;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.entity.ModelInfo;
 import com.dsh.manager.domain.vo.ModelInfoVO;
-import com.dsh.manager.config.SecurityAuthProperties;
+import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.exception.BizException;
 import com.dsh.manager.exception.ErrorCode;
 import com.dsh.manager.exception.ParamValidateException;
@@ -34,7 +34,6 @@ public class ModelService {
     private static final int MAX_UNPAGED_SIZE = 500;
 
     private final ModelInfoMapper modelInfoMapper;
-    private final SecurityAuthProperties authProperties;
 
     /**
      * 模型列表：默认分页；{@code paged=false} 时返回全量（最多 {@value #MAX_UNPAGED_SIZE} 条）。
@@ -129,9 +128,9 @@ public class ModelService {
         }
     }
 
-    /** 当前操作人：管控台登录用户名（共享 token 鉴权下即配置的登录账号）。 */
+    /** 当前操作人：OIDC access_token 中的真实用户名（非 HTTP 请求场景降级 system）。 */
     private String currentOperator() {
-        return authProperties.getUsername();
+        return AuthContext.operator();
     }
 
     private List<ModelInfoVO> toVOList(List<ModelInfo> source) {
