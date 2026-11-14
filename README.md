@@ -27,10 +27,39 @@
 
 ## 本地依赖环境
 
-见 [`docker-compose.yml`](docker-compose.yml)，提供 MySQL 8 + Redis 7（密码均为 `123456`，库 `testdb`）：
+见 [`docker-compose.yml`](docker-compose.yml)，提供 MySQL 5.7.28 + Redis 7（本地默认库 `testdb`）。**起库前必须先注入下方两个凭据变量**，compose 用 `${VAR:?}` 强制校验，未设置会直接报错终止，不会以空密码启动：
 
 ```bash
 docker compose up -d
 ```
 
-随后按 [后端 README](dsh-manager-backend/README.md) 初始化数据库并启动后端，按 [前端 README](dsh-manager-frontend/README.md) 启动管控台。
+随后按 [后端 README](dsh-manager-backend/README.md) 初始化数据库并启动后端，按 [前端 README](dsh-manager-frontend/README.md) 启动管控台，另需启动 [`dsh-oidc-sso`](dsh-oidc-sso/) 提供单点登录。
+
+## 本地配置与凭据（换环境必读）
+
+**仓库零明文凭据**：`application-local.yml`、`application-it.yml`、`application-verify.yml`、`docker-compose.yml` 以及全部文档中的口令/密钥都改为环境变量占位符。配置本体（数据源地址、Redis、上报参数、OIDC、限流、埋点等）全部入库，换环境 clone 后不会丢，只需按新环境重设以下几个变量。
+
+Windows 用 `setx` 永久生效（设置后需重开终端），Linux/macOS 写 `~/.profile`；也可在 IDE 运行配置里设置，或用 `-Dxxx=...` 覆盖。
+
+| 变量 | 用途 | 使用者 |
+| --- | --- | --- |
+| `DSH_DB_PASSWORD` | MySQL 密码 | compose、后端（local/it/verify）、IdP、文档示例命令 |
+| `DSH_REDIS_PASSWORD` | Redis 密码 | compose、后端（local/it） |
+| `DSH_OIDC_BOOTSTRAP_PASSWORD` | IdP 初始 admin 口令 | IdP、`scripts/oidc-selfcheck.mjs`、`scripts/oidc-resource-e2e.mjs` |
+| `DSH_ACCESS_TOKEN` | OIDC access_token | `dsh-manager-backend/verify_local.sh` 冒烟验证 |
+
+```bash
+# Windows（设置后需重开终端）
+setx DSH_DB_PASSWORD "<本机 MySQL 密码>"
+setx DSH_REDIS_PASSWORD "<本机 Redis 密码>"
+setx DSH_OIDC_BOOTSTRAP_PASSWORD "<初始 admin 口令>"
+
+# Linux / macOS
+export DSH_DB_PASSWORD=... DSH_REDIS_PASSWORD=... DSH_OIDC_BOOTSTRAP_PASSWORD=...
+```
+
+所有 profile（local / it / verify）都连本机库，`DSH_DB_PASSWORD` / `DSH_REDIS_PASSWORD` 设为本机 Docker 的密码即可；仓库不再保留 dev / prod 环境，也没有环境专用的第三方密钥变量。
+
+> - IdP 的初始账号只在首次启动时创建（`INSERT IGNORE`，不会覆盖已有账号），改口令需直接改库。
+> - 自检脚本读 `OIDC_PASSWORD` 或 `DSH_OIDC_BOOTSTRAP_PASSWORD`；替换成 Keycloak / dex 后把 `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_PASSWORD` 指过去即可。
+> - 历史归档文档（`external_docs/`、`requirements/` 下带「归档说明」的文件）描述已下线的静态 token 登录，其中 token / 口令字面量均为占位符，请勿当作可用凭据。

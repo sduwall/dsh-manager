@@ -1,6 +1,6 @@
 -- C3 能力快照：补上「当前环境 / dsh Profile」维度。
 --
--- 【dev / prod 手工执行脚本】内容与 db/V18__client_usage_profile.sql 完全同源，
+-- 【手工建库环境请执行脚本】内容与 db/V18__client_usage_profile.sql 完全同源，
 --   可重复执行；执行前建议备份 6 张事实表。
 --
 -- 【历史数据】升级前落库的行 profile 全为 ''，管控端显示为「未指定」。
@@ -31,7 +31,7 @@
 --   动态 SQL 字符串内一律不放分号，ScriptUtils 按 ';' 切分语句时不会切断。
 --
 -- 执行方式：verify profile 由 application-verify.yml 自动执行本脚本；
---   dev / prod 手工执行 external_docs/sql/20261108/client_usage_profile.sql。
+--   手工建库环境请执行 external_docs/sql/20261108/client_usage_profile.sql。
 
 -- ===== tbl_plugin_client_usage =====
 

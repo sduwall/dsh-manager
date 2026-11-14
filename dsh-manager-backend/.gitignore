@@ -28,8 +28,9 @@ Thumbs.db
 # ===== Logs =====
 logs/
 
-# ===== 本地配置（含密码等敏感信息，禁止入库） =====
-src/main/resources/application-local.yml
+# ===== 本地配置 =====
+# application-local.yml 已入库：业务配置随仓库走；凭据一律由环境变量注入，禁止写入任何 yml。
+# 仅本机生效的私有覆盖文件不入库：
 *.local.yml
 
 # ===== 插件本地存储（上传 / 回源下载的 .tgz，禁止入库） =====

@@ -1,44 +1,52 @@
-# ===== 生产环境配置示例（无 Redis 场景） =====
-# 启动方式：java -jar dsh-manager-backend.jar --spring.profiles.active=prod
-# 或：SPRING_PROFILES_ACTIVE=prod mvn spring-boot:run
+# ===== 本地开发环境配置（启用 Redis 加速层） =====
+# 依赖：docker compose up -d（mysql8 + redis7，见项目根目录 docker-compose.yml）
+# 启动方式：mvn spring-boot:run（application.yml 默认 spring.profiles.active=local）
 #
-# 生产无 Redis：只需 redis.enabled=false，服务即可启动并完全走 DB。
-#   - 所有 Redis 缓存 Bean（会话缓存/在线 ZSet/心跳计数）自动切换为 NoOp；
-#   - ShedLock 定时任务锁自动切换为 NoOp（单实例执行）；
-#   - 在线人数/超时扫描等查询回退 DB（超时检测改扫主表 status=ONLINE）。
-#   即使 spring.data.redis 配置了地址，连接也是惰性的，不影响启动。
+# 凭据不写入本文件（本文件入库）。启动前注入以下环境变量，或使用
+# -Dspring.datasource.password=... 等 JVM 参数覆盖：
+#   DSH_DB_PASSWORD      MySQL 密码
+#   DSH_REDIS_PASSWORD   Redis 密码
+# 换环境只需重新设置这几个变量，其余配置随仓库走。见根目录 README.md。
+#
+# Redis 仅作加速层，DB 始终是唯一真实源：
+#   - redis.enabled=true 时装配 Redis 实现（会话缓存 / 在线 ZSet / 心跳计数）+ ShedLock RedisLockProvider；
+#   - redis.enabled=false 时自动切换为 NoOp 实现，全部回退 DB（超时检测改扫主表 status=ONLINE）；
+#   - Redis 运行期故障也逐操作降级：写路径记 WARN 跳过，读路径回退 DB。
 
 spring:
+  # 本地库由 all_tables.sql 手动维护（DROP + 重建），不启用 Flyway 自动迁移，避免重复建表/灌样例数据
+  flyway:
+    enabled: false
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    # 本地默认连接；上线时修改为生产库
-    url: jdbc:mysql://128.194.226.64:13306/dvop_dsh_manager?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
-    username: "dvop_dsh_manager"
-    password: "Dvop_dsh_manager_2026#"
+    url: jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: root
+    password: ${DSH_DB_PASSWORD}
     hikari:
       maximum-pool-size: 50
       minimum-idle: 10
       connection-timeout: 5000
-  # 无 Redis 时可不配置 spring.data.redis（或保留，不影响启动）
-  # data:
-  #   redis:
-  #     host: <REDIS_HOST>
-  #     port: 6379
-  #     password: <REDIS_PASSWORD>
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password: ${DSH_REDIS_PASSWORD}
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 1000ms
 
-# Redis 加速层：生产无 Redis 关闭（DB 为唯一真实源，故障/关闭均降级 DB）
+# Redis 加速层：本地启用
 redis:
-  enabled: false
+  enabled: true
+  session-cache-ttl: 30m
+  key-prefix: "dsh_client:"
 
-# ===== 日志 =====
-logging:
-  file:
-    path: /opt/logs/dsh-manager-backend
-  level:
-    root: INFO
-    com.dsh.manager: INFO
-
-# ===== 客户端上报业务参数（按生产实际调整） =====
+# ===== 客户端上报业务参数 =====
 client:
   report:
     heartbeat-interval: 5m
@@ -53,17 +61,26 @@ client:
     partition-prebuild-months: 2
     timeline-max-rows: 5000
 
-# ===== OIDC 资源服务 =====
-# 生产必须注入 DSH_OIDC_ISSUER（对外可达的 IdP 地址），audience 与 IdP 配置保持一致。
+# ===== OIDC 资源服务（标准协议，可替换任意兼容 IdP）=====
+# 后端只做本地 RS256 验签 + 标准 claims 校验，不读 IdP 用户库、不调私有接口。
 security:
   auth:
     oidc:
       issuer: ${DSH_OIDC_ISSUER:http://127.0.0.1:9000}
       audience: ${DSH_OIDC_AUDIENCE:dsh-manager}
+      # 留空则从 <issuer>/.well-known/openid-configuration 自动发现 jwks_uri
       jwks-uri: ${DSH_OIDC_JWKS_URI:}
       metadata-cache-seconds: 3600
       clock-skew-seconds: 60
       http-timeout-seconds: 5
+
+# ===== 日志 =====
+logging:
+  file:
+    path: logs/dsh-manager-backend
+  level:
+    root: INFO
+    com.dsh.manager: INFO
 
 # ===== 设置模块（意见反馈 / 版本情况）=====
 # 集群说明: 版本"最新/NEW"标记不落库、查询时计算；缓存仅加速读，Redis 不可用时降级 DB
@@ -79,14 +96,16 @@ dsh:
     # 幂等窗口 (分钟) : 同一 fingerprint 在该窗口内重复提交直接返回原记录
     idempotent-window-minutes: 30
   general-setting:
-    # 生产默认无 Redis：不装订阅容器，集群靠版本探测（15s，单行查询）对齐，广播仅为可选加速
-    # 若部署 Redis 并设 redis.enabled=true，可获得毫秒级广播唤醒 + 冷启动只读快照
+    # 规模化同步：DB（tbl_dict + tbl_dict_version + tbl_dict_his）唯一权威源，Redis 仅可选加速
+    # 版本探测只读版本表单行，落后才按 his 拉增量并按 key 回源，替代定时全表重载
     version-probe-interval: 15s
     probe-jitter-millis: 1500
-    # 全量校对周期：多节点部署按可接受的收敛延迟调整，调小对齐更快但 DB 查询略增
+    # 低频全量校对：修正增量遗漏（历史清理 / 节点长期离线 / 版本重置）
     full-sync-interval: 10m
+    # 广播到达后的随机抖动，错开各节点回源，避免 DB 惊群
     apply-jitter-millis: 200
-    snapshot-path: /opt/data/dsh-manager/general-setting-snapshot.json
+    # 本地文件快照：DB / Redis 都不可用时降级启动
+    snapshot-path: data/general-setting-snapshot.json
     redis-channel: "dsh:general-setting:refresh"
     redis-version-key: "dsh:general-setting:version"
     redis-snapshot-key-prefix: "dsh:general-setting:snapshot:"

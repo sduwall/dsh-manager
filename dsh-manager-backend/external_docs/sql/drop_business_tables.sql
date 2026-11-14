@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 重建前清理脚本：仅删除 19 张业务表
 -- 配套：external_docs/sql/all_tables.sql（删除后紧接执行它完成重建）
--- 数据库：testdb（本地 MySQL 5.7.28，容器 3d415d31f275_mysql5，密码 123456）
+-- 数据库：testdb（本地 MySQL 5.7.28，容器 3d415d31f275_mysql5，密码见 DSH_DB_PASSWORD 环境变量）
 -- ⚠️ 字符集：容器内 mysql 客户端默认字符集为 latin1，导入前务必给客户端加
 --   --default-character-set=utf8mb4，否则 UTF-8 中文会按 latin1 解释写入 → 双编码乱码
 --   （表 COMMENT 与中文数据列都会中招）。JDBC 连接串已含 characterEncoding=utf8 不受影响。
@@ -34,4 +34,4 @@ DROP TABLE IF EXISTS
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- 完成后请紧接执行（务必带 --default-character-set=utf8mb4 防止中文乱码）：
---   docker exec -i 3d415d31f275_mysql5 mysql --default-character-set=utf8mb4 -uroot -p123456 testdb < external_docs/sql/all_tables.sql
+--   docker exec -i 3d415d31f275_mysql5 mysql --default-character-set=utf8mb4 -uroot -p"$DSH_DB_PASSWORD" testdb < external_docs/sql/all_tables.sql

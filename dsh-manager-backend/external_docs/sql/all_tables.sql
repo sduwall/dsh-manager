@@ -741,7 +741,7 @@ WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='界面外观'
 --   tbl_dict_his.idx_his_time    : (create_time) —— 按时间范围查询与历史清理。
 --   old_value / new_value / upt_* 从不作为查询条件，不建索引。
 --
--- 执行方式：dev / prod 手工执行 external_docs/sql/tbl_dict_version.sql 与 tbl_dict_his.sql，
+-- 执行方式：手工建库环境请执行 external_docs/sql/tbl_dict_version.sql 与 tbl_dict_his.sql，
 --   或一次性执行本脚本；verify profile 由 spring.sql.init.schema-locations 自动执行。
 
 CREATE TABLE IF NOT EXISTS `tbl_dict_version` (
@@ -828,7 +828,7 @@ CREATE TABLE IF NOT EXISTS `tbl_app_package_download_log` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端安装包下载记录（真实用户）';
 
 -- ===== dsh-oidc-sso（独立 OIDC 服务，与上面各表共用同一个库） =====
--- 与 dsh-oidc-sso/src/main/resources/db/schema.sql 同源，dev / prod 手工脚本见
+-- 与 dsh-oidc-sso/src/main/resources/db/schema.sql 同源，手工建库脚本见
 -- external_docs/sql/20261113/dsh_oidc_sso.sql。服务自身 spring.sql.init.mode=always 会自动建表。
 -- 明文 refresh_token 不落库，只存 SHA-256；授权码一次性；签名密钥按 kid 支持轮换。
 

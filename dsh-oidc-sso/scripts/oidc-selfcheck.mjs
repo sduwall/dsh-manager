@@ -2,8 +2,9 @@
 // 标准 OIDC 协议自检：只调用 Discovery 声明的公开端点，不依赖本服务任何私有接口。
 // 因此把 issuer 指向 Keycloak / dex 等任意兼容实现时，同样可以用它验证替换是否成功。
 //
-//   node scripts/oidc-selfcheck.mjs
+//   OIDC_PASSWORD=xxx node scripts/oidc-selfcheck.mjs
 //   OIDC_ISSUER=https://sso.example.com OIDC_CLIENT_ID=xxx node scripts/oidc-selfcheck.mjs
+// 凭据不写入脚本：登录口令由 OIDC_PASSWORD 或 DSH_OIDC_BOOTSTRAP_PASSWORD 注入。
 
 import { randomBytes, createHash, createPublicKey, verify as rsaVerify } from "node:crypto";
 
@@ -11,8 +12,13 @@ const ISSUER = process.env.OIDC_ISSUER || "http://127.0.0.1:9000";
 const CLIENT_ID = process.env.OIDC_CLIENT_ID || "dsh-manager-console";
 const REDIRECT_URI = process.env.OIDC_REDIRECT_URI || "http://127.0.0.1:5173/oidc/callback";
 const USERNAME = process.env.OIDC_USERNAME || "admin";
-const PASSWORD = process.env.OIDC_PASSWORD || "Admin@12345";
+const PASSWORD = process.env.OIDC_PASSWORD || process.env.DSH_OIDC_BOOTSTRAP_PASSWORD || "";
 const AUDIENCE = process.env.OIDC_AUDIENCE || "dsh-manager";
+
+if (!PASSWORD) {
+  console.error("缺少 OIDC 登录口令：请设置 OIDC_PASSWORD 或 DSH_OIDC_BOOTSTRAP_PASSWORD 后重试");
+  process.exit(1);
+}
 
 let passed = 0;
 const b64url = (data) => Buffer.from(data).toString("base64url");

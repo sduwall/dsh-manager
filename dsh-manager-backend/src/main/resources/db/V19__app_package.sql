@@ -14,7 +14,7 @@
 --   种子数据为空，不需要 INSERT IGNORE。
 --
 -- 执行方式：verify profile 由 application-verify.yml 自动执行本脚本，
---   dev / prod 手工执行 external_docs/sql/20261108/app_package.sql。
+--   手工建库环境请执行 external_docs/sql/20261108/app_package.sql。
 
 CREATE TABLE IF NOT EXISTS `tbl_app_package` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,

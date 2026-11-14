@@ -1,7 +1,7 @@
--- 客户端安装包分发表（dev / prod 手工执行）。
+-- 客户端安装包分发表（手工建库环境请执行）。
 --
 -- 与 src/main/resources/db/V19__app_package.sql 同源。verify profile 由 Spring 自动
--- 执行 V19，dev / prod 不启用 spring.sql.init.mode=always，需手工执行本脚本。
+-- 执行 V19，未启用 spring.sql.init.mode=always 的手工建库环境，需执行本脚本。
 -- 本脚本可重复执行（CREATE TABLE IF NOT EXISTS），不会覆盖已有发布数据。
 
 CREATE TABLE IF NOT EXISTS `tbl_app_package` (

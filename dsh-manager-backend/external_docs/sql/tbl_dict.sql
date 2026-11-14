@@ -1,6 +1,6 @@
 -- 通用配置字典表 tbl_dict（单表脚本）
--- 与 resources/db/V16__general_dict.sql 的表结构、索引与种子一致，供手动执行（dev / prod 不启用 spring.sql.init）。
--- 适用环境：dev / prod 新库可直接执行本脚本；老库重复执行同样安全（自动补齐缺失索引）。
+-- 与 resources/db/V16__general_dict.sql 的表结构、索引与种子一致，供手动执行（手工建库环境 不启用 spring.sql.init）。
+-- 适用环境：手工建库环境 新库可直接执行本脚本；老库重复执行同样安全（自动补齐缺失索引）。
 -- 执行方式：
 --   docker exec -i mysql8 mysql -uroot -p<pwd> --default-character-set=utf8mb4 <库名> \
 --     < external_docs/sql/tbl_dict.sql

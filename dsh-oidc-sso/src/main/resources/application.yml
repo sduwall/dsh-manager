@@ -5,18 +5,18 @@ spring:
   application:
     name: dsh-oidc-sso
   profiles:
-    # 本地自动加载被 gitignore 的 application-local.yml；生产必须注入环境变量
+    # 本地自动加载 application-local.yml（已入库）；凭据一律由环境变量注入
     active: ${SPRING_PROFILES_ACTIVE:local}
   datasource:
     url: ${DSH_DB_URL:jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
     username: ${DSH_DB_USER:root}
-    # 不设默认值：本地由 application-local.yml 提供，生产由 DSH_DB_PASSWORD 注入，避免凭据入库
+    # 不设默认值：由 DSH_DB_PASSWORD 注入，仓库内零明文凭据
     password: ${DSH_DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
   sql:
     init:
       # 建表脚本完全幂等（CREATE TABLE IF NOT EXISTS + INSERT IGNORE），可每次启动重跑。
-      # dev / prod 若由 DBA 手工执行 external_docs/sql/20261113/dsh_oidc_sso.sql，可改成 never。
+      # 若由 DBA 手工执行 external_docs/sql/20261113/dsh_oidc_sso.sql，可改成 never。
       mode: always
       schema-locations: classpath:db/schema.sql
       continue-on-error: false
@@ -42,7 +42,7 @@ dsh:
     bootstrap:
       enabled: true
       username: admin
-      # 仅本地开发的初始账号；值由 application-local.yml 或环境变量提供，生产必须改密。
+      # 仅本地开发的初始账号；口令由 DSH_OIDC_BOOTSTRAP_PASSWORD 注入，生产必须改密。
       password: ${DSH_OIDC_BOOTSTRAP_PASSWORD}
       display-name: 管理员
       email: admin@localhost

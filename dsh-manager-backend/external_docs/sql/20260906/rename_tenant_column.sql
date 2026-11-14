@@ -11,7 +11,7 @@
 --
 -- 兼容性：MySQL 5.7.28+ / 8.0（ALTER TABLE ... CHANGE 与 RENAME INDEX 均 5.7 起支持）。
 -- 执行方式：
---   docker exec -i mysql8 mysql -uroot -p123456 --default-character-set=utf8mb4 testdb \
+--   docker exec -i mysql8 mysql -uroot -p"$DSH_DB_PASSWORD" --default-character-set=utf8mb4 testdb \
 --     < external_docs/sql/20260906/rename_tenant_column.sql
 --
 -- 影响面：

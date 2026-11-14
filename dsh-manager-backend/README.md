@@ -20,7 +20,7 @@
 
 ### 1. 依赖环境
 
-需要 MySQL 8，Redis 可选。本地可用仓库根目录的 `docker-compose.yml` 一键起 MySQL 8 + Redis 7（密码均为 `123456`，库 `testdb`）：
+需要 MySQL 8，Redis 可选。本地可用仓库根目录的 `docker-compose.yml` 一键起 MySQL 8 + Redis 7（凭据由 `DSH_DB_PASSWORD` 环境变量注入，库 `testdb`）：
 
 ```bash
 docker compose up -d
@@ -34,17 +34,16 @@ docker compose up -d
 docker cp src/main/resources/db/V1__create_client_session_report.sql mysql8:/tmp/V1.sql
 docker cp src/main/resources/db/V2__create_client_session_report_log.sql mysql8:/tmp/V2.sql
 docker cp src/main/resources/db/V3__create_model_info.sql mysql8:/tmp/V3.sql
-docker exec mysql8 sh -c "mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V1.sql && mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V2.sql && mysql -uroot -p123456 --default-character-set=utf8mb4 testdb < /tmp/V3.sql"
+docker exec -e MYSQL_PWD="$DSH_DB_PASSWORD" mysql8 sh -c "mysql -uroot --default-character-set=utf8mb4 testdb < /tmp/V1.sql && mysql -uroot --default-character-set=utf8mb4 testdb < /tmp/V2.sql && mysql -uroot --default-character-set=utf8mb4 testdb < /tmp/V3.sql"
 ```
 
 ### 3. 启动（端口 8080）
 
 ```bash
-mvn spring-boot:run -Dspring-boot.run.profiles=dev      # 本地：MySQL(testdb) + Redis
-mvn spring-boot:run -Dspring-boot.run.profiles=prod     # 生产：按 application-prod.yml，无 Redis 时 redis.enabled=false
+mvn spring-boot:run   # 默认 spring.profiles.active=local，连本机 MySQL(testdb) + Redis
 ```
 
-> 配置拆分：`application.yml` 仅公共配置；数据源/Redis/业务参数/鉴权按环境放 `application-dev.yml` / `application-local.yml` / `application-prod.yml`。
+> 配置拆分：`application.yml` 仅公共配置；数据源/Redis/业务参数/鉴权统一放已入库的 `application-local.yml`（凭据由环境变量注入）。集成测试用 `src/test/resources/application-it.yml`，本地联调自动建表用 `application-verify.yml`，三者都连本机库；仓库不再提供 dev / prod 环境配置。
 
 ### 4. 测试
 
@@ -53,28 +52,16 @@ mvn test          # 单元测试（无需外部依赖）
 mvn -Pit test     # 集成测试（需 MySQL + Redis，配置见 src/test/resources/application-it.yml）
 ```
 
-## 鉴权
+## 鉴权（OIDC 单点登录）
 
-统一共享 Token 模式——除登录接口外，所有请求须带 `Authorization: Bearer <共享token>`（`security.auth.token`，固定静态值，所有客户端共用）。`apiKey` 仅作客户端上报信息字段（落库审计/追溯），**不参与鉴权**。
+后端作为 OIDC **资源服务**：受保护接口须带 `Authorization: Bearer <access_token>`，服务端用 IdP 的 JWKS 本地验签（校验 `iss` / `aud` / `exp` / 签名），不信任任何静态共享 token。`apiKey` 仅作客户端上报信息字段（落库审计/追溯），**不参与鉴权**。
 
-### 管控台登录接口
+- access_token 由管控台 SPA 或桌面端走标准 OIDC PKCE 流程从 `dsh-oidc-sso`（或任意兼容 IdP）换取，后端不提供登录接口。
+- 无令牌 / 令牌无效返回业务码 `40101`（HTTP 200），响应头带 `WWW-Authenticate: Bearer`。
+- 用户身份取 JWT 的 `sub`，上传/下载记录等审计字段写入真实用户；限流键同样按 `sub`。
+- 本地联调取令牌：见 `dsh-oidc-sso/scripts/oidc-resource-e2e.mjs`，口令走 `OIDC_PASSWORD` / `DSH_OIDC_BOOTSTRAP_PASSWORD` 环境变量。
 
-```
-POST /api/v1/auth/login
-Content-Type: application/json
-
-{"username":"admin","password":"Admin2026"}
-```
-
-返回（成功）：
-
-```json
-{"code":0,"message":"success","data":{"mode":"TOKEN","token":"dsh-manager-token-2026"}}
-```
-
-- 账号密码写死于 `security.auth.username/password`（默认 `admin` / `Admin2026`，生产务必修改）
-- 密码错误返回 `{"code":40101,"message":"用户名或密码错误"}`
-- 客户端（桌面端）上报不经过本接口，直接使用共享 token
+> 历史说明：早期版本的「静态共享 Token + `/api/v1/auth/login` 密码登录」已整体下线，相关配置类与接口均已删除。`external_docs/` 下的历史设计/测试文档有归档标注，请勿照抄其中的鉴权示例。
 
 ## 客户端状态上报接口
 
@@ -165,16 +152,14 @@ Authorization: Bearer <共享token>
 | `client.report.heartbeat-detail-mode` | FULL | 心跳明细：FULL 全量 / SAMPLED 采样（`heartbeat-sample-rate` 默认 1/3） |
 | `client.report.tolerant-heartbeat-before-login` | true | 心跳早于登录补建容错 |
 | `client.report.online-duration-source` | SERVER | 在线时长来源：SERVER 服务端按 loginTime 计算 / CLIENT 沿用客户端上报值（兼容旧客户端） |
-| `security.auth.token` | - | 所有客户端共享的固定 Token（`Authorization: Bearer <token>`） |
-| `security.auth.username` | admin | 管控台登录用户名（写死） |
-| `security.auth.password` | Admin2026 | 管控台登录密码（写死，生产务必修改） |
+| `security.oidc.issuer` / `audience` / `jwks-uri` | 见 `application-local.yml` | OIDC 资源服务验签参数；凭据不落盘 |
 | `redis.enabled` | true | Redis 加速层开关；false 或故障时全部降级 DB |
 
 ## 模块结构
 
 ```
 src/main/java/com/dsh/manager/
-├── controller/           # report 上报 / query 查询 / auth 登录 / model 模型管理
+├── controller/           # report 上报 / query 查询 / model 模型管理（鉴权由 OIDC 过滤器统一处理，无登录接口）
 ├── service/              # report 上报核心 / session 主表 / log 明细
 │                         # query 查询 / auth 鉴权 / cache Redis 加速 / partition 分区
 ├── scheduler/            # 超时检测、分区维护（@Scheduled + ShedLock）
@@ -190,7 +175,7 @@ src/main/java/com/dsh/manager/
 - **三段式上报**：LOGIN / HEARTBEAT / CLOSE，服务端心跳超时（默认 15 分钟）兜底置 TIMEOUT
 - **clientId = MAC 地址**：保证硬件 ID 唯一，格式非法返回 40001
 - **异常口径**：写入侧 `NULLIF(exceptionInfo,'')` 规整为 NULL，查询侧 `exception_info IS NOT NULL AND exception_info <> ''`，空串不算异常
-- **可配置**：心跳间隔、双写模式、心跳明细模式、补建容错、保留期、在线时长来源、Redis 开关，集中于 `application*.yml`
+- **可配置**：心跳间隔、双写模式、心跳明细模式、补建容错、保留期、在线时长来源、Redis 开关，集中于 `application-local.yml`
 
 ## 文档
 

@@ -2,18 +2,15 @@
 // 跨服务端到端自检：IdP（标准 OIDC）签发的 access_token → dsh-manager-backend
 // 本地 JWKS 验签 → 真实用户写入安装包上传/下载记录 → 管控端查询下载记录。
 //
-// 前置：IdP 在 9000、backend 在 8081（verify profile 自动跑 V12~V20 幂等迁移）。
+// 前置：IdP 在 9000、backend 在 8081（verify profile 自动跑 V12~V20 幂等迁移）；
+// 口令由 OIDC_PASSWORD 或 DSH_OIDC_BOOTSTRAP_PASSWORD 注入，脚本内不含凭据。
 //   node scripts/oidc-resource-e2e.mjs
 //   DSH_RESOURCE_BASE=https://api.example.com node scripts/oidc-resource-e2e.mjs
 //
 // 只调用标准 OIDC 端点和 dsh-manager 的业务端点，不读任何一方的数据库，
 // 因此替换 IdP / 资源服务实现后同样适用。
 import { randomBytes, createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
 const ISSUER = process.env.OIDC_ISSUER || "http://127.0.0.1:9000";
 const RESOURCE = (process.env.DSH_RESOURCE_BASE || "http://127.0.0.1:8081").replace(/\/$/, "");
 const CLIENT_ID = process.env.OIDC_CLIENT_ID || "dsh-manager-console";
@@ -21,20 +18,8 @@ const REDIRECT_URI = "http://127.0.0.1:5173/oidc/callback";
 const USERNAME = process.env.OIDC_USERNAME || "admin";
 const AUDIENCE = process.env.OIDC_AUDIENCE || "dsh-manager";
 
-function localBootstrapPassword() {
-  try {
-    const text = readFileSync(resolve(here, "../src/main/resources/application-local.yml"), "utf8");
-    const lines = text.split(/\r?\n/);
-    const start = lines.findIndex((l) => l.includes("bootstrap:"));
-    for (let i = start + 1; i < lines.length; i++) {
-      const m = lines[i].match(/^\s+password:\s*["']?([^"'\s]+)["']?\s*$/);
-      if (m) return m[1];
-      if (lines[i].trim() && !lines[i].startsWith(" ") && start >= 0) break;
-    }
-  } catch { /* 交给环境变量 */ }
-  return "";
-}
-const PASSWORD = process.env.OIDC_PASSWORD || localBootstrapPassword();
+// 凭据不落盘：优先自检专用口令，其次与 IdP 启动一致的环境变量。
+const PASSWORD = process.env.OIDC_PASSWORD || process.env.DSH_OIDC_BOOTSTRAP_PASSWORD || "";
 
 let passed = 0;
 const b64url = (data) => Buffer.from(data).toString("base64url");
@@ -102,7 +87,7 @@ async function api(path, { token, body, method = "POST" } = {}) {
 }
 
 async function main() {
-  check(PASSWORD, "缺少 bootstrap 口令：请设置 OIDC_PASSWORD 或提供 application-local.yml");
+  check(PASSWORD, "缺少 bootstrap 口令：请设置 OIDC_PASSWORD 或 DSH_OIDC_BOOTSTRAP_PASSWORD");
   const { accessToken, sub, name } = await obtainToken();
   pass("OIDC PKCE 换取真实用户令牌", `sub=${sub} name=${name}`);
 

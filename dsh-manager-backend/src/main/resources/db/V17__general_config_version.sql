@@ -20,7 +20,7 @@
 --   tbl_dict_his.idx_his_time    : (create_time) —— 按时间范围查询与历史清理。
 --   old_value / new_value / upt_* 从不作为查询条件，不建索引。
 --
--- 执行方式：dev / prod 手工执行 external_docs/sql/tbl_dict_version.sql 与 tbl_dict_his.sql，
+-- 执行方式：手工建库环境请执行 external_docs/sql/tbl_dict_version.sql 与 tbl_dict_his.sql，
 --   或一次性执行本脚本；verify profile 由 spring.sql.init.schema-locations 自动执行。
 
 CREATE TABLE IF NOT EXISTS `tbl_dict_version` (

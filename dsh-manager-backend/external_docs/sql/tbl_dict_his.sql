@@ -1,6 +1,6 @@
 -- 通用配置行级变更历史表 tbl_dict_his（单表脚本）
--- 与 resources/db/V17__general_config_version.sql 完全一致，供 dev / prod 手工执行。
--- 适用环境：dev / prod 新库与老库均可重复执行（CREATE TABLE IF NOT EXISTS）。
+-- 与 resources/db/V17__general_config_version.sql 完全一致，供手工建库环境执行。
+-- 适用环境：手工建库环境 新库与老库均可重复执行（CREATE TABLE IF NOT EXISTS）。
 -- 每次保存，每个真正变化的配置行写一条历史，记录 version / 旧值 / 新值 / 操作 / 操作人 / 时间。
 -- 一表三用：① 完整变更历史查询；② 各节点增量同步的变更清单（WHERE version > 上次版本）；
 --   ③ 按版本回滚的依据（取该版本各行的 old_value 写回，回滚本身再追加 ROLLBACK 记录）。

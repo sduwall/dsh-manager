@@ -385,7 +385,7 @@ onMounted(() => {
 
     <el-alert v-if="loadFailed" type="error" :closable="false" show-icon class="gc-alert">
       <template #title>未能加载配置字典</template>
-      请确认 tbl_dict / tbl_dict_version / tbl_dict_his 已建表（dev / prod 需执行 external_docs/sql 下对应脚本），然后重新加载。
+      请确认 tbl_dict / tbl_dict_version / tbl_dict_his 已建表（手工建库环境需执行 external_docs/sql 下对应脚本），然后重新加载。
     </el-alert>
 
     <div class="gc-toolbar">

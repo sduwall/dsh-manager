@@ -1,4 +1,8 @@
 # 模型管理 - 前端接入文档
+> **归档说明**：本文为历史版本设计/测试文档，描述的是已下线的「静态共享 Token + 管控台密码登录」鉴权。
+> 自 OIDC 单点登录接入后，凭据一律由环境变量注入（见根目录 README「本地配置与凭据」），
+> 文中 token / 口令字面量均已替换为占位符，请勿当作可用凭据。
+
 
 | 项目 | 内容 |
 | --- | --- |
@@ -113,7 +117,7 @@ export interface ModelSavePayload {
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
-  -H 'Authorization: Bearer dsh-manager-token-2026' \
+  -H 'Authorization: Bearer <OIDC_ACCESS_TOKEN>' \
   -H 'Content-Type: application/json' \
   -d '{"page":1,"size":20,"displayModelId":"gpt"}'
 ```
@@ -122,7 +126,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
-  -H 'Authorization: Bearer dsh-manager-token-2026' \
+  -H 'Authorization: Bearer <OIDC_ACCESS_TOKEN>' \
   -H 'Content-Type: application/json' \
   -d '{"paged":false}'
 ```
@@ -176,7 +180,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/list \
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/client/model/detail/4 \
-  -H 'Authorization: Bearer dsh-manager-token-2026'
+  -H 'Authorization: Bearer <OIDC_ACCESS_TOKEN>'
 ```
 
 ```json
@@ -215,7 +219,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/detail/4 \
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/client/model/create \
-  -H 'Authorization: Bearer dsh-manager-token-2026' \
+  -H 'Authorization: Bearer <OIDC_ACCESS_TOKEN>' \
   -H 'Content-Type: application/json' \
   -d '{
     "displayModelId": "qwen-plus",
@@ -236,7 +240,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/create \
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/client/model/update/5 \
-  -H 'Authorization: Bearer dsh-manager-token-2026' \
+  -H 'Authorization: Bearer <OIDC_ACCESS_TOKEN>' \
   -H 'Content-Type: application/json' \
   -d '{
     "displayModelId": "qwen-max",
@@ -255,7 +259,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/client/model/update/5 \
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/client/model/delete/6 \
-  -H 'Authorization: Bearer dsh-manager-token-2026'
+  -H 'Authorization: Bearer <OIDC_ACCESS_TOKEN>'
 ```
 
 ```json
@@ -327,7 +331,7 @@ cd dsh-manager-backend && mvn spring-boot:run
 cd dsh-manager-frontend && npm run dev
 ```
 
-登录账号 `admin / Admin2026`，Token 为 `dsh-manager-token-2026`（见 `application-local.yml` 的 `security.auth`）。
+登录账号 `admin / <DSH_OIDC_BOOTSTRAP_PASSWORD>`，Token 为 `<OIDC_ACCESS_TOKEN>`（见 `application-local.yml` 的 `security.auth`）。
 
 ### 6.2 测试数据
 
@@ -347,5 +351,5 @@ cd dsh-manager-frontend && npm run dev
 用 `docker exec` 灌数据时**必须加 `--default-character-set=utf8mb4`**，否则容器内客户端默认 `character_set_client=latin1`，中文会被双重编码存成乱码：
 
 ```bash
-docker exec -i mysql8 mysql --default-character-set=utf8mb4 -uroot -p123456 testdb < data.sql
+docker exec -i mysql8 mysql --default-character-set=utf8mb4 -uroot -p"$DSH_DB_PASSWORD" testdb < data.sql
 ```

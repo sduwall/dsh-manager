@@ -1,3 +1,5 @@
+# 凭据不落盘：起库前注入 DSH_DB_PASSWORD / DSH_REDIS_PASSWORD（见 README「本地配置与凭据」）。
+# 未设置时 compose 会直接报错并终止，不会以空密码启动。
 services:
   # ===== 基础依赖：MySQL 5.7.28（生产基线） =====
   # 说明：dsh-manager 全部 SQL/Mapper/sql 已按 MySQL 5.7.28 语法编写：
@@ -14,7 +16,7 @@ services:
     ports:
       - "3306:3306"
     environment:
-      MYSQL_ROOT_PASSWORD: "123456"
+      MYSQL_ROOT_PASSWORD: "${DSH_DB_PASSWORD:?DSH_DB_PASSWORD is required, see README}"
       MYSQL_DATABASE: "testdb"
       TZ: Asia/Shanghai
     volumes:
@@ -34,7 +36,7 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
-    command: redis-server --requirepass "123456" --appendonly yes
+    command: redis-server --requirepass "${DSH_REDIS_PASSWORD:?DSH_REDIS_PASSWORD is required, see README}" --appendonly yes
 
 volumes:
   mysql_data:

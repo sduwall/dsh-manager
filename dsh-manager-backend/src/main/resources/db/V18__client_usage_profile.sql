@@ -21,7 +21,7 @@
 --   动态 SQL 字符串内一律不放分号，ScriptUtils 按 ';' 切分语句时不会切断。
 --
 -- 执行方式：verify profile 由 application-verify.yml 自动执行本脚本；
---   dev / prod 手工执行 external_docs/sql/20261108/client_usage_profile.sql。
+--   手工建库环境请执行 external_docs/sql/20261108/client_usage_profile.sql。
 
 -- ===== tbl_plugin_client_usage =====
 

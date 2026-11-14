@@ -5,22 +5,22 @@
 # 用途：服务端本地启动后，验证「埋点配置 / 埋点上报落库 / 客户端上报 / 限流 / 模型 / 发布说明」
 #       核心链路是否正常工作。
 #
-# 鉴权说明：
-#   - 共享 token 是写死的静态值（security.auth.token），本脚本默认直接用它，不依赖登录密码。
-#   - 若想顺带验证登录接口本身，可传 AUTH_PASS（如 Admin2026 / 或你在 application-local.yml 里改的值）：
-#       AUTH_PASS=你的密码 ./verify_local.sh
+# 鉴权说明（OIDC 单点登录）：
+#   - 后端已改为 OIDC 资源服务，静态共享 token 与 /api/v1/auth/login 均已下线。
+#   - 运行前请注入 access_token（由管控台 SPA / 桌面端 PKCE 流程换取）：
+#       DSH_ACCESS_TOKEN=<你的 access_token> ./verify_local.sh
+#   - 也可复用 DSH_OIDC_BOOTSTRAP_PASSWORD 配合 dsh-oidc-sso/scripts 下的自检脚本取 token。
 #
 # 可选 DB 落库检查（需本地有 mysql 客户端且知道密码）：
-#   MYSQL_PW=你的mysql密码 ./verify_local.sh
+#   MYSQL_PW="$DSH_DB_PASSWORD" ./verify_local.sh
 #
 # 其它可覆盖的环境变量：BASE_URL（默认 http://127.0.0.1:8080）、MYSQL_DB（默认 testdb）
+# 凭据一律由环境变量注入，脚本内不含任何明文。
 # =============================================================================
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
-# 固定共享 token（security.auth.token 静态值，所有客户端共用）
-FIXED_TOKEN="dsh-manager-token-2026"
-AUTH_PASS="${AUTH_PASS:-}"
-MYSQL_PW="${MYSQL_PW:-}"
+DSH_ACCESS_TOKEN="${DSH_ACCESS_TOKEN:-}"
+MYSQL_PW="${MYSQL_PW:-$DSH_DB_PASSWORD}"
 MYSQL_DB="${MYSQL_DB:-testdb}"
 
 PASS=0
@@ -58,23 +58,16 @@ http_get() {
   HTTP_BODY=$(cat "$tmp"); rm -f "$tmp"
 }
 
-# ---------- 1. 获取 token ----------
-TOKEN="$FIXED_TOKEN"
-if [ -n "$AUTH_PASS" ]; then
-  info "尝试登录接口换取 token（AUTH_PASS 已提供）..."
-  http_post "$BASE_URL/api/v1/auth/login" \
-    "{\"username\":\"admin\",\"password\":\"$AUTH_PASS\"}" ""
-  login_token=$(json_field "$HTTP_BODY" token)
-  if [ "$HTTP_STATUS" = "200" ] && [ -n "$login_token" ]; then
-    TOKEN="$login_token"
-    ok "登录成功，已用动态 token（len=${#TOKEN}）"
-  else
-    bad "登录失败（HTTP=$HTTP_STATUS），回退使用固定共享 token 继续验证"
-    TOKEN="$FIXED_TOKEN"
-  fi
-else
-  info "未提供 AUTH_PASS，直接使用固定共享 token（len=${#TOKEN}）"
+# ---------- 1. 获取 token（OIDC access_token，由环境变量注入） ----------
+TOKEN="$DSH_ACCESS_TOKEN"
+if [ -z "$TOKEN" ]; then
+  bad "缺少 DSH_ACCESS_TOKEN：请先通过 OIDC 流程取得 access_token 再运行本脚本"
+  echo
+  echo "  示例： DSH_ACCESS_TOKEN=<token> ./verify_local.sh"
+  echo "  取 token 可参考 dsh-oidc-sso/scripts/oidc-resource-e2e.mjs"
+  exit 1
 fi
+info "已载入 OIDC access_token（len=${#TOKEN}）"
 
 echo
 echo "================ 1) 埋点配置（admin，免 token） ================"

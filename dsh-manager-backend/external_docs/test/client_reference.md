@@ -1,4 +1,8 @@
 # dsh-manager 客户端对接文档
+> **归档说明**：本文为历史版本设计/测试文档，描述的是已下线的「静态共享 Token + 管控台密码登录」鉴权。
+> 自 OIDC 单点登录接入后，凭据一律由环境变量注入（见根目录 README「本地配置与凭据」），
+> 文中 token / 口令字面量均已替换为占位符，请勿当作可用凭据。
+
 
 > 适用版本：dsh-manager-backend（含能力分析 + 埋点 + 反馈）
 > 基础依赖：MySQL 5.7.28 + Redis 7 + Spring Boot
@@ -83,7 +87,7 @@
 
 ```jsonc
 POST /api/v1/track
-Authorization: Bearer dsh-manager-token-2026
+Authorization: Bearer <OIDC_ACCESS_TOKEN>
 Content-Type: application/json
 
 {
@@ -585,7 +589,7 @@ class TrackClient {
       body: JSON.stringify({ appId: 'dsh-client', batch }),
     });
   }
-  private token() { /* 从登录态拿 */ return 'dsh-manager-token-2026'; }
+  private token() { /* 从登录态拿 */ return '<OIDC_ACCESS_TOKEN>'; }
 }
 
 const TC = new TrackClient();
@@ -598,7 +602,7 @@ TC.init('dsh-client').then(() => TC.feedbackSubmit(4, '切换租户时偶发白�
 
 ```bash
 GET /api/v1/track/config?appId=dsh-client
-Authorization: Bearer dsh-manager-token-2026
+Authorization: Bearer <OIDC_ACCESS_TOKEN>
 ```
 
 ```json
@@ -645,7 +649,7 @@ Authorization: Bearer dsh-manager-token-2026
 
 ```jsonc
 POST /api/v1/client/feedback/submit
-Authorization: Bearer dsh-manager-token-2026
+Authorization: Bearer <OIDC_ACCESS_TOKEN>
 
 {
   "rating":        4,                              // 必填 1~5
@@ -745,7 +749,7 @@ POST /api/v1/capability/upload/used
   返回项同时带 `profile` / `userId` / `userName`，管控端能力清单逐行展示「哪个用户在哪个环境使用该能力」，
   字段缺失（旧客户端 / 旧版服务）时按「未指定」/「—」兜底。
 - 升级脚本：`db/V18__client_usage_profile.sql`（verify 自动执行）与
-  `external_docs/sql/20261108/client_usage_profile.sql`（dev/prod 手工执行），均幂等可重跑。
+  `external_docs/sql/20261108/client_usage_profile.sql`（手工建库环境执行），均幂等可重跑。
 
 **「安装环境」筛选（统计接口）：**
 

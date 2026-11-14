@@ -26,9 +26,13 @@ npm run build    # 类型检查（vue-tsc）+ 构建
 npm run test     # Vitest 组件测试
 ```
 
-## 登录
+## 登录（OIDC 单点登录）
 
-打开 `http://localhost:5173`，使用账号 **admin / Admin2026**（对应后端 `security.auth.username/password`）登录。登录成功后 token 持久化到 localStorage，后续请求自动注入 `Authorization: Bearer <token>`；接口返回 40101 自动跳回登录页。
+打开 `http://localhost:5173`，页面会自动跳转到 IdP（`dsh-oidc-sso`，默认 `http://127.0.0.1:9000`）完成标准 OIDC PKCE 授权码登录，回调后换取 access_token 并持久化，后续请求自动注入 `Authorization: Bearer <token>`；token 过期时自动刷新一次并重试，接口返回 40101 则跳回登录页。
+
+- 相关配置见 `.env.example`（`VITE_OIDC_ISSUER` / `VITE_OIDC_CLIENT_ID` 等，**不含任何凭据**）。
+- 初始 admin 账号由 IdP 首次启动时创建，口令通过 `DSH_OIDC_BOOTSTRAP_PASSWORD` 环境变量注入，见根目录 README「本地配置与凭据」。
+- 替换成 Keycloak / dex 等兼容 IdP 只需改 issuer / client_id，业务代码零改动。
 
 ## 页面与路由
 

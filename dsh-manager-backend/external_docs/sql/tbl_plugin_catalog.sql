@@ -1,6 +1,6 @@
 -- C3 收尾：真·可安装市场目录表（运营可维护的静态数据源）。
 -- 与 V13__create_plugin_catalog.sql + V14__catalog_install_spec.sql 内容一致，供手动执行（无 Flyway/Liquibase 时的手写迁移）。
--- 适用环境：dev / prod（这两个 profile 不启用 spring.sql.init，建表全靠本目录脚本）。
+-- 适用环境：未启用 spring.sql.init 的手工建库环境，建表全靠本目录脚本。
 -- 幂等性：CREATE TABLE 带 IF NOT EXISTS；种子用 INSERT IGNORE（只补缺失行）；
 --   install_spec 的修正以「仅当仍是旧错值」为条件，可在任意时刻重复执行。
 -- 老库升级：下方条件式 ALTER 兜底补 install_spec 列（CREATE TABLE IF NOT EXISTS 不会给已存在的表加列），

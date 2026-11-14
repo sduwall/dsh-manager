@@ -12,20 +12,12 @@ scanPeriod: 监测间隔, 默认 60 秒
     <springProperty name="application.name" scope="context" source="spring.application.name"/>
     <springProperty name="log.level" scope="context" source="logging.level.com.dsh.manager"/>
     <!--
-    控制台字符集：按 Spring profile 自动选择（零依赖，等价于"按操作系统自动"）
-      - dev / prod（Linux 服务器，终端 UTF-8）-> UTF-8
-      - 其余（local / default，通常是 Windows 开发机，终端默认 GBK）-> GBK
+    控制台字符集：默认 GBK（本机 Windows 开发机终端），中文不乱码；文件日志始终 UTF-8。
     不再依赖 file.encoding（该方案会被 -Dfile.encoding=UTF-8 或 JVM 默认干扰，
       导致控制台仍输出 UTF-8、在 GBK 终端显示为乱码，连续多轮未能解决）。
-    如需强制覆盖，启动加 -DCONSOLE_CHARSET=xxx，优先级高于 profile 默认。
-    文件日志始终 UTF-8，不受此影响。
+    如需覆盖（例如部署到 UTF-8 终端），启动加 -DCONSOLE_CHARSET=xxx。
     -->
-    <springProfile name="dev | prod">
-        <property name="log.charset.console" value="${CONSOLE_CHARSET:-UTF-8}"/>
-    </springProfile>
-    <springProfile name="!dev &amp; !prod">
-        <property name="log.charset.console" value="${CONSOLE_CHARSET:-GBK}"/>
-    </springProfile>
+    <property name="log.charset.console" value="${CONSOLE_CHARSET:-GBK}"/>
     <springProperty name="log.charset.file" scope="context" source="logging.charset.file" defaultValue="UTF-8"/>
 
     <!-- 统一日志格式（纯文本、无颜色，含 traceId，跨平台一致） -->

@@ -1,2 +1,2 @@
 target/
-src/main/resources/application-local.yml
+# application-local.yml 已入库：配置随仓库走，凭据由环境变量注入。

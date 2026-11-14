@@ -1,9 +1,7 @@
 # ===== 公共配置（与环境无关） =====
-# 数据源/Redis/业务参数/鉴权等环境专属配置见：
-#   application-local.yml （本地：MySQL/Redis 均本地 Docker、redis.enabled=true，默认激活）
-#   application-dev.yml   （开发联调：远端 MySQL + 本地 Redis、redis.enabled=false）
-#   application-prod.yml  （生产：按实际环境修改、无 Redis 时 redis.enabled=false）
-# 切换环境：--spring.profiles.active=local|dev|prod
+# 数据源/Redis/业务参数/鉴权等环境配置统一见 application-local.yml（已入库、默认激活）。
+# 另有 application-verify.yml（本地联调自动建表）与 src/test/resources/application-it.yml（集成测试），
+# 三者都连本机 MySQL/Redis；仓库不再保留 dev / prod 环境配置。
 
 server:
   port: 8080
@@ -37,9 +35,8 @@ mybatis-plus:
 
 # ===== 日志 =====
 # 日志格式为纯文本（无颜色），含 traceId：[traceId=xxx]，由 TraceIdFilter 写入 MDC
-# 控制台字符集：不在此写死，由 logback-spring.xml 按 profile 自动选择——
-#   dev/prod -> UTF-8（Linux 服务器终端），local/default -> GBK（Windows 开发机 GBK 终端），
-#   从而中文不乱码。如需强制覆盖，启动加 -DCONSOLE_CHARSET=xxx。
+# 控制台字符集：不在此写死，由 logback-spring.xml 决定——默认 GBK（Windows 开发机 GBK 终端），
+# 中文不乱码；部署到 UTF-8 终端时可用 -DCONSOLE_CHARSET=UTF-8 覆盖。
 # 文件日志始终 UTF-8，不受控制台字符集影响。
 logging:
   charset:
@@ -48,7 +45,7 @@ logging:
     root: INFO
     com.dsh.manager: INFO
 
-# ===== DSH 业务配置已下放到各环境文件：见 application-local/dev/prod.yml 的 dsh: 段 =====
+# ===== DSH 业务配置见 application-local.yml 的 dsh: 段 =====
 
 # ===== 访问日志（AccessLogInterceptor）=====
 access:

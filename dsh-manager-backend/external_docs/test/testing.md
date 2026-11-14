@@ -1,4 +1,8 @@
 # dsh-manager-backend 测试手册
+> **归档说明**：本文为历史版本设计/测试文档，描述的是已下线的「静态共享 Token + 管控台密码登录」鉴权。
+> 自 OIDC 单点登录接入后，凭据一律由环境变量注入（见根目录 README「本地配置与凭据」），
+> 文中 token / 口令字面量均已替换为占位符，请勿当作可用凭据。
+
 
 覆盖五个业务模块：**用户反馈 / 版本轨迹 / 限流配置 / 插件与技能分析 / 埋点上报**。
 
@@ -19,7 +23,7 @@
 | Maven | Git Bash 下用 `mvn.cmd`；Linux 用 `mvn`；PowerShell 用 `mvn`（自动寻到 `mvn.cmd`） |
 | MySQL | Docker `mysql8`，端口 `3306`，库名 `testdb`（基础依赖：`docker-compose.yml` 已固定为 `mysql:5.7.28`） |
 | Redis | Docker `redis7`，端口 `6379` |
-| 鉴权 Token | `dsh-manager-token-2026`（Bearer），`AuthFilter` 拦截 `/api/v1/client/**`、`/api/v1/capability/**`、`/api/v1/track` |
+| 鉴权 Token | `<OIDC_ACCESS_TOKEN>`（Bearer），`AuthFilter` 拦截 `/api/v1/client/**`、`/api/v1/capability/**`、`/api/v1/track` |
 | 服务端口 | `8080`，`context-path: /` |
 | 种子数据 | IT 由 `@Sql` 在 `BEFORE_TEST_CLASS` 阶段重建表并灌入（幂等，见各 `*IT`） |
 
@@ -31,7 +35,7 @@
 | `docker run` / `docker compose` / `docker exec` | 一致 | 一致 | 一致（PowerShell 7.4+ 已无需 `winpty`） |
 | `curl` | 一致 | 一致 | `curl.exe`（注意是 `curl.exe` 不是 `curl` 也不是 `Invoke-WebRequest`） |
 | 启动后端 | `cd dsh-manager-backend`<br>`mvn.cmd -o spring-boot:run` | `cd dsh-manager-backend`<br>`mvn -o spring-boot:run` | `cd dsh-manager-backend`<br>`mvn -o spring-boot:run` |
-| 数据库脚本 | `docker exec -i mysql8 mysql --default-character-set=utf8mb4 -uroot -p123456 testdb < external_docs/sql/20260903/tables.sql` | 一致 | 一致 |
+| 数据库脚本 | `docker exec -i mysql8 mysql --default-character-set=utf8mb4 -uroot -p"$DSH_DB_PASSWORD" testdb < external_docs/sql/20260903/tables.sql` | 一致 | 一致 |
 
 > **Git Bash 下必须用 `mvn.cmd`**：`mvn` 在 MINGW64 下可能被 uname 路径转换坑掉；切换到 PowerShell 或 WSL 都可正常 `mvn`。
 
@@ -41,7 +45,7 @@
 ```bash
 docker compose up -d                  # 在项目根（dsh-manager/）跑；含 mysql:5.7.28 + redis:7-alpine
 # 或单独启动
-docker run -d --name mysql8 -p 3306:3306 -e MYSQL_ROOT_PASSWORD=123456 mysql:5.7.28
+docker run -d --name mysql8 -p 3306:3306 -e MYSQL_ROOT_PASSWORD="$DSH_DB_PASSWORD" mysql:5.7.28
 docker run -d --name redis7 -p 6379:6379 redis:7-alpine
 ```
 
@@ -268,14 +272,14 @@ Git Bash：
 ```bash
 # Windows (Git Bash) / Linux (bash) — 直接复制
 BASE=http://127.0.0.1:8080
-TOKEN=dsh-manager-token-2026
+TOKEN=<OIDC_ACCESS_TOKEN>
 ```
 
 PowerShell（先 `Remove-Item Alias:curl` 解除 Invoke-WebRequest 别名）：
 
 ```powershell
 $BASE  = "http://127.0.0.1:8080"
-$TOKEN = "dsh-manager-token-2026"
+$TOKEN = "<OIDC_ACCESS_TOKEN>"
 ```
 
 ### 4.0.1 鉴权矩阵（决定要不要带 Token）
@@ -322,13 +326,13 @@ $TOKEN = "dsh-manager-token-2026"
 ```bash
 curl -s -X POST "$BASE/api/v1/auth/login" \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"Admin2026"}'
+  -d '{"username":"admin","password":"<DSH_OIDC_BOOTSTRAP_PASSWORD>"}'
 ```
 
 **预期** HTTP 200
 
 ```json
-{ "code": 0, "message": "success", "data": { "token": "dsh-manager-token-2026" } }
+{ "code": 0, "message": "success", "data": { "token": "<OIDC_ACCESS_TOKEN>" } }
 ```
 
 **校验点**：`data.token` 与 `$TOKEN` 一致；该 token 是所有受保护接口的共享凭据。
@@ -1665,12 +1669,12 @@ tail -20 "log.path_IS_UNDEFINED/dsh-manager-backend/dsh-manager-backend-MY_POD_N
 ```bash
 cd dsh-manager-backend
 BASE=http://127.0.0.1:8080
-TOKEN=dsh-manager-token-2026
+TOKEN=<OIDC_ACCESS_TOKEN>
 
 hit() { printf '%-46s -> HTTP %s : %s\n' "$1" "$2" "$3"; }
 
 # 登录
-r=$(curl -s -w '|%{http_code}' -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d '{"username":"admin","password":"Admin2026"}')
+r=$(curl -s -w '|%{http_code}' -X POST "$BASE/api/v1/auth/login" -H "Content-Type: application/json" -d '{"username":"admin","password":"<DSH_OIDC_BOOTSTRAP_PASSWORD>"}')
 hit "G-01 登录" "${r##*|}" "${r%%|*}"
 
 # 反馈提交 + 幂等
@@ -1705,7 +1709,7 @@ hit "CP-12 top" "${r##*|}" "${r%%|*}"
 **预期输出形态**
 
 ```
-G-01 登录                                       -> HTTP 200 : {"code":0,...,"token":"dsh-manager-token-2026"}
+G-01 登录                                       -> HTTP 200 : {"code":0,...,"token":"<OIDC_ACCESS_TOKEN>"}
 FB-02 提交完整反馈                              -> HTTP 200 : {"code":0,"message":"success","data":{"id":102,...}}
 FB-03 幂等重复提交(应 duplicated=true)          -> HTTP 200 : {"code":0,...,"data":{"id":102,"duplicated":true,...}}
 RL-02 创建并发布                                -> HTTP 200 : {"code":0,...,"status":"PUBLISHED",...}

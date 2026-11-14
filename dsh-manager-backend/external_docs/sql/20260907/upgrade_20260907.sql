@@ -22,7 +22,7 @@
 -- 幂等性：①~③ ALTER 不可重跑（重复执行报列/索引已存在，属预期）；
 --         ④ INSERT 均 ON DUPLICATE KEY，可重复执行
 -- 执行方式：
---   docker exec -i mysql8 mysql -uroot -p123456 --default-character-set=utf8mb4 testdb \
+--   docker exec -i mysql8 mysql -uroot -p"$DSH_DB_PASSWORD" --default-character-set=utf8mb4 testdb \
 --     < external_docs/sql/20260907/upgrade_20260907.sql
 -- =============================================================================
 

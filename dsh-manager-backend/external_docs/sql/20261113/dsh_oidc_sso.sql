@@ -1,5 +1,5 @@
 -- 与 dsh-oidc-sso/src/main/resources/db/schema.sql 同源
--- dev / prod 不启用 spring.sql.init，需手工执行本脚本；本地 / verify 由服务启动自动建表
+-- 未启用 spring.sql.init 的环境需手工执行本脚本；本地 / verify 由服务启动自动建表
 -- 适用 MySQL 5.7.28，脚本幂等可重复执行（CREATE TABLE IF NOT EXISTS + INSERT IGNORE）
 -- 注意：本服务为独立进程，建表与 dsh-manager-backend 共用同一个 testdb 库
 

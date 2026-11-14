@@ -31,12 +31,12 @@ class OidcCoreTest {
 
     @Test
     void passwordHashRoundTrip() throws Exception {
-        String hash = Passwords.hash("Admin@12345");
-        assertNotEquals("Admin@12345", hash);
+        String hash = Passwords.hash("UnitTestFixture-NotARealSecret#2026");
+        assertNotEquals("UnitTestFixture-NotARealSecret#2026", hash);
         assertTrue(hash.startsWith("pbkdf2$"));
-        assertTrue(Passwords.matches("Admin@12345", hash));
+        assertTrue(Passwords.matches("UnitTestFixture-NotARealSecret#2026", hash));
         assertFalse(Passwords.matches("wrong-password", hash));
-        assertFalse(Passwords.matches("Admin@12345", "pbkdf2$broken"));
+        assertFalse(Passwords.matches("UnitTestFixture-NotARealSecret#2026", "pbkdf2$broken"));
         assertFalse(Passwords.matches(null, hash));
     }
 

@@ -11,7 +11,7 @@
 --     * 不写任何 INSERT / UPDATE 业务数据
 --
 -- 执行方式：verify profile 由 application-verify.yml 自动执行本脚本；
---   dev / prod 手工执行 external_docs/sql/20261113/app_package_audit.sql。
+--   手工建库环境请执行 external_docs/sql/20261113/app_package_audit.sql。
 
 -- ===== tbl_app_package：补真实操作人字段 =====
 
