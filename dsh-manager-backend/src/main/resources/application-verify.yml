@@ -1,10 +1,16 @@
-# 临时验证用 profile：让应用启动时自带执行 db/V12~V20 建表脚本（IF NOT EXISTS + NOT EXISTS 判重，幂等），
+# 临时验证用 profile：让应用启动时自带执行 db/V12~V21 建表脚本（IF NOT EXISTS + NOT EXISTS 判重，幂等），
 # 避免手动触碰数据库凭据。仅用于本地端到端联调；验证后可删除本文件。
 # V18 是老库增量脚本（条件式 ADD COLUMN + 重建唯一键），同样必须幂等。
 # V19 为客户端安装包分发表（CREATE TABLE IF NOT EXISTS）。
 # V20 为安装包操作人补列 + 下载记录表（条件式 ALTER + CREATE TABLE IF NOT EXISTS）。
+# V21 为 4 张统计/明细表补 user_id 索引（条件式 ADD INDEX，幂等）。
 spring:
+  # 单独以 verify profile 启动时也能从项目根 .env 读到凭据（与 local 同时激活时二者值一致）。
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../.env[.properties]
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/V12__create_config_sync.sql,classpath:db/V13__create_plugin_catalog.sql,classpath:db/V14__catalog_install_spec.sql,classpath:db/V15__plugin_storage_and_setting.sql,classpath:db/V16__general_dict.sql,classpath:db/V17__general_config_version.sql,classpath:db/V18__client_usage_profile.sql,classpath:db/V19__app_package.sql,classpath:db/V20__app_package_audit.sql
+      schema-locations: classpath:db/V12__create_config_sync.sql,classpath:db/V13__create_plugin_catalog.sql,classpath:db/V14__catalog_install_spec.sql,classpath:db/V15__plugin_storage_and_setting.sql,classpath:db/V16__general_dict.sql,classpath:db/V17__general_config_version.sql,classpath:db/V18__client_usage_profile.sql,classpath:db/V19__app_package.sql,classpath:db/V20__app_package_audit.sql,classpath:db/V21__user_identity_index.sql

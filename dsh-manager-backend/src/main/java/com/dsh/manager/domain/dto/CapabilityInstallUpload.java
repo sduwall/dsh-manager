@@ -48,10 +48,10 @@ public class CapabilityInstallUpload {
     @JsonAlias("tenant")
     private String tenantId;
 
-    /** 用户 ID（选填；桌面端由本机用户名生成，或云端设置里手动覆盖） */
+    /** 用户 ID：服务端一律用 OIDC token 的 sub 覆盖，客户端传值不生效 */
     private String userId;
 
-    /** 用户名称（选填；桌面端默认取本机登录用户名，可在云端设置里覆盖） */
+    /** 用户名：服务端一律用 OIDC token 的展示名覆盖，客户端传值不生效 */
     private String userName;
 
     /** 客户端/机器标识（必填） */

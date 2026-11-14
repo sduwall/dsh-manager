@@ -4,6 +4,7 @@ import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.dto.CapabilityInstallUpload;
 import com.dsh.manager.domain.dto.CapabilityInvokeUpload;
 import com.dsh.manager.domain.dto.CapabilityUsageUpload;
+import com.dsh.manager.service.auth.IdentityOverride;
 import com.dsh.manager.service.capability.CapabilityService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,24 +35,28 @@ public class CapabilityUploadController {
     /** 安装/卸载事件上报。 */
     @PostMapping("/install")
     public ApiResult<Void> install(@RequestBody CapabilityInstallUpload dto) {
+        IdentityOverride.apply(dto, CapabilityInstallUpload::setUserId, CapabilityInstallUpload::setUserName);
         return capabilityService.uploadInstall(dto);
     }
 
     /** 调用事件上报。 */
     @PostMapping("/invoke")
     public ApiResult<Void> invoke(@RequestBody CapabilityInvokeUpload dto) {
+        IdentityOverride.apply(dto, CapabilityInvokeUpload::setUserId, CapabilityInvokeUpload::setUserName);
         return capabilityService.uploadInvoke(dto);
     }
 
     /** 当前客户端「在用」快照上报。 */
     @PostMapping("/used")
     public ApiResult<Void> used(@RequestBody CapabilityUsageUpload dto) {
+        IdentityOverride.apply(dto, CapabilityUsageUpload::setUserId, CapabilityUsageUpload::setUserName);
         return capabilityService.uploadUsage(dto, false);
     }
 
     /** 当前客户端「调用中」快照上报。 */
     @PostMapping("/called")
     public ApiResult<Void> called(@RequestBody CapabilityUsageUpload dto) {
+        IdentityOverride.apply(dto, CapabilityUsageUpload::setUserId, CapabilityUsageUpload::setUserName);
         return capabilityService.uploadUsage(dto, true);
     }
 }

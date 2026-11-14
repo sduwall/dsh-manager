@@ -28,7 +28,8 @@ CREATE TABLE tbl_client_session_report_log (
     create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间(分区键)',
     PRIMARY KEY (id, create_time),
     KEY idx_client_login (client_id, login_time),
-    KEY idx_create_time (create_time)
+    KEY idx_create_time (create_time),
+    KEY idx_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端上报明细日志'
 PARTITION BY RANGE (TO_DAYS(create_time)) (
     PARTITION p_202608 VALUES LESS THAN (TO_DAYS('2026-09-01')),

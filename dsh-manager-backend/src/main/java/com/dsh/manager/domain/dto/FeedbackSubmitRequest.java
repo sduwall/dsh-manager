@@ -50,11 +50,11 @@ public class FeedbackSubmitRequest {
     @Size(max = 64, message = "长度不能超过 64")
     private String fingerprint;
 
-    /** 用户ID（选填，由客户端登录态携带，参考 tbl_client_session_report） */
+    /** 用户 ID：服务端一律用 OIDC token 的 sub 覆盖，客户端传值不生效 */
     @Size(max = 64, message = "长度不能超过 64")
     private String userId;
 
-    /** 用户名（选填） */
+    /** 用户名：服务端一律用 OIDC token 的展示名覆盖，客户端传值不生效 */
     @Size(max = 128, message = "长度不能超过 128")
     private String userName;
 

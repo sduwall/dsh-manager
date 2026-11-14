@@ -37,9 +37,18 @@ docker compose up -d
 
 ## 本地配置与凭据（换环境必读）
 
-**仓库零明文凭据**：`application-local.yml`、`application-it.yml`、`application-verify.yml`、`docker-compose.yml` 以及全部文档中的口令/密钥都改为环境变量占位符。配置本体（数据源地址、Redis、上报参数、OIDC、限流、埋点等）全部入库，换环境 clone 后不会丢，只需按新环境重设以下几个变量。
+**仓库零明文凭据**：`application-local.yml`、`application-it.yml`、`application-verify.yml`、`docker-compose.yml` 以及全部文档中的口令/密钥都改为环境变量占位符。配置本体（数据源地址、Redis、上报参数、OIDC、限流、埋点等）全部入库，换环境 clone 后不会丢；凭据放本机 `.env`（不入库）或系统环境变量，按新环境重设一次即可。
 
-Windows 用 `setx` 永久生效（设置后需重开终端），Linux/macOS 写 `~/.profile`；也可在 IDE 运行配置里设置，或用 `-Dxxx=...` 覆盖。
+**方式一（推荐）：项目根 `.env`** —— 已被 `.gitignore` 忽略，不入库。clone 后只需做一次：
+
+```bash
+cp .env.example .env
+# 编辑 .env，按本机情况填写三个值（KEY=VALUE，值不加引号、不含空格）
+```
+
+之后 `docker compose`、后端、IdP、`verify_local.sh` 与两个 OIDC 自检脚本会自动读取，**不需要再设置任何环境变量**。已在系统环境变量中注入的值优先，临时换口令直接 `export` 覆盖即可；换机器 / 换开发者只需改自己本机这份 `.env`，其余入库配置不用动。
+
+**方式二：系统环境变量**（不想放文件时用）—— Windows 用 `setx` 永久生效（设置后需重开终端），Linux/macOS 写 `~/.profile`；也可在 IDE 运行配置里设置，或用 `-Dxxx=...` 覆盖。
 
 | 变量 | 用途 | 使用者 |
 | --- | --- | --- |
@@ -61,5 +70,5 @@ export DSH_DB_PASSWORD=... DSH_REDIS_PASSWORD=... DSH_OIDC_BOOTSTRAP_PASSWORD=..
 所有 profile（local / it / verify）都连本机库，`DSH_DB_PASSWORD` / `DSH_REDIS_PASSWORD` 设为本机 Docker 的密码即可；仓库不再保留 dev / prod 环境，也没有环境专用的第三方密钥变量。
 
 > - IdP 的初始账号只在首次启动时创建（`INSERT IGNORE`，不会覆盖已有账号），改口令需直接改库。
-> - 自检脚本读 `OIDC_PASSWORD` 或 `DSH_OIDC_BOOTSTRAP_PASSWORD`；替换成 Keycloak / dex 后把 `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_PASSWORD` 指过去即可。
+> - 自检脚本会自动载入项目根 `.env`，也读 `OIDC_PASSWORD` 或 `DSH_OIDC_BOOTSTRAP_PASSWORD` 环境变量；替换成 Keycloak / dex 后把 `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_PASSWORD` 指过去即可。
 > - 历史归档文档（`external_docs/`、`requirements/` 下带「归档说明」的文件）描述已下线的静态 token 登录，其中 token / 口令字面量均为占位符，请勿当作可用凭据。

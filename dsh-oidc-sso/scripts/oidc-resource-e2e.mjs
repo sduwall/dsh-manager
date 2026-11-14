@@ -9,6 +9,7 @@
 //
 // 只调用标准 OIDC 端点和 dsh-manager 的业务端点，不读任何一方的数据库，
 // 因此替换 IdP / 资源服务实现后同样适用。
+import "./load-env.mjs";
 import { randomBytes, createHash } from "node:crypto";
 
 const ISSUER = process.env.OIDC_ISSUER || "http://127.0.0.1:9000";

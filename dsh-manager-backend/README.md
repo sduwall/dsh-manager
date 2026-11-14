@@ -20,7 +20,7 @@
 
 ### 1. 依赖环境
 
-需要 MySQL 8，Redis 可选。本地可用仓库根目录的 `docker-compose.yml` 一键起 MySQL 8 + Redis 7（凭据由 `DSH_DB_PASSWORD` 环境变量注入，库 `testdb`）：
+需要 MySQL 8，Redis 可选。本地可用仓库根目录的 `docker-compose.yml` 一键起 MySQL 8 + Redis 7（凭据由项目根 `.env` 自动提供，也可用 `DSH_DB_PASSWORD` 等环境变量覆盖，库 `testdb`）：
 
 ```bash
 docker compose up -d
@@ -43,7 +43,7 @@ docker exec -e MYSQL_PWD="$DSH_DB_PASSWORD" mysql8 sh -c "mysql -uroot --default
 mvn spring-boot:run   # 默认 spring.profiles.active=local，连本机 MySQL(testdb) + Redis
 ```
 
-> 配置拆分：`application.yml` 仅公共配置；数据源/Redis/业务参数/鉴权统一放已入库的 `application-local.yml`（凭据由环境变量注入）。集成测试用 `src/test/resources/application-it.yml`，本地联调自动建表用 `application-verify.yml`，三者都连本机库；仓库不再提供 dev / prod 环境配置。
+> 配置拆分：`application.yml` 仅公共配置；数据源/Redis/业务参数/鉴权统一放已入库的 `application-local.yml`（凭据由项目根 `.env` 或环境变量注入）。集成测试用 `src/test/resources/application-it.yml`，本地联调自动建表用 `application-verify.yml`，三者都连本机库；仓库不再提供 dev / prod 环境配置。
 
 ### 4. 测试
 

@@ -9,6 +9,7 @@ import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.vo.FeedbackSubmitVO;
 import com.dsh.manager.domain.vo.FeedbackSummaryVO;
 import com.dsh.manager.domain.vo.FeedbackVO;
+import com.dsh.manager.service.auth.IdentityOverride;
 import com.dsh.manager.service.feedback.FeedbackService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -36,6 +37,8 @@ public class FeedbackController {
     @PostMapping("/submit")
     public ApiResult<FeedbackSubmitVO> submit(@Valid @RequestBody FeedbackSubmitRequest req,
                                               HttpServletRequest request) {
+        // 身份一律以 OIDC token 为准，客户端传的 userId/userName 不参与落库
+        IdentityOverride.apply(req, FeedbackSubmitRequest::setUserId, FeedbackSubmitRequest::setUserName);
         return ApiResult.success(feedbackService.submit(req, IpUtils.resolveClientIp(request)));
     }
 

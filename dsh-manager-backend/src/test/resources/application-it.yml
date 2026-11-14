@@ -1,6 +1,11 @@
 # 集成测试环境配置（本机 Docker：MySQL 8 + Redis 7，见项目根 docker-compose）
 # 运行：mvn -Pit test
 spring:
+  # it profile 不加载 application-local.yml，凭据需直接从项目根 .env 读取（mvn -Pit test 同样零环境变量）。
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../.env[.properties]
   datasource:
     url: jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&allowMultiQueries=true
     username: root

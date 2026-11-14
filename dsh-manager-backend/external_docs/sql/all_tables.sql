@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS `tbl_client_session_report_log` (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间(分区键)',
   PRIMARY KEY (`id`,`create_time`),
   KEY `idx_client_login` (`client_id`,`login_time`),
-  KEY `idx_create_time` (`create_time`)
+  KEY `idx_create_time` (`create_time`),
+  KEY `idx_user_id` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端上报明细日志'
 /*!50100 PARTITION BY RANGE (TO_DAYS(create_time))
 (PARTITION p_202608 VALUES LESS THAN (740225) ENGINE = InnoDB,
@@ -270,7 +271,8 @@ CREATE TABLE IF NOT EXISTS `tbl_track_events` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_msg_id` (`message_id`),
   KEY `idx_event_ct` (`entry_key`,`create_time`),
-  KEY `idx_create_time` (`create_time`)
+  KEY `idx_create_time` (`create_time`),
+  KEY `idx_user_id` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='原始埋点明细（保留 90 天，禁止看板直接聚合查询）';
 
 -- ---------------------------------------------------------------------
@@ -431,7 +433,8 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_client_usage` (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_client_cap` (`client_id`,`profile`,`cap_code`)
+  UNIQUE KEY `uk_client_cap` (`client_id`,`profile`,`cap_code`),
+  KEY `idx_user_id` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件客户端当前在用/调用快照';
 
 -- ---------------------------------------------------------------------
@@ -546,7 +549,8 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_client_usage` (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_client_cap` (`client_id`,`profile`,`cap_code`)
+  UNIQUE KEY `uk_client_cap` (`client_id`,`profile`,`cap_code`),
+  KEY `idx_user_id` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能客户端当前在用/调用快照';
 
 

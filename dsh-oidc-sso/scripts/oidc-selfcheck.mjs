@@ -6,6 +6,7 @@
 //   OIDC_ISSUER=https://sso.example.com OIDC_CLIENT_ID=xxx node scripts/oidc-selfcheck.mjs
 // 凭据不写入脚本：登录口令由 OIDC_PASSWORD 或 DSH_OIDC_BOOTSTRAP_PASSWORD 注入。
 
+import "./load-env.mjs";
 import { randomBytes, createHash, createPublicKey, verify as rsaVerify } from "node:crypto";
 
 const ISSUER = process.env.OIDC_ISSUER || "http://127.0.0.1:9000";

@@ -28,10 +28,10 @@ public class TrackEventDTO {
     /** 应用标识，与 /v1/track/config 的 appId 对应 */
     private String appId;
 
-    /** 登录用户 id（选填） */
+    /** 用户 ID：服务端一律用 OIDC token 的 sub 覆盖，客户端传值不生效 */
     private String userId;
 
-    /** 用户名称（选填） */
+    /** 用户名：服务端一律用 OIDC token 的展示名覆盖，客户端传值不生效 */
     private String userName;
 
     /** 租户 id（选填，空串表示全局共享） */

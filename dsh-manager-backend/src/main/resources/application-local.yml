@@ -14,6 +14,13 @@
 #   - Redis 运行期故障也逐操作降级：写路径记 WARN 跳过，读路径回退 DB。
 
 spring:
+  # 本地凭据：优先读项目根 .env（已被 gitignore 忽略，不入库），也兼容系统环境变量 / -D 覆盖。
+  # 两个路径分别覆盖「工作目录=仓库根」和「工作目录=模块目录」两种启动方式；
+  # 都不存在时 optional 静默跳过，行为回退到纯环境变量注入。
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../.env[.properties]
   # 本地库由 all_tables.sql 手动维护（DROP + 重建），不启用 Flyway 自动迁移，避免重复建表/灌样例数据
   flyway:
     enabled: false

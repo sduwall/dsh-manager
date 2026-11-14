@@ -182,7 +182,8 @@ CREATE TABLE tbl_plugin_client_usage (
   create_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_client_cap (client_id, profile, cap_code)
+  UNIQUE KEY uk_client_cap (client_id, profile, cap_code),
+  KEY idx_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件客户端当前在用/调用快照';
 
 -- 8) 技能客户端当前在用/调用快照（upload/used 与 upload/called 写入）
@@ -202,5 +203,6 @@ CREATE TABLE tbl_skill_client_usage (
   create_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uk_client_cap (client_id, profile, cap_code)
+  UNIQUE KEY uk_client_cap (client_id, profile, cap_code),
+  KEY idx_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能客户端当前在用/调用快照';

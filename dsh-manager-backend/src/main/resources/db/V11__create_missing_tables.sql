@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS tbl_track_events (
   create_time   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
-  KEY idx_create_time (create_time)
+  KEY idx_create_time (create_time),
+  KEY idx_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='原始埋点明细';
 
 -- 5) 埋点消费位点（断点续消费；tbl_track_consumer_offset）

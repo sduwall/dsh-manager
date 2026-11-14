@@ -2,7 +2,9 @@ package com.dsh.manager.controller.track;
 
 import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.dto.TrackBatchRequest;
+import com.dsh.manager.domain.dto.TrackEventDTO;
 import com.dsh.manager.domain.vo.TrackConfigResultVO;
+import com.dsh.manager.service.auth.IdentityOverride;
 import com.dsh.manager.service.track.TrackConfigService;
 import com.dsh.manager.service.track.TrackService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,6 +43,9 @@ public class TrackController {
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResult<Void> track(@Valid @RequestBody TrackBatchRequest request, HttpServletRequest httpRequest) {
+        // 批量事件逐条覆盖：每条埋点明细都带真实 SSO 用户，供后续按用户维度统计
+        request.getBatch().forEach(event -> IdentityOverride.apply(
+                event, TrackEventDTO::setUserId, TrackEventDTO::setUserName));
         trackService.report(request, httpRequest);
         return ApiResult.success();
     }

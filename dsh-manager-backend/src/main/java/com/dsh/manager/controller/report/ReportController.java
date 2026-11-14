@@ -2,6 +2,7 @@ package com.dsh.manager.controller.report;
 
 import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.dto.ReportRequest;
+import com.dsh.manager.service.auth.IdentityOverride;
 import com.dsh.manager.service.report.ReportDispatchService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,8 @@ public class ReportController {
      */
     @PostMapping("/report")
     public ApiResult<Void> report(@Valid @RequestBody ReportRequest req) {
+        // 身份一律以 OIDC token 为准，客户端传的 userId/userName 不参与落库
+        IdentityOverride.apply(req, ReportRequest::setUserId, ReportRequest::setUserName);
         dispatchService.dispatch(req);
         return ApiResult.success();
     }

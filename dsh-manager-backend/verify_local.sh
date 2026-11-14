@@ -15,8 +15,26 @@
 #   MYSQL_PW="$DSH_DB_PASSWORD" ./verify_local.sh
 #
 # 其它可覆盖的环境变量：BASE_URL（默认 http://127.0.0.1:8080）、MYSQL_DB（默认 testdb）
-# 凭据一律由环境变量注入，脚本内不含任何明文。
+# 凭据来源：项目根 .env（不入库）或系统环境变量；脚本内不含任何明文。
 # =============================================================================
+
+# ---------- 本地凭据：项目根 .env（不入库），已有环境变量优先 ----------
+# .env 只放 DSH_DB_PASSWORD / DSH_REDIS_PASSWORD / DSH_OIDC_BOOTSTRAP_PASSWORD；
+# DSH_ACCESS_TOKEN、BASE_URL、MYSQL_DB 等仍由命令行注入，不会被覆盖。
+ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env"
+if [ -f "$ENV_FILE" ]; then
+  while IFS='=' read -r env_key env_value || [ -n "$env_key" ]; do
+    case "$env_key" in
+      ''|\#*|*[!A-Za-z0-9_]*) continue ;;
+    esac
+    env_value="${env_value%$'\r'}"
+    if [ -z "$(printenv "$env_key" 2>/dev/null)" ]; then
+      export "$env_key=$env_value"
+      LOADED_FROM_ENV_FILE=1
+    fi
+  done < "$ENV_FILE"
+fi
+[ -n "$LOADED_FROM_ENV_FILE" ] && echo "  [..]   已从项目根 .env 载入本地凭据"
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
 DSH_ACCESS_TOKEN="${DSH_ACCESS_TOKEN:-}"

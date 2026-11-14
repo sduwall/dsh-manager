@@ -26,10 +26,10 @@ public class ReportRequest {
     /** API Key（客户端上报信息字段，落库审计/追溯；不参与鉴权，可不填） */
     private String apiKey;
 
-    /** 用户 ID（可选） */
+    /** 用户 ID：服务端一律用 OIDC token 的 sub 覆盖，客户端传值不生效 */
     private String userId;
 
-    /** 用户名（可选） */
+    /** 用户名：服务端一律用 OIDC token 的展示名覆盖，客户端传值不生效 */
     private String userName;
 
     /** 部门（可选） */
