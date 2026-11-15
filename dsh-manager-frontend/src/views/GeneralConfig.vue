@@ -14,9 +14,11 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  AUTH_PERMIT_PATHS_KEY,
   DEFAULT_GENERAL_SETTING,
   GENERAL_SCHEMA,
   MAX_DICT_VALUE_LENGTH,
+  SECURITY_BLOCK_TITLE,
   getGeneralBlockMeta,
   getGeneralBlocks,
   getGeneralChanges,
@@ -57,6 +59,11 @@ const historyLoading = ref(false)
 const changes = ref<DictChange[]>([])
 
 const totalItems = computed(() => blockMetas.value.reduce((sum, m) => sum + (m.count || 0), 0))
+
+/** 「鉴权与安全」块只有放行清单一项，缺块即代表配置表缺行（存量库未跑增量脚本）。 */
+const hasSecurityBlock = computed(() =>
+  blockMetas.value.some((m) => m.type === SECURITY_BLOCK_TITLE),
+)
 
 /** 一个块的全部已加载项（不受分页影响）：保存本块要覆盖翻页前的修改。 */
 function payloadFor(items: DictItem[]): Record<string, string> {
@@ -174,6 +181,10 @@ async function reload(): Promise<void> {
     if (activeBlocks.value.length === 0 && blockMetas.value.length > 0) {
       activeBlocks.value = [blockMetas.value[0].type]
     }
+    // 安全块排在最后，折叠时用户很难发现「鉴权放行路径」；默认一并展开。
+    if (hasSecurityBlock.value && !activeBlocks.value.includes(SECURITY_BLOCK_TITLE)) {
+      activeBlocks.value = [...activeBlocks.value, SECURITY_BLOCK_TITLE]
+    }
     for (const type of activeBlocks.value) {
       await loadBlock(type)
     }
@@ -189,6 +200,18 @@ async function reload(): Promise<void> {
 function onCollapseChange(names: unknown): void {
   const list = Array.isArray(names) ? names.map(String) : []
   for (const name of list) void loadBlock(name)
+}
+
+/** 顶部提示条的快捷入口：展开安全块并滚动到它，不用翻到列表最底部去找。 */
+async function focusSecurity(): Promise<void> {
+  if (!hasSecurityBlock.value) return
+  keyword.value = ''
+  if (!activeBlocks.value.includes(SECURITY_BLOCK_TITLE)) {
+    activeBlocks.value = [...activeBlocks.value, SECURITY_BLOCK_TITLE]
+  }
+  await loadBlock(SECURITY_BLOCK_TITLE)
+  document.getElementById('gc-block-security')
+    ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
 function visibleItems(block: DictBlock): DictItem[] {
@@ -215,9 +238,21 @@ function currentPayload(): Record<string, string> {
 function validate(payload: Record<string, string>): string | null {
   for (const [key, v] of Object.entries(payload)) {
     const schema = schemaFor(key)
-    if (v === '') return `${schema.label} 不能为空`
+    // 放行清单允许留空（= 零豁免、所有接口都需登录），后端 AuthPermitPaths.validate 同样放行空值
+    if (v === '' && key !== AUTH_PERMIT_PATHS_KEY) return `${schema.label} 不能为空`
     if (v.length > MAX_DICT_VALUE_LENGTH) {
       return `${schema.label} 的配置值不能超过 ${MAX_DICT_VALUE_LENGTH} 个字符（dict_value varchar(100)）`
+    }
+    if (key === AUTH_PERMIT_PATHS_KEY) {
+      // 与后端 AuthPermitPaths 的校验规则保持一致，提前拦住 /** 这类会让全站裸奔的误配
+      for (const segment of v.split(/[,;\r\n]/)) {
+        const p = segment.trim()
+        if (!p) continue
+        if (!p.startsWith('/') || /\s/.test(p) || p.includes('?') || p.includes('#')
+            || p.includes('..') || !/[^/*]/.test(p)) {
+          return `鉴权放行路径含非法项「${p}」：需以 / 开头、不含空格/问号/../，且不能是 /** 全局通配`
+        }
+      }
     }
     if (schema.valueType === 'number' || schema.valueType === 'hue') {
       const n = Number(v)
@@ -395,6 +430,22 @@ onMounted(() => {
       </span>
     </div>
 
+    <el-alert v-if="!loading && !hasSecurityBlock" type="warning" :closable="false" show-icon
+              class="gc-security-alert">
+      <template #title>未找到「鉴权与安全」配置块</template>
+      数据库缺少 <code>authPermitAllPaths</code> 配置行：新版本服务启动会自动补齐；若仍看不到，请执行
+      <code>external_docs/sql/20261115/auth_permit_all_setting.sql</code> 后点「重新加载」。
+    </el-alert>
+    <el-alert v-else-if="!loading" type="info" :closable="false" show-icon class="gc-security-alert">
+      <template #title>
+        鉴权放行路径在下方「鉴权与安全」块中配置
+        <el-button link type="primary" size="small" class="gc-security-link" @click="focusSecurity">
+          立即定位
+        </el-button>
+      </template>
+      该清单决定哪些接口可匿名访问，默认只放行自助注册；保存后各节点即时生效、无需重启。
+    </el-alert>
+
     <div v-if="totalDirty > 0" class="gc-dirty-tip">
       有 {{ totalDirty }} 项修改尚未保存（{{ dirtyBlockTitles.join('、') }}）：
       可点各块底部的「保存本块」逐块保存，或点右上角「保存全部变更」一次提交。未保存的修改不会丢失。
@@ -409,8 +460,13 @@ onMounted(() => {
         </template>
         <el-form label-width="170px" class="gc-form">
           <el-form-item v-for="item in block.items.slice(0, 200)" :key="item.id" :label="schemaFor(item.key).label">
-            <DictControl v-model="values[item.key]" :schema="schemaFor(item.key)" />
-            <span class="gc-code">{{ item.key }}</span>
+            <div class="gc-control">
+              <DictControl v-model="values[item.key]" :schema="schemaFor(item.key)" />
+              <div class="gc-item-meta">
+                <span v-if="schemaFor(item.key).hint" class="gc-hint">{{ schemaFor(item.key).hint }}</span>
+                <span class="gc-code">{{ item.key }}</span>
+              </div>
+            </div>
           </el-form-item>
         </el-form>
         <div class="gc-block-save">
@@ -427,19 +483,26 @@ onMounted(() => {
 
     <el-empty v-else-if="!loading && blockMetas.length === 0" description="暂无配置项，请检查 tbl_dict 字典数据" />
 
-    <el-collapse v-else v-model="activeBlocks" @change="onCollapseChange">
+    <el-collapse v-else v-model="activeBlocks" class="gc-collapse" @change="onCollapseChange">
       <el-collapse-item v-for="meta in blockMetas" :key="meta.type" :name="meta.type">
         <template #title>
           <span class="gc-block-title">{{ meta.title }}</span>
+          <el-tag v-if="meta.type === SECURITY_BLOCK_TITLE" size="small" type="warning"
+                  class="gc-block-badge">安全</el-tag>
           <span class="gc-block-type">{{ meta.count }} 项</span>
         </template>
-        <div v-loading="!loadedBlocks[meta.type]">
+        <div v-loading="!loadedBlocks[meta.type]" class="gc-block-body"
+             :id="meta.type === SECURITY_BLOCK_TITLE ? 'gc-block-security' : undefined">
           <template v-for="block in loadedBlocks[meta.type] || []" :key="block.type">
             <el-form label-width="170px" class="gc-form">
               <el-form-item v-for="item in visibleItems(block)" :key="item.id" :label="schemaFor(item.key).label">
-                <DictControl v-model="values[item.key]" :schema="schemaFor(item.key)" />
-                <span v-if="schemaFor(item.key).hint" class="gc-hint">{{ schemaFor(item.key).hint }}</span>
-                <span class="gc-code">{{ item.key }}</span>
+                <div class="gc-control">
+                  <DictControl v-model="values[item.key]" :schema="schemaFor(item.key)" />
+                  <div class="gc-item-meta">
+                    <span v-if="schemaFor(item.key).hint" class="gc-hint">{{ schemaFor(item.key).hint }}</span>
+                    <span class="gc-code">{{ item.key }}</span>
+                  </div>
+                </div>
               </el-form-item>
             </el-form>
             <el-pagination
@@ -501,7 +564,8 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.gc-page { max-width: 1000px; }
+/* 与 TrackConfig / RateLimitConfig / UserManage 等页面保持同一四周留白，避免标题与块列表贴边 */
+.gc-page { padding: 16px; }
 .gc-header {
   display: flex; align-items: flex-start; justify-content: space-between;
   gap: 16px; margin-bottom: 16px;
@@ -512,21 +576,46 @@ onMounted(() => {
 .gc-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .gc-meta { font-size: 12px; color: #909399; }
 .gc-card { border-radius: 8px; margin-bottom: 16px; }
+/* 块列表包一层白底圆角卡片：标题行、表单、底部操作都不再贴着内容区左右边缘 */
+.gc-collapse {
+  background: #fff;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.gc-collapse :deep(.el-collapse-item__header) { padding: 0 16px; }
+/* 最后一块与容器底边不叠成双线；展开时仍需与下方表单分隔 */
+.gc-collapse :deep(.el-collapse-item:last-child .el-collapse-item__header) { border-bottom-color: transparent; }
+.gc-collapse :deep(.el-collapse-item:last-child .el-collapse-item__header.is-active) { border-bottom-color: #ebeef5; }
+.gc-collapse :deep(.el-collapse-item:last-child .el-collapse-item__wrap) { border-bottom: none; }
+.gc-collapse :deep(.el-collapse-item__content) { padding: 4px 16px 16px; }
 .gc-block-title { font-size: 15px; font-weight: 600; color: #303133; }
+.gc-block-badge { margin-left: 10px; }
 .gc-block-type { margin-left: 10px; font-size: 12px; color: #c0c4cc; }
-.gc-form { padding-top: 4px; }
-.gc-hint { margin-left: 12px; font-size: 12px; color: #909399; }
-.gc-code { margin-left: 10px; font-size: 12px; color: #c0c4cc; }
+.gc-block-body { padding: 8px 0 4px; }
+.gc-form { padding: 4px 0 0; }
+.gc-form :deep(.el-form-item) { margin-bottom: 18px; }
+.gc-control { width: 100%; }
+.gc-item-meta { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+/* 与 DictControl 的 textarea（max-width 560px）对齐，说明文字不会伸出控件、贴到右侧边缘 */
+.gc-hint { max-width: 560px; font-size: 12px; color: #909399; line-height: 1.7; }
+.gc-code { font-size: 12px; color: #c0c4cc; }
 .gc-alert { margin-bottom: 16px; line-height: 1.7; }
-.gc-pager { margin: 8px 0 4px 170px; }
+.gc-security-alert { margin-bottom: 16px; line-height: 1.7; }
+.gc-security-alert code {
+  padding: 1px 5px; border-radius: 3px; background: #f0f2f5;
+  font-size: 12px; color: #409eff;
+}
+.gc-security-link { margin-left: 8px; vertical-align: baseline; }
+.gc-pager { margin: 8px 0 4px; justify-content: flex-end; }
 .gc-dirty-tip {
   margin: 0 0 12px; padding: 8px 12px; border-radius: 6px;
   background: #fdf6ec; border: 1px solid #f5dab1;
   font-size: 12px; color: #b88230; line-height: 1.7;
 }
 .gc-block-save {
-  display: flex; align-items: center; justify-content: flex-end;
-  gap: 12px; margin: 12px 0 2px 170px;
+  display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  gap: 12px; margin: 12px 0 2px;
   padding-top: 12px; border-top: 1px solid #ebeef5;
 }
 .gc-dirty { font-size: 12px; color: #e6a23c; }

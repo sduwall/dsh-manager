@@ -50,6 +50,20 @@ public class AuthorizeController {
             return;
         }
         LoginSession login = session.get();
+        // 客户端没有管理员概念：管控端专属角色（默认 ADMIN）的账号不能登录非管控端 client。
+        // SSO 会话可能由管控端登录创建，所以必须在复用会话时也校验，而不只在表单登录时校验。
+        // 按 OAuth2 规范回跳 error=access_denied，桌面客户端可据此给出明确提示。
+        try {
+            support.assertClientLoginAllowed(params.get("client_id"), login.sub());
+        } catch (OidcException denied) {
+            Map<String, String> errorQuery = new LinkedHashMap<>();
+            errorQuery.put("error", "access_denied");
+            errorQuery.put("error_description", denied.getMessage());
+            errorQuery.put("state", params.get("state"));
+            response.setHeader("Cache-Control", "no-store");
+            response.sendRedirect(OidcSupport.appendQuery(redirectUri, errorQuery));
+            return;
+        }
         String code = JwtSigner.randomToken(32);
         repository.insertCode(new AuthCode(code, params.get("client_id"), login.sub(), redirectUri,
                 params.get("scope"), params.get("nonce"), params.get("code_challenge"),
@@ -71,6 +85,14 @@ public class AuthorizeController {
         if (found.isEmpty() || !found.get().enabled()
                 || password == null || !Passwords.matches(password, found.get().passwordHash())) {
             writeLoginPage(response, form, "用户名或密码错误");
+            return;
+        }
+        // 提前拦截：管理员账号不能登录桌面客户端，避免用户输完密码才看到拒绝。
+        // 真正的强制判定仍在 /authorize 与 /token（issueTokens）两处，防止绕过。
+        try {
+            support.assertClientLoginAllowed(form.get("client_id"), found.get().sub());
+        } catch (OidcException denied) {
+            writeLoginPage(response, form, denied.getMessage());
             return;
         }
         long now = JwtSigner.nowSeconds();

@@ -40,6 +40,10 @@ public class UserInfoController {
         // 从用户目录读取最新资料，而不是复用 JWT 里的快照
         SsoUser user = support.repository().findUserBySub(sub.toString())
                 .orElseThrow(() -> OidcException.invalidToken("用户不存在或已停用"));
+        // 停用账号立即失效：此前只查存在性，导致 is_enabled=0 仍可换取用户资料。
+        if (!user.enabled()) {
+            throw OidcException.invalidToken("用户不存在或已停用");
+        }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("sub", user.sub());
         body.put("preferred_username", user.username());
@@ -47,6 +51,9 @@ public class UserInfoController {
         if (user.email() != null && !user.email().isBlank()) {
             body.put("email", user.email());
         }
+        // 供管控端按权限渲染菜单/按钮；服务端鉴权仍以 access_token 里的 permissions 为准。
+        body.put("roles", support.repository().listRolesBySub(user.sub()));
+        body.put("permissions", support.repository().listPermissionsBySub(user.sub()));
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(body);
     }
 }

@@ -70,6 +70,66 @@ public class OidcRepository {
                 user.sub(), user.username(), user.passwordHash(), user.name(), user.email(), user.enabled() ? 1 : 0);
     }
 
+    // ===== RBAC：用户 -> 角色 -> 权限 =====
+
+    /** 用户直接持有的角色编码（多角色取并集）。 */
+    public List<String> listRolesBySub(String sub) {
+        return jdbc.queryForList(
+                "SELECT ur.role_code FROM tbl_oidc_user_role ur " +
+                        "JOIN tbl_oidc_role r ON r.role_code = ur.role_code " +
+                        "WHERE ur.sub = ? ORDER BY ur.role_code", String.class, sub);
+    }
+
+    /**
+     * 用户的有效权限点 = 其所有角色所授权限的并集。
+     * 结果写入 access_token / id_token 的 permissions claim，资源服务据此本地判定，
+     * 不回查 IdP、不读权限表。
+     */
+    public List<String> listPermissionsBySub(String sub) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT rp.permission_code FROM tbl_oidc_user_role ur " +
+                        "JOIN tbl_oidc_role_permission rp ON rp.role_code = ur.role_code " +
+                        "JOIN tbl_oidc_permission p ON p.permission_code = rp.permission_code " +
+                        "WHERE ur.sub = ? ORDER BY rp.permission_code", String.class, sub);
+    }
+
+    public List<String> listRoleCodes() {
+        return jdbc.queryForList("SELECT role_code FROM tbl_oidc_role ORDER BY role_code", String.class);
+    }
+
+    public List<String> listPermissionCodes() {
+        return jdbc.queryForList(
+                "SELECT permission_code FROM tbl_oidc_permission ORDER BY permission_code", String.class);
+    }
+
+    public long countRolePermissions(String roleCode) {
+        Long count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tbl_oidc_role_permission WHERE role_code = ?", Long.class, roleCode);
+        return count == null ? 0L : count;
+    }
+
+    /** 仅在角色尚无任何权限时初始化；已配置过的角色不会被启动重跑覆盖。 */
+    public int insertRolePermissionIfAbsent(String roleCode, String permissionCode) {
+        return jdbc.update(
+                "INSERT IGNORE INTO tbl_oidc_role_permission (role_code, permission_code) VALUES (?, ?)",
+                roleCode, permissionCode);
+    }
+
+    public int insertUserRoleIfAbsent(String sub, String roleCode) {
+        return jdbc.update(
+                "INSERT IGNORE INTO tbl_oidc_user_role (sub, role_code) VALUES (?, ?)", sub, roleCode);
+    }
+
+    /**
+     * 完全没有任何角色的账号（升级到 RBAC 后的兜底）。
+     * 只查「无角色」的 sub，不能对所有账号无条件补 USER，否则会覆盖管理员手工调整的角色配置。
+     */
+    public List<String> listSubsWithoutRoles() {
+        return jdbc.queryForList(
+                "SELECT u.sub FROM tbl_oidc_user u LEFT JOIN tbl_oidc_user_role ur ON ur.sub = u.sub " +
+                        "WHERE ur.sub IS NULL", String.class);
+    }
+
     public Optional<SsoClient> findClient(String clientId) {
         List<SsoClient> rows = jdbc.query(
                 "SELECT client_id, redirect_uris, scopes, is_pkce_required FROM tbl_oidc_client WHERE client_id = ?",

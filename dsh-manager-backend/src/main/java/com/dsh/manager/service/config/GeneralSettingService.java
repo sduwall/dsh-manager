@@ -11,6 +11,7 @@ import com.dsh.manager.domain.vo.DictChangeVO;
 import com.dsh.manager.repository.DictHisMapper;
 import com.dsh.manager.repository.DictMapper;
 import com.dsh.manager.repository.DictVersionMapper;
+import com.dsh.manager.service.auth.AuthPermitPaths;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -78,6 +79,7 @@ public class GeneralSettingService {
     private static final long VERSION_ROW_ID = 1L;
     private static final String OP_UPDATE = "UPDATE";
     private static final String OP_ROLLBACK = "ROLLBACK";
+    private static final String OP_INSERT = "INSERT";
     /** 单次 IN 查询的 code 数量上限，避免 SQL 过长。 */
     private static final int IN_BATCH_SIZE = 500;
 
@@ -146,6 +148,60 @@ public class GeneralSettingService {
         }
         // 3) 最终以 DB 为准做一次全量校对
         refreshFull();
+        // 4) 必需配置行缺行自愈（存量库没跑增量脚本时，管控台也要能看到、能改这一项）
+        ensurePermitPathsSetting();
+    }
+
+    /**
+     * 启动自愈：{@code authPermitAllPaths} 是 AuthFilter 运行时唯一的放行清单来源，
+     * 缺行会导致「通用配置」里看不到「鉴权与安全」块，且匿名注册被拦（零豁免）。
+     *
+     * <p>只在启动阶段检查一次：内存快照里已有该 key 就直接返回（O(1)、零 DB 调用）；
+     * 缺行时用默认值幂等补种，并在同一事务里自增版本 + 写一条 INSERT 历史，
+     * 让其它节点按版本增量同步时识别为结构性变更、立即全量校对，而不必等 10 分钟全量周期。
+     * 已有行（含运营在管控端改过的值）一律不覆盖；DB 不可用时只告警，不影响服务启动。
+     */
+    private void ensurePermitPathsSetting() {
+        if (snapshot.byCode.containsKey(AuthPermitPaths.SETTING_KEY)) {
+            return;
+        }
+        try {
+            Boolean inserted = txTemplate.execute(status -> {
+                int rows = dictMapper.insertIfAbsent(AuthPermitPaths.SETTING_KEY,
+                        AuthPermitPaths.DEFAULT_VALUE, AuthPermitPaths.SETTING_BLOCK);
+                if (rows == 0) {
+                    return false; // 另一个节点刚补过，本次只刷新快照
+                }
+                versionMapper.incrementVersion();
+                Long allocated = versionMapper.lastVersion();
+                long version = (allocated == null || allocated <= 0) ? readDbVersion() : allocated;
+                DictItem row = dictMapper.selectOne(new LambdaQueryWrapper<DictItem>()
+                        .eq(DictItem::getDictTypeCode, AuthPermitPaths.SETTING_KEY)
+                        .eq(DictItem::getDeleted, 0)
+                        .orderByDesc(DictItem::getId).last("LIMIT 1"));
+                DictHis his = new DictHis();
+                his.setVersion(version);
+                his.setDictId(row == null ? null : row.getId());
+                his.setDictTypeCode(AuthPermitPaths.SETTING_KEY);
+                his.setDictTypeName(AuthPermitPaths.SETTING_BLOCK);
+                his.setNewValue(AuthPermitPaths.DEFAULT_VALUE);
+                his.setOperation(OP_INSERT);
+                his.setUptUsr(UPDATE_USER);
+                his.setCreateTime(LocalDateTime.now());
+                hisMapper.insert(his);
+                return true;
+            });
+            refreshFull();
+            if (Boolean.TRUE.equals(inserted)) {
+                redis.publishVersion(snapshot.version);
+                log.info("[GeneralSetting] 已自动补齐鉴权放行配置行（默认值 {}）, version={}",
+                        AuthPermitPaths.DEFAULT_VALUE, snapshot.version);
+            }
+        } catch (Exception e) {
+            log.warn("[GeneralSetting] 自动补齐鉴权放行配置失败"
+                    + "(可手工执行 external_docs/sql/20261115/auth_permit_all_setting.sql), err={}",
+                    e.getMessage());
+        }
     }
 
     @PreDestroy
@@ -282,6 +338,11 @@ public class GeneralSettingService {
             if (v.length() > MAX_VALUE_LENGTH) {
                 throw new IllegalArgumentException(code + " 的配置值不能超过 " + MAX_VALUE_LENGTH
                         + " 个字符（dict_value varchar(100)）");
+            }
+            // 放行清单直接决定哪些接口免鉴权，落库前做格式校验，
+            // 拦住 /** 这类会把全站接口裸奔的全局通配（校验规则见 AuthPermitPaths）。
+            if (AuthPermitPaths.SETTING_KEY.equals(code)) {
+                AuthPermitPaths.validate(v);
             }
             normalized.put(code, v);
         }
@@ -436,7 +497,10 @@ public class GeneralSettingService {
             }
         }
         if (codes.isEmpty()) {
-            applySnapshot(buildSnapshot(new ArrayList<>(snapshot.byId.values()), targetVersion), false);
+            // 版本已变却没有行级流水（手工 INSERT 新配置项、历史段被清理、版本号被手工 +1）：
+            // 此时只更新版本号而保留旧内容会让节点「假同步」，必须全量校对才能拿到新行。
+            // 新增 authPermitAllPaths 这类配置项时，靠这里保证其它节点也能即时收敛。
+            refreshFull();
             return;
         }
 

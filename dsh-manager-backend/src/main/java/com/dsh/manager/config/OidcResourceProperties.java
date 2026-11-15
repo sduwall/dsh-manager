@@ -7,10 +7,14 @@ import org.springframework.context.annotation.Configuration;
 /**
  * OIDC 资源服务配置（{@code security.auth.oidc.*}）。
  *
- * <p>dsh-manager-backend 只作为标准 OAuth2/OIDC Resource Server：不读取 IdP 数据库、
+ * <p>dsh-manager-backend 只作为标准 OAuth2/OIDC Resource Server：验签链路不读取 IdP 数据库、
  * 不调用任何私有接口，只依赖 {@code issuer} + discovery + {@code jwks_uri} 做本地 RS256 验签，
  * 并校验标准 claims（iss / aud / exp / nbf / sub）。替换成 Keycloak、dex 或任意兼容 IdP 时，
  * 只需改这里的两项配置，业务代码零改动。
+ *
+ * <p>注意区分：用户 / 角色 / 权限<code>管理接口</code>会读写同一个物理库中 IdP 拥有的
+ * {@code tbl_oidc_*} 表（见 {@code service.user} 包），这是业务管理，不属于令牌验签；
+ * 验签本身始终只依赖 JWT 内的 roles / permissions claim，不回查用户目录。
  *
  * <p>原先的「共享静态 Bearer + 写死登录账号密码」已整体删除，不再保留兼容分支。
  */

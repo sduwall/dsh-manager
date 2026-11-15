@@ -90,9 +90,12 @@ class OidcCoreTest {
         assertFalse(support.redirectAllowed(desk, "http://evil.example:51234/oauth/callback"));
 
         OidcRepository.SsoClient console = new OidcRepository.SsoClient(
-                "dsh-manager-console", "http://127.0.0.1:5173/oidc/callback", "openid", true);
+                "dsh-manager-console",
+                "http://127.0.0.1:5173/oidc/callback,http://localhost:5173/oidc/callback", "openid", true);
         assertTrue(support.redirectAllowed(console, "http://127.0.0.1:5173/oidc/callback"));
+        assertTrue(support.redirectAllowed(console, "http://localhost:5173/oidc/callback"));
         assertFalse(support.redirectAllowed(console, "http://127.0.0.1:5173/oidc/callback?next=/admin"));
+        assertFalse(support.redirectAllowed(console, "http://localhost.evil.example/oidc/callback"));
     }
 
     @Test

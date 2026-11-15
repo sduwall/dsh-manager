@@ -17,7 +17,7 @@
 --   idx_dict_type_code      : 按配置名 dict_type_code 单列查找（既有索引）。
 --   idx_dict_type_name_code : (dict_type_name, dict_type_code, deleted) ——
 --       ① 按块名取某一块配置 / 按 dict_type_name 分组（EXPLAIN 实测 ref 命中）；
---       ② 三列都在索引内，可覆盖下方 6 条种子的 NOT EXISTS 三条件等值。
+--       ② 三列都在索引内，可覆盖下方 7 条种子的 NOT EXISTS 三条件等值。
 --          小表上优化器按成本仍可能选更窄的 idx_dict_type_code，属正常现象。
 --   idx_dict_deleted_id     : (deleted, id) —— refresh() 的 WHERE deleted=0 ORDER BY id，
 --       InnoDB 二级索引以主键收尾天然有序、无需 filesort；实测 6 行有效 + 2000 行逻辑删除时，
@@ -69,7 +69,7 @@ PREPARE dict_idx_stmt2 FROM @ddl;
 EXECUTE dict_idx_stmt2;
 DEALLOCATE PREPARE dict_idx_stmt2;
 
--- 通用配置初始化数据：三个块（平台与导航 / 列表与刷新 / 界面外观）。
+-- 通用配置初始化数据：四个块（平台与导航 / 列表与刷新 / 界面外观 / 鉴权与安全）。
 INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
 SELECT 'platformName','客户端管控台','平台与导航','system',NOW(),NOW(),0 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='平台与导航' AND `dict_type_code`='platformName' AND `deleted`=0);
@@ -93,3 +93,10 @@ WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='界面外观'
 INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
 SELECT 'showReleaseDot','true','界面外观','system',NOW(),NOW(),0 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='界面外观' AND `dict_type_code`='showReleaseDot' AND `deleted`=0);
+
+-- 鉴权与安全：AuthFilter 运行时唯一的匿名放行清单（见 AuthPermitPaths）。
+-- 默认仅放行自助注册；在管控端「通用配置」改本行值即实时生效、无需重启。
+-- NOT EXISTS 保证 verify profile 每次启动重跑本脚本也不会覆盖运营改过的清单。
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'authPermitAllPaths','/api/v1/auth/register','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='authPermitAllPaths' AND `deleted`=0);

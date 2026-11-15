@@ -36,6 +36,18 @@ public enum ErrorCode {
     TOO_MANY_REQUESTS(42901, "提交过于频繁"),
     INTERNAL_ERROR(50001, "服务内部错误"),
 
+    // ===== 用户管理 / RBAC =====
+    FORBIDDEN(40301, "无权限执行该操作"),
+    USER_NOT_FOUND(40405, "用户不存在"),
+    USERNAME_EXISTS(40902, "用户名已存在"),
+    USER_LAST_ADMIN(40903, "不能删除或降级最后一个管理员"),
+    USER_SELF_DELETE(40904, "不能删除当前登录账号"),
+    ROLE_NOT_FOUND(40406, "角色不存在"),
+    PERMISSION_NOT_FOUND(40407, "权限点不存在"),
+    ROLE_ALREADY_EXISTS(40905, "角色编码已存在"),
+    ROLE_BUILTIN_PROTECTED(40906, "内置角色不允许删除"),
+    ROLE_IN_USE(40907, "角色仍有用户关联，请先转移用户"),
+
     TOKEN_EXPIRE(40102, "token 过期");
 
     private final int code;

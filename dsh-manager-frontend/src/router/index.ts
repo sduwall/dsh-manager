@@ -145,6 +145,13 @@ const routes: RouteRecordRaw[] = [
         component: lazy(() => import('@/views/TrackConfig.vue')),
         meta: { title: '埋点配置' },
       },
+      {
+        // 页面内部按 permissions 决定显示哪些 tab：管理员看到全部，普通用户只有个人资料
+        path: 'users',
+        name: 'user-manage',
+        component: lazy(() => import('@/views/UserManage.vue')),
+        meta: { title: '用户与权限' },
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: defaultHome },

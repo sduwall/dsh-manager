@@ -91,6 +91,10 @@ public class TokenController {
         }
         SsoUser user = repository.findUserBySub(stored.sub())
                 .orElseThrow(() -> OidcException.invalidGrant("授权用户已不存在"));
+        // 停用/删除用户后，未过期的 refresh_token 不能继续换取新的 access_token。
+        if (!user.enabled()) {
+            throw OidcException.invalidGrant("授权用户已停用");
+        }
         return support.issueTokens(user, clientId, stored.scope(), null, JwtSigner.nowSeconds());
     }
 }

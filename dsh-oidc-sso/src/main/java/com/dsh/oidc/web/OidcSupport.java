@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -43,6 +44,31 @@ public class OidcSupport {
         }
         return repository.findClient(clientId)
                 .orElseThrow(() -> OidcException.invalidClient("未注册的 client_id"));
+    }
+
+    /** 是否管控端 client：只有这些客户端允许「管控端专属角色」的账号登录。 */
+    public boolean isConsoleClient(String clientId) {
+        return properties.contains(properties.getConsoleClientIds(), clientId);
+    }
+
+    /**
+     * 客户端登录准入（按 sub 查库）：持有管控端专属角色的账号不得登录非管控端 client。
+     * 这是账号准入策略，不是接口鉴权——接口鉴权只看资源服务里的 permissions claim。
+     */
+    public void assertClientLoginAllowed(String clientId, String sub) {
+        assertClientLoginAllowed(clientId, repository.listRolesBySub(sub));
+    }
+
+    /** 依据已加载的角色列表判定，供 issueTokens 复用，避免重复查库。 */
+    public void assertClientLoginAllowed(String clientId, List<String> roles) {
+        if (isConsoleClient(clientId) || roles == null) {
+            return;
+        }
+        for (String role : roles) {
+            if (properties.contains(properties.getConsoleOnlyRoles(), role)) {
+                throw new OidcException("access_denied", "管理员账号仅允许在管控端登录", 403);
+            }
+        }
     }
 
     /** redirect_uri 必须与注册值精确相等，不接受前缀匹配或子串匹配，防止开放重定向。 */
@@ -98,14 +124,21 @@ public class OidcSupport {
         header.put("typ", "JWT");
         header.put("kid", key.kid());
 
-        Map<String, Object> idClaims = identityClaims(user, clientId, now, authTime);
+        // 每次签发（含 refresh 轮换）都从目录重读角色/权限，保证授权变更在下一个 token 生效。
+        List<String> roles = repository.listRolesBySub(user.sub());
+        // 兜底：无论 authorization_code 还是 refresh_token，管控端专属角色的账号
+        // 都不能给非管控端 client 签发令牌（正常流程在 /authorize 已被拦下）。
+        assertClientLoginAllowed(clientId, roles);
+        List<String> permissions = repository.listPermissionsBySub(user.sub());
+
+        Map<String, Object> idClaims = identityClaims(user, clientId, now, authTime, roles, permissions);
         idClaims.put("exp", now + properties.getIdTokenTtl());
         if (nonce != null && !nonce.isBlank()) {
             idClaims.put("nonce", nonce);
         }
         String idToken = signer.sign(header, idClaims, key.privateKey());
 
-        Map<String, Object> accessClaims = identityClaims(user, null, now, authTime);
+        Map<String, Object> accessClaims = identityClaims(user, null, now, authTime, roles, permissions);
         accessClaims.put("aud", properties.getAudience());
         accessClaims.put("exp", now + properties.getAccessTokenTtl());
         accessClaims.put("client_id", clientId);
@@ -128,7 +161,8 @@ public class OidcSupport {
     }
 
     private Map<String, Object> identityClaims(OidcRepository.SsoUser user, String audience,
-                                               long now, long authTime) {
+                                               long now, long authTime,
+                                               List<String> roles, List<String> permissions) {
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put("iss", properties.getIssuer());
         claims.put("sub", user.sub());
@@ -137,6 +171,10 @@ public class OidcSupport {
         }
         claims.put("iat", now);
         claims.put("auth_time", authTime);
+        // 标准 OIDC 没有规定授权 claim 命名，这里对齐 Keycloak realm_access.roles 的扁平做法：
+        // roles 供展示，permissions 是资源服务做鉴权的唯一依据（不硬编码角色名）。
+        claims.put("roles", roles);
+        claims.put("permissions", permissions);
         claims.put("preferred_username", user.username());
         claims.put("name", user.name() == null || user.name().isBlank() ? user.username() : user.name());
         if (user.email() != null && !user.email().isBlank()) {

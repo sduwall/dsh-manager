@@ -21,6 +21,18 @@ public class OidcProperties {
     private String allowedOrigins = "http://127.0.0.1:5173,http://localhost:5173";
     /** RP-Initiated Logout 允许的回跳地址（精确匹配，防止开放重定向）。 */
     private String postLogoutRedirectUris = "http://127.0.0.1:5173/login,http://localhost:5173/login";
+    /**
+     * 管控端 client_id（逗号分隔，精确匹配）。只有这些客户端允许「管控端专属角色」的账号登录，
+     * 其余客户端（桌面客户端 wall-harness-desk 等）只接受普通用户。
+     * 与资源服务 security.auth.console-client-ids 保持一致。
+     */
+    private String consoleClientIds = "dsh-manager-console";
+    /**
+     * 仅允许在管控端登录的角色编码（逗号分隔，精确匹配）。
+     * 持有其中任一角色的账号登录非管控端 client 会被 access_denied 拒绝：
+     * 桌面客户端没有管理员概念，只有普通用户才能通过客户端登录使用。
+     */
+    private String consoleOnlyRoles = "ADMIN";
     private Bootstrap bootstrap = new Bootstrap();
 
     public static class Bootstrap {
@@ -62,6 +74,10 @@ public class OidcProperties {
     public void setAllowedOrigins(String v) { this.allowedOrigins = v; }
     public String getPostLogoutRedirectUris() { return postLogoutRedirectUris; }
     public void setPostLogoutRedirectUris(String v) { this.postLogoutRedirectUris = v; }
+    public String getConsoleClientIds() { return consoleClientIds; }
+    public void setConsoleClientIds(String v) { this.consoleClientIds = v; }
+    public String getConsoleOnlyRoles() { return consoleOnlyRoles; }
+    public void setConsoleOnlyRoles(String v) { this.consoleOnlyRoles = v; }
 
     /** 逗号分隔配置的精确匹配（不做前缀/子串匹配）。 */
     public boolean contains(String list, String value) {

@@ -28,8 +28,16 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_client` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='OIDC 客户端注册（public client，强制 PKCE）';
 
 INSERT IGNORE INTO `tbl_oidc_client` (`client_id`, `redirect_uris`, `scopes`, `is_pkce_required`) VALUES
-('dsh-manager-console', 'http://127.0.0.1:5173/oidc/callback', 'openid profile email', 1),
+('dsh-manager-console', 'http://127.0.0.1:5173/oidc/callback,http://localhost:5173/oidc/callback', 'openid profile email', 1),
 ('wall-harness-desk', 'http://127.0.0.1:{port}/oauth/callback', 'openid profile email', 1);
+
+-- 老库补登记：管控端 dev server 在部分环境只监听 IPv6 ::1，浏览器 origin 为 http://localhost:5173，
+-- 与 http://127.0.0.1:5173 是两个不同的 origin，redirect_uri 精确匹配必须分别注册。
+-- 幂等：仅当尚未包含该回调时追加，不覆盖已有的自定义回调；每次启动重跑不会重复追加。
+UPDATE `tbl_oidc_client`
+SET `redirect_uris` = CONCAT(`redirect_uris`, ',http://localhost:5173/oidc/callback')
+WHERE `client_id` = 'dsh-manager-console'
+  AND `redirect_uris` NOT LIKE '%http://localhost:5173/oidc/callback%';
 
 CREATE TABLE IF NOT EXISTS `tbl_oidc_auth_code` (
   `code` varchar(128) NOT NULL,
@@ -77,3 +85,64 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_signing_key` (
   `created_at` bigint(20) NOT NULL,
   PRIMARY KEY (`kid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='RS256 签名密钥，按 kid 支持轮换';
+
+-- ===== RBAC：用户 -> 角色 -> 权限（NIST RBAC0 扁平模型）=====
+-- 接口只按 permission_code 判定，绝不硬编码「ADMIN 角色」；ADMIN 只是默认被授予
+-- 全部权限的内置角色。角色/权限映射属可配置数据，初始化由 BootstrapRunner 在
+-- 「该角色尚无任何映射」时完成，避免每次启动把管理员手工收回的权限补回来。
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_role` (
+  `role_code` varchar(64) NOT NULL COMMENT '角色编码，如 ADMIN / USER',
+  `role_name` varchar(64) NOT NULL COMMENT '角色显示名',
+  `description` varchar(255) DEFAULT NULL,
+  `is_builtin` tinyint(4) NOT NULL DEFAULT '0' COMMENT '内置角色不允许删除',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`role_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='RBAC 角色定义';
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_permission` (
+  `permission_code` varchar(64) NOT NULL COMMENT '权限点，如 user:delete',
+  `permission_name` varchar(64) NOT NULL COMMENT '权限显示名',
+  `description` varchar(255) DEFAULT NULL,
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`permission_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='RBAC 权限点定义';
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_user_role` (
+  `sub` varchar(64) NOT NULL COMMENT '用户 sub',
+  `role_code` varchar(64) NOT NULL COMMENT '角色编码',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`sub`, `role_code`),
+  KEY `idx_oidc_ur_role` (`role_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户-角色关联（多对多）';
+
+CREATE TABLE IF NOT EXISTS `tbl_oidc_role_permission` (
+  `role_code` varchar(64) NOT NULL COMMENT '角色编码',
+  `permission_code` varchar(64) NOT NULL COMMENT '权限点',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`role_code`, `permission_code`),
+  KEY `idx_oidc_rp_perm` (`permission_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-权限关联（多对多）';
+
+-- 角色与权限是「定义」，用 INSERT IGNORE 幂等补充（新增权限点会被自动登记，
+-- 已有行不会被覆盖）。映射数据不在这里写，避免重跑覆盖人工配置。
+INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
+('ADMIN', '管理员', '内置管理员，默认授予全部用户管理权限', 1),
+('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1);
+
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('user:register', '用户注册', '匿名或已登录用户创建新账号'),
+('user:read:self', '查看自己', '读取本人资料'),
+('user:update:self', '更新自己', '修改本人资料，不含角色与启停状态'),
+('user:list', '查询所有用户', '分页列出全部用户'),
+('user:read:any', '查询其他用户', '读取任意指定用户资料'),
+('user:update:any', '管理其他用户', '修改任意用户资料、分配角色、启停账号'),
+('user:delete', '删除用户', '删除指定用户及其关联数据'),
+('role:list', '查看角色', '查看角色列表及角色已分配权限'),
+('role:manage', '管理角色', '新增/编辑/删除角色、调整角色权限'),
+('permission:list', '查看权限', '查看权限点及其被授予的角色'),
+('permission:manage', '管理权限', '维护权限点的显示名与说明');
+
+-- 存量账号的角色兜底不放 SQL：只对「完全没有角色」的账号补 USER，
+-- 由 BootstrapRunner.backfillUserRole() 在启动时执行，避免每次重跑把管理员
+-- 手工调整过的角色配置覆盖回去。全新账号由注册/创建接口显式授予 USER。

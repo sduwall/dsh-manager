@@ -28,6 +28,10 @@ interface AuthSnapshot {
   /** 过期时间，毫秒 epoch */
   expiresAt: number
   user: AuthUser
+  /** 角色编码，仅用于展示；鉴权一律用 permissions */
+  roles: string[]
+  /** IdP 计算出的有效权限点，前端按此渲染菜单/按钮 */
+  permissions: string[]
 }
 
 function emptyUser(): AuthUser {
@@ -35,12 +39,25 @@ function emptyUser(): AuthUser {
 }
 
 function emptySnapshot(): AuthSnapshot {
-  return { accessToken: '', refreshToken: '', idToken: '', expiresAt: 0, user: emptyUser() }
+  return {
+    accessToken: '',
+    refreshToken: '',
+    idToken: '',
+    expiresAt: 0,
+    user: emptyUser(),
+    roles: [],
+    permissions: [],
+  }
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((it): it is string => typeof it === 'string') : []
 }
 
 /**
  * 读取本地登录态。旧版本缓存形如 { token, username }，缺少 OIDC 字段，
  * 一律当作未登录（不会误把共享静态 token 当成有效登录态）。
+ * 缺 roles/permissions 的缓存按空权限处理，登录后由 userinfo 补齐。
  */
 function load(): AuthSnapshot {
   try {
@@ -60,6 +77,8 @@ function load(): AuthSnapshot {
         preferredUsername: typeof u?.preferredUsername === 'string' ? u.preferredUsername : '',
         email: typeof u?.email === 'string' ? u.email : '',
       },
+      roles: asStringArray(parsed.roles),
+      permissions: asStringArray(parsed.permissions),
     }
   } catch {
     return emptySnapshot()
@@ -73,6 +92,8 @@ export const useAuthStore = defineStore('auth', () => {
   const idToken = ref<string>(snapshot.idToken)
   const expiresAt = ref<number>(snapshot.expiresAt)
   const user = ref<AuthUser>(snapshot.user)
+  const roles = ref<string[]>(snapshot.roles)
+  const permissions = ref<string[]>(snapshot.permissions)
 
   /** 旧调用方（request.ts 等）使用的 token 别名 */
   const token = computed(() => accessToken.value)
@@ -85,6 +106,14 @@ export const useAuthStore = defineStore('auth', () => {
     () => accessToken.value.length > 0 && expiresAt.value - EXPIRY_SKEW_MS > Date.now(),
   )
 
+  /**
+   * 前端权限判定（只用于 UI 显隐，服务端仍会独立校验）。
+   * 不提供 isAdmin：角色可被配置，业务上只看权限点。
+   */
+  function can(permission: string): boolean {
+    return permissions.value.includes(permission)
+  }
+
   /** 并发去重：同一时刻只允许一个刷新请求在途 */
   let refreshPromise: Promise<string> | null = null
 
@@ -95,8 +124,21 @@ export const useAuthStore = defineStore('auth', () => {
       idToken: idToken.value,
       expiresAt: expiresAt.value,
       user: user.value,
+      roles: roles.value,
+      permissions: permissions.value,
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  }
+
+  function applyUserInfo(info: Awaited<ReturnType<typeof fetchUserInfo>>) {
+    user.value = {
+      sub: info.sub,
+      name: info.name,
+      preferredUsername: info.preferredUsername,
+      email: info.email,
+    }
+    roles.value = info.roles
+    permissions.value = info.permissions
   }
 
   function applyTokens(t: TokenResult, fallbackRefreshToken = '') {
@@ -114,6 +156,8 @@ export const useAuthStore = defineStore('auth', () => {
     idToken.value = ''
     expiresAt.value = 0
     user.value = emptyUser()
+    roles.value = []
+    permissions.value = []
     persist()
     try {
       sessionStorage.removeItem(PKCE_STORAGE_KEY)
@@ -132,13 +176,7 @@ export const useAuthStore = defineStore('auth', () => {
     const tokens = await oidcHandleCallback(search)
     applyTokens(tokens)
     try {
-      const info = await fetchUserInfo(tokens.accessToken)
-      user.value = {
-        sub: info.sub,
-        name: info.name,
-        preferredUsername: info.preferredUsername,
-        email: info.email,
-      }
+      applyUserInfo(await fetchUserInfo(tokens.accessToken))
       persist()
     } catch (err) {
       logout()
@@ -155,6 +193,13 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const tokens = await refreshTokens(rt)
       applyTokens(tokens, rt)
+      // 刷新时 IdP 会重签 token 并重新计算权限，这里同步更新前端快照，
+      // 保证管理员调整角色/权限后无需用户重新登录即可生效。
+      try {
+        applyUserInfo(await fetchUserInfo(accessToken.value))
+      } catch {
+        // userinfo 偶发失败不阻断刷新，保留上一次权限快照
+      }
       persist()
       return accessToken.value
     } catch (err) {
@@ -187,6 +232,14 @@ export const useAuthStore = defineStore('auth', () => {
     return refreshPromise
   }
 
+  /** 资料变更后重新拉 userinfo，立即同步顶栏用户名与权限快照（不轮换令牌）。 */
+  async function syncUserInfo(): Promise<void> {
+    const current = await ensureAccessToken()
+    if (!current) return
+    applyUserInfo(await fetchUserInfo(current))
+    persist()
+  }
+
   /** IdP 的 end_session 跳转地址，不支持时返回 null */
   function buildLogoutUrl(): Promise<string | null> {
     return buildEndSessionUrl(idToken.value)
@@ -198,13 +251,17 @@ export const useAuthStore = defineStore('auth', () => {
     idToken,
     expiresAt,
     user,
+    roles,
+    permissions,
     token,
     username,
     isAuthed,
+    can,
     startLogin,
     handleCallback,
     ensureAccessToken,
     refreshOnce,
+    syncUserInfo,
     logout,
     buildLogoutUrl,
   }

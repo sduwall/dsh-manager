@@ -1,6 +1,6 @@
 /**
  * 管控端「通用配置」接口契约（规模化版本）。
- * 路径：/api/v1/admin/general-config（受共享 Bearer Token 保护）。
+ * 路径：/api/v1/admin/general-config（AuthFilter 默认全验证，需有效 OIDC access_token）。
  *
  * 存储：tbl_dict 配置值（11 列不变）+ tbl_dict_version 全局版本号 + tbl_dict_his 行级变更历史。
  * 同步：DB 唯一权威源，Redis 只做广播唤醒与带版本只读快照，另有版本探测 / 全量校对兜底。
@@ -81,7 +81,7 @@ export interface DictChange {
   createTime: string
 }
 
-export type DictValueType = 'text' | 'number' | 'switch' | 'select' | 'hue'
+export type DictValueType = 'text' | 'textarea' | 'number' | 'switch' | 'select' | 'hue'
 
 /** 控件元数据：按 dict_type_code 内置，不落库。 */
 export interface DictSchema {
@@ -95,6 +95,16 @@ export interface DictSchema {
 
 /** dict_value 是 varchar(100)，与后端 GeneralSettingService.MAX_VALUE_LENGTH 保持一致。 */
 export const MAX_DICT_VALUE_LENGTH = 100
+
+/**
+ * 匿名放行清单的配置项 code（tbl_dict.dict_type_code）。
+ * 只有后端 AuthFilter 消费，所以不放进 CORE_SETTING_KEYS / GeneralSetting 接口；
+ * 配置页仍按块从 /blocks 拉到它。留空表示零豁免，故校验时不能按「必填」处理。
+ */
+export const AUTH_PERMIT_PATHS_KEY = 'authPermitAllPaths'
+
+/** 放行清单所在块的块名（tbl_dict.dict_type_name），用于默认展开与缺失提示。 */
+export const SECURITY_BLOCK_TITLE = '鉴权与安全'
 
 const HOME_OPTIONS: Array<{ label: string; value: string }> = [
   { label: '实时在线监控', value: '/online' },
@@ -110,7 +120,7 @@ const HOME_OPTIONS: Array<{ label: string; value: string }> = [
   { label: '埋点配置', value: '/track-config' },
 ]
 
-/** 预置 6 个配置项的显示与校验规则；表里新增的行若未在此登记，页面降级为文本框。 */
+/** 预置配置项的显示与校验规则；表里新增的行若未在此登记，页面降级为文本框。 */
 export const GENERAL_SCHEMA: Record<string, DictSchema> = {
   platformName: {
     label: '平台名称', valueType: 'text',
@@ -135,6 +145,12 @@ export const GENERAL_SCHEMA: Record<string, DictSchema> = {
   showReleaseDot: {
     label: '发版红点提示', valueType: 'switch',
     hint: '有新版本时在发版轨迹菜单显示红点',
+  },
+  [AUTH_PERMIT_PATHS_KEY]: {
+    label: '鉴权放行路径', valueType: 'textarea',
+    hint: '逗号 / 分号 / 换行分隔的 Ant 路径（支持 **）；留空 = 所有接口都需登录；'
+      + '保存后各节点即时生效、无需重启。禁止 /** 全局通配；'
+      + '移除注册接口会导致无法自助注册，请勿放行用户/角色/权限管理接口。',
   },
 }
 

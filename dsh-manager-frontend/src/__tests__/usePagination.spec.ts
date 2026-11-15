@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { usePagination } from '@/composables/usePagination'
 
 describe('composables/usePagination', () => {
+  // usePagination 内部读取 generalSetting store 的默认 page size，需先激活 Pinia
+  beforeEach(() => setActivePinia(createPinia()))
+
   it('初始 page=1 size=20', () => {
     const { page, size } = usePagination(() => undefined)
     expect(page.value).toBe(1)

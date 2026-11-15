@@ -9,7 +9,9 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
 /**
  * 标准 OIDC access_token 本地验签（RS256 + JWKS），零新增外部依赖。
@@ -82,14 +84,32 @@ public class OidcTokenVerifier {
             }
             String username = claims.path("preferred_username").asText("");
             String name = claims.path("name").asText("");
+            // RBAC claim 由 IdP 签发（roles 仅供展示，permissions 才是鉴权依据）。
+            // 旧 token 没有这两个字段时退化为空集合，等价于只保留最小自助权限，不会误放行。
+            List<String> roles = readStringArray(claims.path("roles"));
+            List<String> permissions = readStringArray(claims.path("permissions"));
             return new OidcPrincipal(sub, username, name.isBlank() ? username : name,
                     claims.path("email").asText(""), claims.path("client_id").asText(""),
-                    claims.path("scope").asText(""), exp);
+                    claims.path("scope").asText(""), exp, roles, permissions);
         } catch (AuthException e) {
             throw e;
         } catch (Exception e) {
             throw new AuthException("access_token 解析失败：" + e.getMessage());
         }
+    }
+
+    /** 读取字符串数组 claim；非数组、非文本项一律忽略，避免恶意结构影响判定。 */
+    private static List<String> readStringArray(JsonNode node) {
+        if (node == null || !node.isArray()) {
+            return List.of();
+        }
+        List<String> values = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (item.isTextual() && !item.asText().isBlank()) {
+                values.add(item.asText());
+            }
+        }
+        return values;
     }
 
     /** aud 既可以是字符串也可以是数组（OIDC 规范两者都允许）。 */

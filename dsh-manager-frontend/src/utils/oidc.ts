@@ -40,6 +40,9 @@ export interface OidcUserInfo {
   name: string
   preferredUsername: string
   email: string
+  /** IdP 计算出的角色与有效权限点，前端据此做 UI 显隐 */
+  roles: string[]
+  permissions: string[]
 }
 
 interface PkceState {
@@ -204,6 +207,8 @@ export async function fetchUserInfo(accessToken: string): Promise<OidcUserInfo> 
   if (!resp.ok) throw new Error(`userinfo 请求失败：HTTP ${resp.status}`)
   const json = (await resp.json()) as Record<string, unknown>
   const asString = (v: unknown): string => (typeof v === 'string' ? v : '')
+  const asStringArray = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((it): it is string => typeof it === 'string') : []
   const preferred =
     asString(json.preferred_username) || asString(json.username) || asString(json.name)
   return {
@@ -211,6 +216,8 @@ export async function fetchUserInfo(accessToken: string): Promise<OidcUserInfo> 
     name: asString(json.name) || asString(json.nickname) || preferred || asString(json.email),
     preferredUsername: preferred,
     email: asString(json.email),
+    roles: asStringArray(json.roles),
+    permissions: asStringArray(json.permissions),
   }
 }
 

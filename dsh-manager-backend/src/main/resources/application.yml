@@ -45,6 +45,30 @@ logging:
     root: INFO
     com.dsh.manager: INFO
 
+# ===== 鉴权策略（默认拒绝，所有环境一致） =====
+# 运行时放行清单在【通用配置表】：tbl_dict 的 authPermitAllPaths（块「鉴权与安全」）。
+# 管控端「通用配置」页保存后，由 GeneralSettingService 的版本探测（15s）/ Redis 广播
+# 即时刷新各节点内存快照，增减豁免接口不重启服务、不改代码。
+# 除清单登记的路径外，所有请求（含后续新增接口）都必须携带有效 OIDC access_token。
+# 清单值：逗号 / 分号 / 换行分隔的 Ant 路径，留空 = 零豁免；
+#         保存时会拒绝 /** 这类全局通配，避免一次误配让全站接口裸奔。
+# 生产若把 SPA 静态资源交给本服务托管，须把静态资源路径一并登记，否则登录页也会被拦。
+#
+# 下面 permit-all-paths 只是【冷启动兜底】：配置表缺 authPermitAllPaths 这一行时才生效
+# （表未建、DB 不可用）。默认留空，保证代码与 yml 都不硬编码放行路径、运行时只有一个权威来源。
+# 特殊场景才用启动参数 --security.auth.permit-all-paths[0]=/xxx 或
+# 环境变量 SECURITY_AUTH_PERMIT_ALL_PATHS=/xxx 显式指定。
+# 注：application-local.yml 另有 security.auth.oidc.*（issuer / audience / jwks），
+#     与本段同属 security.auth 前缀，Spring Boot 会自动合并，不冲突。
+security:
+  auth:
+    permit-all-paths: []
+    # 只有管控端签发的 token 才能调用用户/角色/权限管理接口；
+    # 桌面客户端（wall-harness-desk）没有管理员概念，只能查看/更新自己。
+    # 同样支持 SECURITY_AUTH_CONSOLE_CLIENT_IDS 环境变量覆盖。
+    console-client-ids:
+      - dsh-manager-console
+
 # ===== DSH 业务配置见 application-local.yml 的 dsh: 段 =====
 
 # ===== 访问日志（AccessLogInterceptor）=====

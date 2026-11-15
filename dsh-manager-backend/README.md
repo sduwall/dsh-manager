@@ -61,14 +61,40 @@ mvn -Pit test     # 集成测试（需 MySQL + Redis，配置见 src/test/resour
 - 用户身份取 JWT 的 `sub`，上传/下载记录等审计字段写入真实用户；限流键同样按 `sub`。
 - 本地联调取令牌：见 `dsh-oidc-sso/scripts/oidc-resource-e2e.mjs`，口令走 `OIDC_PASSWORD` / `DSH_OIDC_BOOTSTRAP_PASSWORD` 环境变量。
 
-> 历史说明：早期版本的「静态共享 Token + `/api/v1/auth/login` 密码登录」已整体下线，相关配置类与接口均已删除。`external_docs/` 下的历史设计/测试文档有归档标注，请勿照抄其中的鉴权示例。
+### 鉴权策略（默认拒绝）
+
+`AuthFilter` 采用**默认全验证**：除放行清单登记的路径外，所有接口（含之后新增的接口）都必须携带有效 access_token；新接口无需登记即自动受保护。
+
+放行清单的**运行时唯一来源是通用配置表**：`tbl_dict` 的 `authPermitAllPaths`（块「鉴权与安全」），在管控端「通用配置 → 鉴权与安全」编辑。值为逗号 / 分号 / 换行分隔的 Ant 路径，支持 `**`：
+
+```
+/api/v1/auth/register,/actuator/health,/public/**
+```
+
+- **改配置即时生效、不重启服务**：保存走 `GeneralSettingService`，事务内 +1 版本并写 `tbl_dict_his`，提交后本节点立即刷新快照，其它节点由 Redis Pub/Sub 广播唤醒（Redis 关闭时由 15s 版本探测兜底）。`AuthPermitPaths` 每次请求只读一次进程内不可变快照，并按原始串缓存解析结果，配置未变时零分配。
+- 留空 = 零豁免。保存时会拒绝 `/**` / `/*` 等全局通配、非 `/` 开头、含空格 / `?` / `..` 的路径，避免一次误配让全站裸奔；绕过管理端直接改库写入的非法片段，运行期只会被忽略并告警。
+- `security.auth.permit-all-paths` 只是**冷启动兜底**（配置表缺该行时才生效），`application.yml` 默认 `[]`；代码与 yml 都不硬编码放行路径，保证只有一个权威来源。特殊场景才用启动参数 `--security.auth.permit-all-paths[0]=/xxx` 或环境变量 `SECURITY_AUTH_PERMIT_ALL_PATHS=/xxx` 指定。
+- 受 `dict_value varchar(100)` 限制，清单最长 100 字符，请优先用 Ant 通配压缩；项目约定不改 `tbl_dict` 的 11 列结构。
+- CORS 预检 OPTIONS 按规范不携带 `Authorization`，属协议级例外，不占清单。生产若由本服务托管 SPA 静态资源，须把静态路径一并登记。
+- **缺行自愈**：`GeneralSettingService` 启动时若发现 `tbl_dict` 没有 `authPermitAllPaths`，会用默认值
+  `/api/v1/auth/register` 幂等补种，并在同一事务里 +1 版本、写一条 INSERT 历史，让其它节点由版本探测立即收敛；
+  已有行（含管控端改过的值）一律不覆盖。因此存量库**重启一次新版本服务即可自动出现该配置项**，
+  管控台「通用配置 → 鉴权与安全」默认展开，页面顶部还有定位入口与缺行告警。
+- 手工脚本 `external_docs/sql/20261115/auth_permit_all_setting.sql` 仍保留，用于「暂不重启服务、需要立即补齐」的场景
+  （幂等，含 INSERT 历史 + 版本 +1，约 15s 内各节点收敛）；全新库跑 `all_tables.sql`、verify profile 由 V16 自动补齐。
+  ⚠️ 服务未重启且脚本也没跑时，配置表缺行 + yml 兜底为空 = **零豁免，匿名注册接口也会被拦**；
+  已登录用户不受影响（所有请求都带 token），补齐后无需重启即恢复。
+
+**客户端隔离**：`security.auth.console-client-ids` 登记管控端 client（默认 `dsh-manager-console`）。用户 / 角色 / 权限管理接口只接受管控端 token；桌面客户端（如 `wall-harness-desk`）没有管理员概念，只能 `GET /api/v1/users/me` 查看自己、`POST /api/v1/users/update/{自己 sub}` 修改自己，列出 / 查询 / 删除他人一律 `40301`。IdP 侧同时拒绝 ADMIN 角色账号登录非管控端 client（配置项 `dsh.oidc.console-only-roles`）。
+
+> 历史说明：早期版本的「静态共享 Token + `/api/v1/auth/login` 密码登录」已整体下线，相关配置类与接口均已删除。`external_docs/` 下的历史设计/测试文档有归档标注，请勿照抄其中的鉴权示例；其中「`/api/v1/admin/**` 不在保护范围」的描述同样已失效。
 
 ## 客户端状态上报接口
 
 ```
 POST /api/v1/client/session/report
 Content-Type: application/json
-Authorization: Bearer <共享token>
+Authorization: Bearer <access_token>
 ```
 
 统一返回：`{"code":0,"message":"success","data":null}`（非 0 为失败）。
@@ -123,7 +149,7 @@ Authorization: Bearer <共享token>
 
 ## 查询/统计接口
 
-所有查询挂 `/api/v1/client/**`，复用共享 Token 鉴权；分页参数 `page`（默认 1）/`size`（默认 20，上限 100）。
+所有查询挂 `/api/v1/client/**`，统一走 OIDC Bearer 鉴权（AuthFilter 默认全验证）；分页参数 `page`（默认 1）/`size`（默认 20，上限 100）。
 
 | 接口 | 说明 |
 | --- | --- |

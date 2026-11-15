@@ -54,6 +54,10 @@ const sliderValue = computed({
     <el-option v-for="opt in schema.options ?? []" :key="opt.value" :label="opt.label" :value="opt.value" />
   </el-select>
 
+  <!-- 多行清单类配置（如鉴权放行路径）：允许逗号 / 分号 / 换行分隔，后端按同一规则解析 -->
+  <el-input v-else-if="schema.valueType === 'textarea'" v-model="textValue" type="textarea"
+            :rows="3" class="dc-textarea" maxlength="100" show-word-limit resize="vertical" />
+
   <el-input v-else v-model="textValue" style="width: 320px" maxlength="100" show-word-limit />
 </template>
 
@@ -65,4 +69,6 @@ const sliderValue = computed({
   border: 1px solid #dcdfe6;
 }
 .dc-hue-value { width: 36px; flex: none; font-size: 13px; color: #606266; }
+.dc-textarea { width: 100%; max-width: 560px; }
+.dc-textarea :deep(.el-textarea__inner) { line-height: 1.7; }
 </style>

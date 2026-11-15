@@ -10,6 +10,8 @@
 #   - 运行前请注入 access_token（由管控台 SPA / 桌面端 PKCE 流程换取）：
 #       DSH_ACCESS_TOKEN=<你的 access_token> ./verify_local.sh
 #   - 也可复用 DSH_OIDC_BOOTSTRAP_PASSWORD 配合 dsh-oidc-sso/scripts 下的自检脚本取 token。
+#   - AuthFilter 已改为「默认全验证」：除 security.auth.permit-all-paths 配置的路径外，
+#     所有接口（含 admin 类）都必须带 token；匿名注册是默认的唯一豁免。
 #
 # 可选 DB 落库检查（需本地有 mysql 客户端且知道密码）：
 #   MYSQL_PW="$DSH_DB_PASSWORD" ./verify_local.sh
@@ -55,6 +57,12 @@ json_field() {
   printf '%s' "$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -1
 }
 
+# 取 JSON 中某个数字字段的值（业务码 code）：鉴权失败是 HTTP 200 + code 40101，
+# 只看状态码会误判为成功，因此凡走鉴权的接口都要同时校验业务码。
+json_number() {
+  printf '%s' "$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" | head -1
+}
+
 # 取 HTTP 状态码 + body：将 body 写入第二个参数名的文件
 http_post() {
   # $1=url $2=body $3=token-or-empty ; 输出 status 到全局 HTTP_STATUS，body 到全局 HTTP_BODY
@@ -88,26 +96,28 @@ fi
 info "已载入 OIDC access_token（len=${#TOKEN}）"
 
 echo
-echo "================ 1) 埋点配置（admin，免 token） ================"
-http_post "$BASE_URL/api/v1/admin/track-config/list" '{}' ""
-if [ "$HTTP_STATUS" = "200" ]; then
-  ok "track-config/list HTTP=$HTTP_STATUS"
+echo "================ 1) 埋点配置（admin，需 token） ================"
+http_post "$BASE_URL/api/v1/admin/track-config/list" '{}' "$TOKEN"
+code=$(json_number "$HTTP_BODY" code)
+if [ "$HTTP_STATUS" = "200" ] && [ "$code" = "0" ]; then
+  ok "track-config/list HTTP=$HTTP_STATUS code=$code"
 else
-  bad "track-config/list HTTP=$HTTP_STATUS body=$HTTP_BODY"
+  bad "track-config/list HTTP=$HTTP_STATUS code=$code body=$HTTP_BODY"
 fi
 
 echo
-echo "================ 2) 限流兜底设置（admin，免 token） ================"
-http_post "$BASE_URL/api/v1/admin/rate-limit/setting/get" '{}' ""
-if [ "$HTTP_STATUS" = "200" ]; then
+echo "================ 2) 限流兜底设置（admin，需 token） ================"
+http_post "$BASE_URL/api/v1/admin/rate-limit/setting/get" '{}' "$TOKEN"
+code=$(json_number "$HTTP_BODY" code)
+if [ "$HTTP_STATUS" = "200" ] && [ "$code" = "0" ]; then
   fb=$(json_field "$HTTP_BODY" fallback)
   if [ "$fb" = "DB" ] || [ -n "$fb" ]; then
-    ok "rate-limit/setting/get HTTP=$HTTP_STATUS fallback=$fb"
+    ok "rate-limit/setting/get HTTP=$HTTP_STATUS code=$code fallback=$fb"
   else
     bad "rate-limit/setting/get HTTP=$HTTP_STATUS 未识别 fallback，body=$HTTP_BODY"
   fi
 else
-  bad "rate-limit/setting/get HTTP=$HTTP_STATUS body=$HTTP_BODY"
+  bad "rate-limit/setting/get HTTP=$HTTP_STATUS code=$code body=$HTTP_BODY"
 fi
 
 echo

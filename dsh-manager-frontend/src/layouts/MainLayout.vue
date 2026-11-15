@@ -74,6 +74,8 @@ const groups: MenuGroup[] = [
       { path: '/general-config', label: '通用配置', icon: markRaw(Setting) },
       { path: '/rate-limit-config', label: '限流配置', icon: markRaw(Timer) },
       { path: '/track-config', label: '埋点配置', icon: markRaw(Aim) },
+      // 所有登录用户都能进入（普通用户可查看/修改自己的资料），页面内部按权限点分 tab
+      { path: '/users', label: '用户与权限', icon: markRaw(UserFilled) },
     ],
   },
 ]

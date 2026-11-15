@@ -61,13 +61,17 @@ declare module 'vue' {
     ElUpload: typeof import('element-plus/es')['ElUpload']
     FeedbackDialog: typeof import('./src/components/feedback/FeedbackDialog.vue')['default']
     IpTag: typeof import('./src/components/IpTag.vue')['default']
+    PermissionTab: typeof import('./src/components/user/PermissionTab.vue')['default']
+    ProfileTab: typeof import('./src/components/user/ProfileTab.vue')['default']
     ReleaseEditDialog: typeof import('./src/components/release/ReleaseEditDialog.vue')['default']
     ReleaseTimeline: typeof import('./src/components/release/ReleaseTimeline.vue')['default']
+    RoleTab: typeof import('./src/components/user/RoleTab.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     StarRating: typeof import('./src/components/StarRating.vue')['default']
     StatusTag: typeof import('./src/components/StatusTag.vue')['default']
     TimerangePicker: typeof import('./src/components/TimerangePicker.vue')['default']
+    UserListTab: typeof import('./src/components/user/UserListTab.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']
