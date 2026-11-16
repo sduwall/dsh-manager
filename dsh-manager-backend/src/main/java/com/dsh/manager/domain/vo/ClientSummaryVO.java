@@ -15,8 +15,15 @@ import java.time.LocalDateTime;
 @Data
 public class ClientSummaryVO {
 
-    /** 客户端标识（本机 MAC 或持久化设备 ID） */
+    /** 客户端标识（优先物理网卡 MAC，取不到时回退持久化设备 ID） */
     private String clientId;
+
+    /**
+     * 客户端 MAC 地址（仅作展示辅助信息，可能为空）。
+     *
+     * <p>不参与分组与唯一键：MAC 可能因网卡切换变化，clientId 才是快照唯一键前导列。
+     */
+    private String clientMac;
 
     /** 最近一次上报的客户端 IP */
     private String clientIp;

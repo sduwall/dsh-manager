@@ -160,7 +160,7 @@ onMounted(async () => {
     <div class="client-usage-toolbar">
       <el-input
         v-model="keyword"
-        placeholder="搜索客户端 ID / IP / 环境 / 用户"
+        placeholder="搜索客户端 ID / 设备 / IP / 环境 / 用户"
         clearable
         style="width: 240px"
         @keyup.enter="loadClients(1)"
@@ -194,6 +194,11 @@ onMounted(async () => {
           @current-change="selectClient"
         >
           <el-table-column prop="clientId" label="客户端 ID" min-width="200" />
+          <el-table-column label="设备" min-width="150">
+            <template #default="{ row }">
+              <span class="mono cell-wrap">{{ row.clientMac || '—' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="clientIp" label="IP" min-width="130" />
           <el-table-column label="环境" min-width="110">
             <template #default="{ row }">
@@ -219,6 +224,10 @@ onMounted(async () => {
           <div class="summary-item">
             <span class="summary-label">当前客户端</span>
             <span class="summary-value mono">{{ selectedClient?.clientId ?? '—' }}</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">设备</span>
+            <span class="summary-value mono">{{ selectedClient?.clientMac || '—' }}</span>
           </div>
           <div class="summary-item">
             <span class="summary-label">IP</span>

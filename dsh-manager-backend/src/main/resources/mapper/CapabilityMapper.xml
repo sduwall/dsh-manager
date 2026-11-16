@@ -466,10 +466,10 @@
                 <when test="capKind == 'SKILL'">tbl_skill_client_usage</when>
                 <otherwise>tbl_plugin_client_usage</otherwise>
             </choose>
-            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, is_used, is_called, last_active_time, create_time, update_time)
+            (cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_mac, client_ip, profile, is_used, is_called, last_active_time, create_time, update_time)
         VALUES (#{capCode},
             #{capVersion},
-            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp}, #{d.profile},
+            COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, COALESCE(#{d.clientMac}, ''), #{d.clientIp}, #{d.profile},
             CASE #{flag} WHEN 'used' THEN 1 ELSE 0 END,
             CASE #{flag} WHEN 'called' THEN 1 ELSE 0 END,
             NOW(), NOW(), NOW())
@@ -479,6 +479,7 @@
             user_id = VALUES(user_id),
             user_name = VALUES(user_name),
             client_ip = VALUES(client_ip),
+            client_mac = CASE WHEN VALUES(client_mac) = '' THEN client_mac ELSE VALUES(client_mac) END,
             is_used = CASE #{flag} WHEN 'used' THEN 1 ELSE is_used END,
             is_called = CASE #{flag} WHEN 'called' THEN 1 ELSE is_called END,
             last_active_time = NOW(),
@@ -504,6 +505,67 @@
             <foreach collection="capCodes" item="c" open="(" separator="," close=")">#{c}</foreach>
         </if>
     </update>
+
+    <!-- 历史 clientId（MAC 或 dev- 设备 ID）→ 当前 clientId 的存量合并。
+         INSERT ... SELECT ... ON DUPLICATE KEY UPDATE 可同时处理两种情况：
+         ① 新客户端已有同 (clientId, profile, capCode) 行 → 只补齐 MAC / IP / 活跃时间，不造重复行；
+         ② 能力只在历史客户端出现 → 原样迁入新 clientId，保住历史快照链。
+         合并完成后由 deleteLegacyClientUsage 删除旧 MAC 行。 -->
+    <insert id="mergeLegacyClientUsage">
+        INSERT INTO
+            <choose>
+                <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose>
+            (cap_code, cap_version, tenant_id, user_id, user_name,
+             client_id, client_mac, client_ip, profile,
+             is_used, is_called, last_active_time, create_time, update_time)
+        SELECT s.cap_code, s.cap_version, s.tenant_id, s.user_id, s.user_name,
+               #{newClientId}, #{clientMac}, s.client_ip, s.profile,
+               s.is_used, s.is_called, s.last_active_time, s.create_time, NOW()
+        FROM
+            <choose>
+                <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose> s
+        WHERE s.client_id = #{legacyClientId}
+        ON DUPLICATE KEY UPDATE
+            cap_version = COALESCE(VALUES(cap_version),
+                <choose>
+                    <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                    <otherwise>tbl_plugin_client_usage</otherwise>
+                </choose>.cap_version),
+            tenant_id = VALUES(tenant_id),
+            user_id = VALUES(user_id),
+            user_name = VALUES(user_name),
+            client_mac = CASE WHEN VALUES(client_mac) = '' THEN
+                <choose>
+                    <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                    <otherwise>tbl_plugin_client_usage</otherwise>
+                </choose>.client_mac ELSE VALUES(client_mac) END,
+            client_ip = VALUES(client_ip),
+            last_active_time = CASE
+                WHEN VALUES(last_active_time) &gt;
+                    <choose>
+                        <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                        <otherwise>tbl_plugin_client_usage</otherwise>
+                    </choose>.last_active_time THEN VALUES(last_active_time)
+                ELSE
+                    <choose>
+                        <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                        <otherwise>tbl_plugin_client_usage</otherwise>
+                    </choose>.last_active_time END,
+            update_time = NOW()
+    </insert>
+
+    <delete id="deleteLegacyClientUsage">
+        DELETE FROM
+            <choose>
+                <when test="kind == 'SKILL'">tbl_skill_client_usage</when>
+                <otherwise>tbl_plugin_client_usage</otherwise>
+            </choose>
+        WHERE client_id = #{legacyClientId}
+    </delete>
 
     <!-- 埋点链路维护客户端在用/调用快照（显式 value，支持卸载置 0）。
          uk_client_cap (client_id, profile, cap_code) 命中则更新对应 flag，未命中则插入。
@@ -545,6 +607,7 @@
                u.profile AS profile,
                u.user_id AS userId,
                u.user_name AS userName,
+               u.client_mac AS clientMac,
                u.is_used AS isUsed,
                u.is_called AS isCalled,
                u.last_active_time AS lastActiveTime
@@ -561,6 +624,7 @@
                u.profile AS profile,
                u.user_id AS userId,
                u.user_name AS userName,
+               u.client_mac AS clientMac,
                u.is_used AS isUsed,
                u.is_called AS isCalled,
                u.last_active_time AS lastActiveTime
@@ -580,20 +644,22 @@
         SELECT u.client_id AS clientId,
                u.profile AS profile,
                MAX(u.client_ip) AS clientIp,
+               MAX(u.client_mac) AS clientMac,
                MAX(u.user_id) AS userId,
                MAX(u.user_name) AS userName,
                SUM(CASE WHEN u.is_used = 1 THEN 1 ELSE 0 END) AS usedCount,
                SUM(CASE WHEN u.is_called = 1 THEN 1 ELSE 0 END) AS calledCount,
                MAX(u.last_active_time) AS lastActiveTime
         FROM (
-            SELECT client_id, client_ip, profile, user_id, user_name, is_used, is_called, last_active_time FROM tbl_plugin_client_usage
+            SELECT client_id, client_ip, client_mac, profile, user_id, user_name, is_used, is_called, last_active_time FROM tbl_plugin_client_usage
             UNION ALL
-            SELECT client_id, client_ip, profile, user_id, user_name, is_used, is_called, last_active_time FROM tbl_skill_client_usage
+            SELECT client_id, client_ip, client_mac, profile, user_id, user_name, is_used, is_called, last_active_time FROM tbl_skill_client_usage
         ) u
         WHERE 1 = 1
         <if test="keyword != null and keyword != ''">
             AND (u.client_id LIKE CONCAT('%', #{keyword}, '%')
                  OR u.client_ip LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.client_mac LIKE CONCAT('%', #{keyword}, '%')
                  OR u.profile LIKE CONCAT('%', #{keyword}, '%')
                  OR u.user_name LIKE CONCAT('%', #{keyword}, '%'))
         </if>
@@ -609,14 +675,15 @@
         SELECT COUNT(*) FROM (
             SELECT u.client_id
             FROM (
-                SELECT client_id, client_ip, profile, user_name FROM tbl_plugin_client_usage
+                SELECT client_id, client_ip, client_mac, profile, user_name FROM tbl_plugin_client_usage
                 UNION ALL
-                SELECT client_id, client_ip, profile, user_name FROM tbl_skill_client_usage
+                SELECT client_id, client_ip, client_mac, profile, user_name FROM tbl_skill_client_usage
             ) u
             WHERE 1 = 1
             <if test="keyword != null and keyword != ''">
                 AND (u.client_id LIKE CONCAT('%', #{keyword}, '%')
                      OR u.client_ip LIKE CONCAT('%', #{keyword}, '%')
+                     OR u.client_mac LIKE CONCAT('%', #{keyword}, '%')
                      OR u.profile LIKE CONCAT('%', #{keyword}, '%')
                      OR u.user_name LIKE CONCAT('%', #{keyword}, '%'))
             </if>

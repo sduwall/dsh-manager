@@ -187,6 +187,24 @@ public interface CapabilityMapper {
                               @Param("flag") String flag,
                               @Param("kind") String kind);
 
+    /**
+     * 把历史 clientId（MAC 或 dev- 设备 ID）的快照合并到当前 clientId。
+     *
+     * <p>用 INSERT ... SELECT ... ON DUPLICATE KEY UPDATE 处理唯一键冲突：
+     * 同一 (clientId, profile, capCode) 在新旧客户端都存在时只保留一行，
+     * 其余只在历史客户端出现的能力则原样迁入，避免「在用能力」断链。
+     *
+     * @param kind PLUGIN / SKILL，决定写入插件还是技能快照表
+     */
+    int mergeLegacyClientUsage(@Param("legacyClientId") String legacyClientId,
+                               @Param("newClientId") String newClientId,
+                               @Param("clientMac") String clientMac,
+                               @Param("kind") String kind);
+
+    /** 合并完成后删除历史 MAC clientId 的旧行，避免管控端继续显示成另一台客户端。 */
+    int deleteLegacyClientUsage(@Param("legacyClientId") String legacyClientId,
+                                @Param("kind") String kind);
+
     /** 埋点链路维护客户端在用 / 调用快照（显式 value，支持卸载置 0）。 */
     void upsertClientUsageValue(@Param("capCode") String capCode,
                                @Param("capKind") String capKind,

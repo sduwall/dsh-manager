@@ -2,6 +2,7 @@ package com.dsh.manager.service.capability;
 
 import com.dsh.manager.domain.dto.CapabilityDetailQuery;
 import com.dsh.manager.domain.dto.CapabilityFilter;
+import com.dsh.manager.domain.dto.CapabilityUsageUpload;
 import com.dsh.manager.domain.vo.CapabilityInstalledAggVO;
 import com.dsh.manager.domain.vo.CapabilityDailyAggVO;
 import com.dsh.manager.domain.vo.CapabilityDetailInfoVO;
@@ -28,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -426,5 +428,53 @@ class CapabilityServiceTest {
         verify(mapper).selectDetailPage(eq("PLUGIN"), isNull(), isNull(),
                 any(LocalDate.class), any(LocalDate.class),
                 eq("useRatio"), eq("desc"), eq(0), eq(20), isNull());
+    }
+
+    private static CapabilityUsageUpload usageUpload(String clientId, String clientMac) {
+        return usageUpload(clientId, clientMac, null);
+    }
+
+    private static CapabilityUsageUpload usageUpload(String clientId, String clientMac, String deviceId) {
+        CapabilityUsageUpload d = new CapabilityUsageUpload();
+        d.setClientId(clientId);
+        d.setClientMac(clientMac);
+        d.setDeviceId(deviceId);
+        d.setClientIp("172.24.224.1");
+        d.setProfile("web");
+        return d;
+    }
+
+    @Test
+    void uploadUsage_新设备ID携带MAC时合并历史MAC快照() {
+        service.uploadUsage(usageUpload("dev-device-001", "00:15:5D:C1:7E:03"), false);
+
+        verify(mapper).mergeLegacyClientUsage("00:15:5D:C1:7E:03", "dev-device-001",
+                "00:15:5D:C1:7E:03", "PLUGIN");
+        verify(mapper).deleteLegacyClientUsage("00:15:5D:C1:7E:03", "PLUGIN");
+        verify(mapper).mergeLegacyClientUsage("00:15:5D:C1:7E:03", "dev-device-001",
+                "00:15:5D:C1:7E:03", "SKILL");
+        verify(mapper).deleteLegacyClientUsage("00:15:5D:C1:7E:03", "SKILL");
+    }
+
+    @Test
+    void uploadUsage_MAC主标识携带deviceId时合并历史设备ID快照() {
+        service.uploadUsage(usageUpload("8C:17:59:4C:D7:1D", "8C:17:59:4C:D7:1D",
+                "dev-device-001"), false);
+
+        verify(mapper).mergeLegacyClientUsage("dev-device-001", "8C:17:59:4C:D7:1D",
+                "8C:17:59:4C:D7:1D", "PLUGIN");
+        verify(mapper).deleteLegacyClientUsage("dev-device-001", "PLUGIN");
+        verify(mapper).mergeLegacyClientUsage("dev-device-001", "8C:17:59:4C:D7:1D",
+                "8C:17:59:4C:D7:1D", "SKILL");
+        verify(mapper).deleteLegacyClientUsage("dev-device-001", "SKILL");
+    }
+
+    @Test
+    void uploadUsage_缺少旧标识时不迁移() {
+        service.uploadUsage(usageUpload("dev-device-001", null), false);
+        service.uploadUsage(usageUpload("00:15:5D:C1:7E:03", "00:15:5D:C1:7E:03"), false);
+
+        verify(mapper, never()).mergeLegacyClientUsage(any(), any(), any(), any());
+        verify(mapper, never()).deleteLegacyClientUsage(any(), any());
     }
 }

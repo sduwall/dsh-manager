@@ -18,8 +18,29 @@ import java.util.List;
 @Data
 public class CapabilityUsageUpload {
 
-    /** 客户端/机器标识（必填） */
+    /**
+     * 客户端/机器标识（必填）：物理网卡 MAC 优先，取不到时回退持久化设备 ID。
+     *
+     * <p>历史口径就是 MAC，因此继续以 MAC 作为 clientId；为避免 WSL/Hyper-V、VPN、
+     * 蓝牙等虚拟网卡导致标识漂移，桌面端会先过滤虚拟网卡再选物理网卡。
+     */
     private String clientId;
+
+    /**
+     * 客户端 MAC 地址（选填，管控端「设备」列展示用）。
+     *
+     * <p>不参与任何唯一键。正常上报时与 clientId 一致；clientId 回退成设备 ID 的
+     * 极端情况下，它仍然能告诉管控端这是哪张网卡。
+     */
+    private String clientMac;
+
+    /**
+     * 持久化设备 ID（选填，仅用于历史数据迁移）。
+     *
+     * <p>clientId 曾短暂改用 dev- 开头的持久化设备 ID。改回 MAC 后，客户端继续上报
+     * 这个值，服务端据此把历史 dev- 行合并回当前 MAC，避免同一台机器留下两行。
+     */
+    private String deviceId;
 
     /** 客户端 IP（必填） */
     private String clientIp;

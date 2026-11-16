@@ -35,6 +35,9 @@ public class ClientUsageItemVO {
     /** 上报该快照的用户名称（旧数据可能为 null） */
     private String userName;
 
+    /** 客户端 MAC 地址（仅作展示辅助信息，可能为空） */
+    private String clientMac;
+
     /** 当前是否在使用（已装 / 启用），1=是 0=否 */
     private Integer isUsed;
 

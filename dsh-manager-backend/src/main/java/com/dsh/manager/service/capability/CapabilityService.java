@@ -516,6 +516,9 @@ public class CapabilityService {
         // 否则切换 Profile 上报会把另一环境的在用状态误清。老客户端不传时归为空串。
         String profile = nullToEmpty(d.getProfile());
         d.setProfile(profile);
+        // clientId 口径在 MAC / dev- 设备 ID 之间切换过，首次带旧标识上报时合并快照，
+        // 否则同一台机器会在管控端同时出现「旧 clientId」和「新 clientId」两行。
+        migrateLegacyClientIfNeeded(d);
         List<String> pluginCodes = new ArrayList<>();
         List<String> skillCodes = new ArrayList<>();
         if (d.getItems() != null) {
@@ -593,6 +596,57 @@ public class CapabilityService {
     /** 环境名空白视为空串「未指定」；profile 列 NOT NULL，且唯一键不能出现 NULL。 */
     private static String nullToEmpty(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    /**
+     * 合并历史 clientId 到当前 clientId。
+     *
+     * <p>两种方向都支持，且都要求「旧标识由客户端显式给出」，避免按 IP / 用户猜：
+     * <ol>
+     *   <li>clientId 是 dev- 设备 ID、clientMac 是标准 MAC：合并历史 MAC → 设备 ID
+     *       （短暂切到设备 ID 的那批客户端）；</li>
+     *   <li>clientId 是标准 MAC、deviceId 是 dev- 设备 ID：合并历史设备 ID → MAC
+     *       （改回物理 MAC 后的当前口径）。</li>
+     * </ol>
+     * 两个标识都不带时绝不迁移，旧客户端行为完全不变。
+     */
+    private void migrateLegacyClientIfNeeded(CapabilityUsageUpload d) {
+        String current = trimToNull(d.getClientId());
+        String mac = trimToNull(d.getClientMac());
+        String deviceId = trimToNull(d.getDeviceId());
+        if (current == null) {
+            return;
+        }
+        String legacy;
+        if (!looksLikeMac(current) && looksLikeMac(mac) && !current.equalsIgnoreCase(mac)) {
+            legacy = mac;
+        } else if (looksLikeMac(current) && deviceId != null
+                && deviceId.startsWith("dev-") && !deviceId.equalsIgnoreCase(current)) {
+            legacy = deviceId;
+        } else {
+            return;
+        }
+        String newMac = looksLikeMac(current) ? current : mac;
+        mapper.mergeLegacyClientUsage(legacy, current, newMac, "PLUGIN");
+        mapper.deleteLegacyClientUsage(legacy, "PLUGIN");
+        mapper.mergeLegacyClientUsage(legacy, current, newMac, "SKILL");
+        mapper.deleteLegacyClientUsage(legacy, "SKILL");
+    }
+
+    /** 标准冒号分隔 6 段 MAC（不区分大小写）；只有这种历史值才允许被迁移。 */
+    private static boolean looksLikeMac(String value) {
+        if (value == null || value.length() != 17) {
+            return false;
+        }
+        for (int i = 0; i < 17; i++) {
+            char c = value.charAt(i);
+            if (i % 3 == 2) {
+                if (c != ':') return false;
+            } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String validateClient(String clientId, String clientIp) {
