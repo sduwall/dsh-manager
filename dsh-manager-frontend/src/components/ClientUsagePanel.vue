@@ -63,11 +63,23 @@ function profileLabel(row: ProfileLike | null) {
   return row?.profile?.trim() || '未指定'
 }
 
-function userLabel(row: UserLike | null) {
+/** 表格单元格只显示用户名，完整 ID 放到悬浮提示里，避免长串把列撑得换行。 */
+function userDisplayName(row: UserLike | null) {
+  const name = row?.userName?.trim()
+  return name || row?.userId?.trim() || '—'
+}
+
+/** 悬浮提示：仅在「显示名 ≠ 用户 ID」且两者都存在时展示完整身份。 */
+function userTooltip(row: UserLike | null) {
   const name = row?.userName?.trim()
   const id = row?.userId?.trim()
-  if (name && id && name !== id) return `${name}（${id}）`
-  return name || id || '—'
+  return name && id && name !== id ? `${name}（${id}）` : ''
+}
+
+/** 详情信息条空间充足，仍保留「用户名（完整 ID）」的可追溯形式。 */
+function userLabel(row: UserLike | null) {
+  const tooltip = userTooltip(row)
+  return tooltip || userDisplayName(row)
 }
 
 /**
@@ -160,7 +172,7 @@ onMounted(async () => {
     <div class="client-usage-toolbar">
       <el-input
         v-model="keyword"
-        placeholder="搜索客户端 ID / 设备 / IP / 环境 / 用户"
+        placeholder="搜索客户端 ID / IP / 环境 / 用户"
         clearable
         style="width: 240px"
         @keyup.enter="loadClients(1)"
@@ -194,11 +206,6 @@ onMounted(async () => {
           @current-change="selectClient"
         >
           <el-table-column prop="clientId" label="客户端 ID" min-width="200" />
-          <el-table-column label="设备" min-width="150">
-            <template #default="{ row }">
-              <span class="mono cell-wrap">{{ row.clientMac || '—' }}</span>
-            </template>
-          </el-table-column>
           <el-table-column prop="clientIp" label="IP" min-width="130" />
           <el-table-column label="环境" min-width="110">
             <template #default="{ row }">
@@ -208,7 +215,11 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <el-table-column label="用户" min-width="150">
-            <template #default="{ row }"><span class="cell-wrap">{{ userLabel(row) }}</span></template>
+            <template #default="{ row }">
+              <el-tooltip :content="userTooltip(row)" placement="top" :disabled="!userTooltip(row)">
+                <span class="cell-wrap" :class="{ 'has-user-tip': !!userTooltip(row) }">{{ userDisplayName(row) }}</span>
+              </el-tooltip>
+            </template>
           </el-table-column>
           <el-table-column prop="usedCount" label="在用能力" width="100" align="center" />
           <el-table-column prop="calledCount" label="调用中" width="100" align="center" />
@@ -224,10 +235,6 @@ onMounted(async () => {
           <div class="summary-item">
             <span class="summary-label">当前客户端</span>
             <span class="summary-value mono">{{ selectedClient?.clientId ?? '—' }}</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">设备</span>
-            <span class="summary-value mono">{{ selectedClient?.clientMac || '—' }}</span>
           </div>
           <div class="summary-item">
             <span class="summary-label">IP</span>
@@ -293,7 +300,11 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <el-table-column label="用户" min-width="140">
-            <template #default="{ row }"><span class="cell-wrap">{{ userLabel(usageContext(row)) }}</span></template>
+            <template #default="{ row }">
+              <el-tooltip :content="userTooltip(usageContext(row))" placement="top" :disabled="!userTooltip(usageContext(row))">
+                <span class="cell-wrap" :class="{ 'has-user-tip': !!userTooltip(usageContext(row)) }">{{ userDisplayName(usageContext(row)) }}</span>
+              </el-tooltip>
+            </template>
           </el-table-column>
           <el-table-column label="在用" width="66" align="center">
             <template #default="{ row }">
@@ -434,13 +445,16 @@ onMounted(async () => {
   white-space: normal;
   word-break: break-all;
 }
-/* 环境 / 用户列允许换行，长用户 ID 不被省略号截断 */
+/* 长标识（客户端 ID / 用户名）允许换行，不被省略号硬截断 */
 .cell-wrap {
   display: inline-block;
   max-width: 100%;
   white-space: normal;
   word-break: break-all;
   line-height: 1.45;
+}
+.has-user-tip {
+  cursor: help;
 }
 .client-detail-pager {
   display: flex;
