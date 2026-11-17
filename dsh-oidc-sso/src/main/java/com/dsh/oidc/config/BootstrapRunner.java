@@ -41,6 +41,8 @@ public class BootstrapRunner {
     private static final String ROLE_SYSTEM_CONFIG = "SYSTEM_CONFIG";
     /** 反馈管理员：管控端提交、查看全部反馈与流转状态。 */
     private static final String ROLE_FEEDBACK_MANAGER = "FEEDBACK_MANAGER";
+    /** 配方管理员：维护客户端配方广场目录。 */
+    private static final String ROLE_RECIPE_MANAGER = "RECIPE_MANAGER";
     private static final List<String> USER_PERMISSIONS = List.of(
             "user:register", "user:read:self", "user:update:self");
     private static final List<String> RELEASE_TRACK_PERMISSIONS = List.of(
@@ -51,6 +53,8 @@ public class BootstrapRunner {
             "general-config:manage", "rate-limit:manage", "track-config:manage");
     private static final List<String> FEEDBACK_MANAGER_PERMISSIONS = List.of(
             "feedback:manage");
+    private static final List<String> RECIPE_MANAGER_PERMISSIONS = List.of(
+            "recipe:manage");
 
     @EventListener(ApplicationReadyEvent.class)
     public void initialize() throws Exception {
@@ -64,6 +68,8 @@ public class BootstrapRunner {
         backfillAdminBusinessRoles();
         // 反馈管理权限默认授予管理员（普通用户只看自己的反馈，不能提交/流转）。
         backfillFeedbackManagerForAdmins();
+        // 配方管理权限默认授予管理员。
+        backfillRecipeManagerForAdmins();
     }
 
     private void seedBootstrapAdmin() throws GeneralSecurityException {
@@ -120,6 +126,13 @@ public class BootstrapRunner {
         }
     }
 
+    /** 管理员默认具备配方管理角色；INSERT IGNORE 不覆盖手工增删。 */
+    private void backfillRecipeManagerForAdmins() {
+        for (String sub : repository.listSubsByRole(ROLE_ADMIN)) {
+            repository.insertUserRoleIfAbsent(sub, ROLE_RECIPE_MANAGER);
+        }
+    }
+
     /**
      * 内置角色的默认权限映射：只在「该角色尚无任何权限」时初始化。
      * 管理员后续手工增删角色权限属于配置，服务重启不会被重新覆盖。
@@ -166,6 +179,13 @@ public class BootstrapRunner {
             for (String code : FEEDBACK_MANAGER_PERMISSIONS) {
                 if (codes.contains(code)) {
                     repository.insertRolePermissionIfAbsent(ROLE_FEEDBACK_MANAGER, code);
+                }
+            }
+        }
+        if (repository.countRolePermissions(ROLE_RECIPE_MANAGER) == 0) {
+            for (String code : RECIPE_MANAGER_PERMISSIONS) {
+                if (codes.contains(code)) {
+                    repository.insertRolePermissionIfAbsent(ROLE_RECIPE_MANAGER, code);
                 }
             }
         }

@@ -597,6 +597,28 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_catalog` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件/技能/Recipe 市场目录（运营可维护，服务端不自动改）';
 
 -- ---------------------------------------------------------------------
+-- tbl_recipe（客户端「配方广场」目录：一个配方 = 建议 profile 名 + N 个包 + 中英双语）
+-- 与单包目录 tbl_plugin_catalog 分表：配方是 profile 模板，结构是 bundles 数组而非单个 installSpec。
+-- 客户端只读上架项；管控端 recipe:manage 权限维护。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_recipe` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `recipe_code` varchar(64) NOT NULL COMMENT '配方唯一码，如 web-workbench',
+  `title_zh` varchar(128) NOT NULL COMMENT '中文标题',
+  `title_en` varchar(128) NOT NULL COMMENT '英文标题',
+  `desc_zh` varchar(512) DEFAULT '' COMMENT '中文描述',
+  `desc_en` varchar(512) DEFAULT '' COMMENT '英文描述',
+  `suggested_profile` varchar(64) NOT NULL COMMENT '建议的 dsh profile 名（导入时可改）',
+  `bundles_json` text NOT NULL COMMENT '包规格 JSON 数组字符串，如 ["@scope/pkg@1.0.0"]',
+  `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
+  `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `create_time` datetime NOT NULL,
+  `update_time` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_recipe_code` (`recipe_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端配方广场目录（管控端维护，客户端只读上架项）';
+
+-- ---------------------------------------------------------------------
 -- tbl_plugin_setting（插件分发设置：源 registry 基址 / 本地存储根目录）
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_plugin_setting` (

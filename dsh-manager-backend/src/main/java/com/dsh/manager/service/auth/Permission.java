@@ -48,6 +48,8 @@ public final class Permission {
     public static final String RATE_LIMIT_MANAGE = "rate-limit:manage";
     /** 埋点配置菜单：进入埋点配置页。 */
     public static final String TRACK_CONFIG_MANAGE = "track-config:manage";
+    /** 配方市场管理：进入配方管理页并维护客户端配方广场目录。 */
+    public static final String RECIPE_MANAGE = "recipe:manage";
 
     /**
      * 用户反馈管理：管控端提交反馈、查看全部反馈、流转处理状态。
@@ -67,6 +69,8 @@ public final class Permission {
     public static final String ROLE_SYSTEM_CONFIG = "SYSTEM_CONFIG";
     /** 反馈管理员：管控端提交、查看全部反馈与流转状态。 */
     public static final String ROLE_FEEDBACK_MANAGER = "FEEDBACK_MANAGER";
+    /** 配方管理员：维护客户端配方广场目录。 */
+    public static final String ROLE_RECIPE_MANAGER = "RECIPE_MANAGER";
 
     private Permission() {
     }

@@ -132,7 +132,8 @@ INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is
 ('RELEASE_TRACK', '发版轨迹', '可查看并维护发版记录与客户端安装包', 1),
 ('RESOURCE_MANAGER', '资源分发管理员', '可进入模型管理与插件市场管理', 1),
 ('SYSTEM_CONFIG', '系统配置管理员', '可进入通用配置、限流配置与埋点配置', 1),
-('FEEDBACK_MANAGER', '反馈管理员', '可在管控端提交、查看全部反馈并流转处理状态', 1);
+('FEEDBACK_MANAGER', '反馈管理员', '可在管控端提交、查看全部反馈并流转处理状态', 1),
+('RECIPE_MANAGER', '配方管理员', '可在管控端维护客户端配方广场的配方目录', 1);
 
 INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
 ('user:register', '用户注册', '匿名或已登录用户创建新账号'),
@@ -153,7 +154,8 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 ('general-config:manage', '通用配置', '进入通用配置菜单并修改平台级配置'),
 ('rate-limit:manage', '限流配置', '进入限流配置菜单并调整限流规则'),
 ('track-config:manage', '埋点配置', '进入埋点配置菜单并维护埋点规则'),
-('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的');
+('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的'),
+('recipe:manage', '配方市场管理', '进入配方管理菜单并维护客户端配方广场目录');
 
 -- 存量账号的角色兜底不放 SQL：只对「完全没有角色」的账号补 USER，
 -- 由 BootstrapRunner.backfillUserRole() 在启动时执行，避免每次重跑把管理员

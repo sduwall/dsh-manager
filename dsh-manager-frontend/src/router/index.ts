@@ -108,6 +108,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '插件市场管理', permission: 'plugin:manage' },
       },
       {
+        path: 'recipes',
+        name: 'recipe-manage',
+        component: lazy(() => import('@/views/RecipeManage.vue')),
+        meta: { title: '配方管理', permission: 'recipe:manage' },
+      },
+      {
         path: 'feedback',
         name: 'feedback',
         component: lazy(() => import('@/views/FeedbackList.vue')),

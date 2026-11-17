@@ -61,6 +61,7 @@ const allGroups: MenuGroup[] = [
     entries: [
       { path: '/models', label: '模型管理', icon: markRaw(Cpu), permission: 'model:manage' },
       { path: '/plugins', label: '插件市场管理', icon: markRaw(Box), permission: 'plugin:manage' },
+      { path: '/recipes', label: '配方管理', icon: markRaw(Box), permission: 'recipe:manage' },
       { path: '/releases', label: '发版轨迹', icon: markRaw(Promotion), dot: true },
     ],
   },
