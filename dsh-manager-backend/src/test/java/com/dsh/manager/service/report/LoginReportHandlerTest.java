@@ -106,14 +106,17 @@ class LoginReportHandlerTest {
         stale.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 8, 30, 0));
         when(sessionService.findOtherOnlineSessions("client-001", session.getLoginTime()))
                 .thenReturn(java.util.List.of(stale));
-        when(sessionService.markTimeout(stale)).thenReturn(1);
+        when(sessionService.markSuperseded(stale)).thenReturn(1);
         when(onlineDurationResolver.resolveOnTimeout(stale, stale.getLastHeartbeatTime())).thenReturn(1800L);
 
         handler.handle(req());
 
-        verify(sessionService).markTimeout(stale);
-        verify(reportLogService).insertTimeoutLog("client-001", stale.getLoginTime(), 1L,
+        // 收敛旧会话按 SUPERSEDED（被新会话接续），不能记成异常 TIMEOUT
+        verify(sessionService).markSuperseded(stale);
+        verify(sessionService, never()).markTimeout(any());
+        verify(reportLogService).insertSupersededLog("client-001", stale.getLoginTime(), 1L,
                 stale.getLastHeartbeatTime(), 1800L);
+        verify(reportLogService, never()).insertTimeoutLog(any(), any(), any(), any(), any());
         verify(onlineZSetService).removeOnline("client-001", stale.getLoginTime());
         verify(sessionCacheService).evictSession("client-001", stale.getLoginTime());
     }
@@ -133,10 +136,11 @@ class LoginReportHandlerTest {
         stale.setLoginTime(LocalDateTime.of(2026, 8, 20, 8, 0, 0));
         when(sessionService.findOtherOnlineSessions("client-001", session.getLoginTime()))
                 .thenReturn(java.util.List.of(stale));
-        when(sessionService.markTimeout(stale)).thenReturn(0);
+        when(sessionService.markSuperseded(stale)).thenReturn(0);
 
         handler.handle(req());
 
+        verify(reportLogService, never()).insertSupersededLog(any(), any(), any(), any(), any());
         verify(reportLogService, never()).insertTimeoutLog(any(), any(), any(), any(), any());
         verify(onlineZSetService).removeOnline("client-001", stale.getLoginTime());
         verify(sessionCacheService).evictSession("client-001", stale.getLoginTime());

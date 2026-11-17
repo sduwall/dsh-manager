@@ -42,7 +42,7 @@ public class ClientSessionReport {
     private Long onlineDuration;
     private String exceptionInfo;
 
-    /** 会话状态：ONLINE/CLOSED/TIMEOUT（status 为内部保留字，列名加 dsh_ 前缀） */
+    /** 会话状态：ONLINE/CLOSED/TIMEOUT(异常超时)/SUPERSEDED(被新会话接续)（status 为内部保留字，列名加 dsh_ 前缀） */
     @TableField("dsh_status")
     private String status;
 

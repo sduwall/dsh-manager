@@ -7,11 +7,12 @@
  * - 版本管理：发布、编辑、下线、删除
  * - 新版本红点：进入本页即把最新版本标记为已读（状态存 localStorage，见 useReleaseUpdate）
  */
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import { deleteRelease, listReleases, offlineRelease, publishRelease } from '@/api/release'
 import { listAppPackageDownloadLogs } from '@/api/appPackage'
+import { useAuthStore } from '@/stores/auth'
 import type { AppPackageDownloadLog, ReleaseNote, ReleaseStatus } from '@/types/api'
 import { usePagination } from '@/composables/usePagination'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
@@ -44,6 +45,10 @@ const filters = reactive({
 
 const { hasUpdate, loadLatest, markRead } = useReleaseUpdate()
 
+const auth = useAuthStore()
+/** 发版记录写操作统一由 release:record:manage 控制；查询与展开对普通用户开放。 */
+const canManageRecords = computed(() => auth.can('release:record:manage'))
+
 const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePagination(async (p, s) => {
   loading.value = true
   try {
@@ -63,7 +68,7 @@ const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePa
   }
 })
 
-/** 安装包下载记录（折叠展示，进入页面即加载） */
+/** 安装包下载记录（进入页面即加载） */
 const downloadLogs = ref<AppPackageDownloadLog[]>([])
 const downloadLogsLoading = ref(false)
 
@@ -95,11 +100,6 @@ async function reloadAll(): Promise<void> {
 onMounted(() => {
   void reloadAll()
   void loadDownloadLogs()
-  window.addEventListener('workbuddy:refresh-page', onRefresh)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('workbuddy:refresh-page', onRefresh)
 })
 
 function onRefresh(): void {
@@ -125,11 +125,13 @@ function statusTag(status: ReleaseStatus): { label: string; type: 'success' | 'i
 }
 
 function openCreate(): void {
+  if (!canManageRecords.value) return
   editing.value = null
   editVisible.value = true
 }
 
 function onEdit(release: ReleaseNote): void {
+  if (!canManageRecords.value) return
   editing.value = release
   editVisible.value = true
 }
@@ -139,12 +141,14 @@ function onSaved(): void {
 }
 
 async function onPublish(release: ReleaseNote): Promise<void> {
+  if (!canManageRecords.value) return
   await publishRelease(release.id)
   ElMessage.success('发布成功')
   void reloadAll()
 }
 
 async function onOffline(release: ReleaseNote): Promise<void> {
+  if (!canManageRecords.value) return
   const confirmed = await ElMessageBox.confirm(
     `确认下线版本 v${release.version}？下线后客户端将不再看到该版本说明（可重新发布）。`,
     '下线确认',
@@ -158,6 +162,7 @@ async function onOffline(release: ReleaseNote): Promise<void> {
 }
 
 async function onDelete(release: ReleaseNote): Promise<void> {
+  if (!canManageRecords.value) return
   const confirmed = await ElMessageBox.confirm(
     `确认删除版本 v${release.version}？删除后不可恢复。`,
     '删除确认',
@@ -211,7 +216,7 @@ async function onDelete(release: ReleaseNote): Promise<void> {
               <el-radio-button value="table">表格</el-radio-button>
             </el-radio-group>
             <el-button size="small" :icon="Refresh" @click="onRefresh">刷新</el-button>
-            <el-button type="primary" :icon="Plus" @click="openCreate">发布新版本</el-button>
+            <el-button v-if="canManageRecords" type="primary" :icon="Plus" @click="openCreate">发布新版本</el-button>
           </div>
         </div>
       </template>
@@ -249,7 +254,7 @@ async function onDelete(release: ReleaseNote): Promise<void> {
           <el-table-column label="最近更新" min-width="170">
             <template #default="{ row }">{{ formatTime(row.updateTime) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="200" fixed="right">
+          <el-table-column v-if="canManageRecords" label="操作" width="200" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="onEdit(row)">编辑</el-button>
               <el-button v-if="row.status === 'PUBLISHED'" link type="warning" @click="onOffline(row)">下线</el-button>
@@ -260,7 +265,7 @@ async function onDelete(release: ReleaseNote): Promise<void> {
         </el-table>
       </template>
       <el-empty v-else description="没有符合条件的版本记录">
-        <el-button type="primary" :icon="Plus" @click="openCreate">发布新版本</el-button>
+        <el-button v-if="canManageRecords" type="primary" :icon="Plus" @click="openCreate">发布新版本</el-button>
       </el-empty>
 
       <el-pagination
@@ -279,36 +284,36 @@ async function onDelete(release: ReleaseNote): Promise<void> {
       </el-tab-pane>
       <el-tab-pane label="安装包" name="packages">
         <AppPackagePanel v-if="activeTab === 'packages'" @changed="loadDownloadLogs" />
-        <el-collapse v-if="activeTab === 'packages'" class="download-collapse">
-          <el-collapse-item title="安装包下载记录" name="download-logs">
-            <div class="download-toolbar">
-              <span class="download-count">共 {{ downloadLogs.length }} 条</span>
+        <el-card v-if="activeTab === 'packages'" class="page-card download-card">
+          <template #header>
+            <div class="download-header">
+              <span class="download-title">安装包下载记录（{{ downloadLogs.length }}）</span>
               <el-button size="small" :icon="Refresh" :loading="downloadLogsLoading" @click="loadDownloadLogs">
                 刷新
               </el-button>
             </div>
-            <el-table v-loading="downloadLogsLoading" :data="downloadLogs" border stripe size="small" max-height="360">
-              <el-table-column label="下载时间" min-width="170">
-                <template #default="{ row }">{{ formatTime(row.downloadTime) }}</template>
-              </el-table-column>
-              <el-table-column label="用户" min-width="120" show-overflow-tooltip>
-                <template #default="{ row }">{{ row.userName || row.userSub || '-' }}</template>
-              </el-table-column>
-              <el-table-column label="版本" width="100">
-                <template #default="{ row }">v{{ row.version }}</template>
-              </el-table-column>
-              <el-table-column label="平台 / 架构" width="140">
-                <template #default="{ row }">{{ row.os }} · {{ row.arch || '通用' }}</template>
-              </el-table-column>
-              <el-table-column prop="fileName" label="文件名" min-width="160" show-overflow-tooltip />
-              <el-table-column label="客户端 IP" width="140" show-overflow-tooltip>
-                <template #default="{ row }">{{ row.clientIp || '-' }}</template>
-              </el-table-column>
-              <el-table-column prop="userAgent" label="User-Agent" min-width="220" show-overflow-tooltip />
-            </el-table>
-            <el-empty v-if="!downloadLogsLoading && downloadLogs.length === 0" description="暂无下载记录" :image-size="80" />
-          </el-collapse-item>
-        </el-collapse>
+          </template>
+          <el-table v-loading="downloadLogsLoading" :data="downloadLogs" border stripe size="small" max-height="360">
+            <el-table-column label="下载时间" min-width="170">
+              <template #default="{ row }">{{ formatTime(row.downloadTime) }}</template>
+            </el-table-column>
+            <el-table-column label="用户" min-width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.userName || row.userSub || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="版本" width="100">
+              <template #default="{ row }">v{{ row.version }}</template>
+            </el-table-column>
+            <el-table-column label="平台 / 架构" width="140">
+              <template #default="{ row }">{{ row.os }} · {{ row.arch || '通用' }}</template>
+            </el-table-column>
+            <el-table-column prop="fileName" label="文件名" min-width="160" show-overflow-tooltip />
+            <el-table-column label="客户端 IP" width="140" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.clientIp || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="userAgent" label="User-Agent" min-width="220" show-overflow-tooltip />
+          </el-table>
+          <el-empty v-if="!downloadLogsLoading && downloadLogs.length === 0" description="暂无下载记录" :image-size="80" />
+        </el-card>
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -352,17 +357,18 @@ async function onDelete(release: ReleaseNote): Promise<void> {
 .table-flag {
   margin-left: 6px;
 }
-.download-collapse {
-  margin-top: 16px;
+.download-card {
+  --el-card-padding: 16px;
 }
-.download-toolbar {
+.download-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  gap: 12px;
 }
-.download-count {
-  color: #909399;
-  font-size: 12px;
+.download-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
 }
 </style>

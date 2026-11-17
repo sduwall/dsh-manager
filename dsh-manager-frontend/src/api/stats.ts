@@ -8,7 +8,7 @@ export interface VersionStatsParams {
   startTime?: string
   endTime?: string
   tenantId?: string
-  status?: 'ONLINE' | 'CLOSED' | 'TIMEOUT'
+  status?: 'ONLINE' | 'CLOSED' | 'TIMEOUT' | 'SUPERSEDED'
 }
 
 export interface VersionStatsResult {

@@ -33,9 +33,40 @@ public final class Permission {
     /** 维护权限点显示名与说明。 */
     public static final String PERMISSION_MANAGE = "permission:manage";
 
-    /** 内置角色编码，仅用于「最后一个管理员」这类数据完整性保护，不用于鉴权。 */
+    /** 新增/编辑/发布/下线/删除发版记录；查看不改不校验此权限。 */
+    public static final String RELEASE_RECORD_MANAGE = "release:record:manage";
+    /** 上传/发布/下线/删除安装包；查看与下载不校验此权限。 */
+    public static final String RELEASE_PACKAGE_MANAGE = "release:package:manage";
+
+    /** 模型管理菜单：进入模型管理页。 */
+    public static final String MODEL_MANAGE = "model:manage";
+    /** 插件市场管理菜单：进入插件市场管理页。 */
+    public static final String PLUGIN_MANAGE = "plugin:manage";
+    /** 通用配置菜单：进入通用配置页。 */
+    public static final String GENERAL_CONFIG_MANAGE = "general-config:manage";
+    /** 限流配置菜单：进入限流配置页。 */
+    public static final String RATE_LIMIT_MANAGE = "rate-limit:manage";
+    /** 埋点配置菜单：进入埋点配置页。 */
+    public static final String TRACK_CONFIG_MANAGE = "track-config:manage";
+
+    /**
+     * 用户反馈管理：管控端提交反馈、查看全部反馈、流转处理状态。
+     * 无此权限的普通用户只能查看自己提交的反馈（按 OIDC sub 隔离），不能提交或流转。
+     * 桌面客户端反馈走埋点上报，不经提交接口，不受此权限影响。
+     */
+    public static final String FEEDBACK_MANAGE = "feedback:manage";
+
+    /** 内置角色编码，仅用于种子初始化与数据完整性保护，不用于鉴权。 */
     public static final String ROLE_ADMIN = "ADMIN";
     public static final String ROLE_USER = "USER";
+    /** 默认发版轨迹角色：同时具备发版记录与安装包管理权限。 */
+    public static final String ROLE_RELEASE_TRACK = "RELEASE_TRACK";
+    /** 资源分发管理员：模型管理 + 插件市场管理。 */
+    public static final String ROLE_RESOURCE_MANAGER = "RESOURCE_MANAGER";
+    /** 系统配置管理员：通用配置 + 限流配置 + 埋点配置。 */
+    public static final String ROLE_SYSTEM_CONFIG = "SYSTEM_CONFIG";
+    /** 反馈管理员：管控端提交、查看全部反馈与流转状态。 */
+    public static final String ROLE_FEEDBACK_MANAGER = "FEEDBACK_MANAGER";
 
     private Permission() {
     }

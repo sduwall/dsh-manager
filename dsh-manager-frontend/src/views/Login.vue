@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { registerUser, type RegisterPayload } from '@/api/user'
@@ -7,7 +7,51 @@ import { registerUser, type RegisterPayload } from '@/api/user'
 const authStore = useAuthStore()
 
 const loading = ref(false)
+const switching = ref(false)
 const errorText = ref('')
+
+/**
+ * 当前浏览器将被登录成谁。
+ *
+ * <p>点「使用统一身份认证登录」时，IdP 会静默复用浏览器里的会话 Cookie，
+ * 用户事先并不知道会进入哪个账号，这里把账号显式查出来并显示在按钮上。
+ */
+const account = ref(authStore.sessionAccount)
+const probing = ref(false)
+
+/** 按钮上只放登录名，避免「登录（admin（管理员））」这种嵌套括号 */
+const accountLabel = computed(() => account.value?.username || '')
+
+/** 提示条里展示完整账号：登录名 + 显示名 */
+const accountFullLabel = computed(() => {
+  const current = account.value
+  if (!current) return ''
+  return current.displayName && current.displayName !== current.username
+    ? `${current.username}（${current.displayName}）`
+    : current.username
+})
+
+const accountHint = computed(() => {
+  const current = account.value
+  if (!current) return ''
+  if (current.source === 'idp') {
+    return '这台浏览器已登录该账号，点击上方按钮将直接以此账号进入；需要换账号请点「切换账号」。'
+  }
+  return '浏览器跨站限制导致暂时读不到身份提供方的会话状态，这里显示的是本机最近一次登录的账号；需要换账号请点「切换账号」。'
+})
+
+async function probeAccount() {
+  probing.value = true
+  try {
+    account.value = await authStore.loadSessionAccount()
+  } finally {
+    probing.value = false
+  }
+}
+
+onMounted(() => {
+  void probeAccount()
+})
 
 async function startLogin() {
   errorText.value = ''
@@ -18,6 +62,24 @@ async function startLogin() {
   } catch (err) {
     errorText.value = err instanceof Error ? err.message : '跳转统一身份认证失败'
     loading.value = false
+  }
+}
+
+/**
+ * 切换账号：强制 IdP 重新认证。
+ *
+ * <p>浏览器里通常还留有 IdP 的会话 Cookie，普通登录会直接以旧账号返回，
+ * 用户没有输入新账号的机会。prompt=login 让 IdP 忽略该会话并重新出登录表单。
+ */
+async function switchAccount() {
+  errorText.value = ''
+  switching.value = true
+  try {
+    await authStore.switchAccount()
+    // 正常流程会整页跳转到 IdP 授权页，不会执行到这里
+  } catch (err) {
+    errorText.value = err instanceof Error ? err.message : '切换账号失败'
+    switching.value = false
   }
 }
 
@@ -87,7 +149,20 @@ async function onRegister() {
         <div class="login-title">客户端管控台</div>
       </template>
       <el-button type="primary" class="login-submit" :loading="loading" @click="startLogin">
-        使用统一身份认证登录
+        使用统一身份认证登录{{ accountLabel ? `（${accountLabel}）` : '' }}
+      </el-button>
+      <div v-if="accountLabel" class="account-hint">
+        <span class="account-tag" :class="account?.source">{{
+          account?.source === 'idp' ? '当前账号' : '上次登录'
+        }}</span>
+        <span class="account-name">{{ accountFullLabel }}</span>
+        <el-button link type="primary" class="account-refresh" :loading="probing" @click="probeAccount">
+          刷新
+        </el-button>
+      </div>
+      <p v-if="accountHint" class="account-desc">{{ accountHint }}</p>
+      <el-button class="login-submit register-submit" :loading="switching" @click="switchAccount">
+        切换账号
       </el-button>
       <el-button class="login-submit register-submit" @click="openRegister">注册账号</el-button>
       <p v-if="errorText" class="login-error">{{ errorText }}</p>
@@ -156,6 +231,50 @@ async function onRegister() {
   font-size: 13px;
   line-height: 1.5;
   text-align: center;
+}
+.account-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  background: #f4f6f8;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #4e5969;
+}
+.account-tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: #165dff;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+}
+.account-tag.local {
+  background: #909399;
+}
+.account-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1f2329;
+  font-weight: 600;
+}
+.account-refresh {
+  flex: none;
+  padding: 0;
+  font-size: 12px;
+}
+.account-desc {
+  margin: 8px 0 0;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: left;
 }
 .login-hint {
   margin: 16px 0 0;

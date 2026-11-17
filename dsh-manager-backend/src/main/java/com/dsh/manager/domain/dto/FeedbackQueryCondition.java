@@ -30,4 +30,13 @@ public class FeedbackQueryCondition extends PageQuery {
 
     /** 结束时间（yyyy-MM-dd HH:mm:ss 或 yyyy-MM-dd） */
     private String endTime;
+
+    /**
+     * 服务端注入的「只看自己」隔离条件（当前用户 OIDC sub）。
+     *
+     * <p>无 {@code feedback:manage} 权限的普通用户只能看自己提交的反馈；
+     * 管理员为 null（看全部）。此字段由 Controller 每次请求强制覆盖，
+     * 前端传参无法伪造——即使请求体带同名字段也会被重写。
+     */
+    private String ownerSub;
 }

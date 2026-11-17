@@ -15,7 +15,7 @@ import java.util.List;
  * 会话主表 Service：upsert / 状态机 / 查询。
  *
  * <p>upsert 走 {@code INSERT ... ON DUPLICATE KEY UPDATE}（命中 {@code uk_client_login}），
- * 保证 {@code clientId + loginTime} 唯一，幂等。状态机：ONLINE → CLOSED / TIMEOUT。
+ * 保证 {@code clientId + loginTime} 唯一，幂等。状态机：ONLINE → CLOSED / TIMEOUT / SUPERSEDED。
  * 在线时长来源由 {@link OnlineDurationResolver} 按配置决定（默认服务端计算）。
  */
 @Slf4j
@@ -166,14 +166,30 @@ public class SessionService {
     }
 
     /**
-     * 超时检测：置 status=TIMEOUT，close_time=last_heartbeat_time，
-     * online_duration 按配置取服务端计算值或末次上报值。限定 status=ONLINE 防止重复置。
+     * 心跳超时兜底：置 status=TIMEOUT，close_time=last_heartbeat_time。
+     * 语义为「异常离线」，仅由 {@code TimeoutDetectionScheduler} 调用。
      */
     public int markTimeout(ClientSessionReport session) {
+        return markEnded(session, SessionStatus.TIMEOUT);
+    }
+
+    /**
+     * 新会话接续：置 status=SUPERSEDED，close_time=last_heartbeat_time。
+     * 语义为「同客户端重启后由新 LOGIN 接管」，不是异常，由 {@code LoginReportHandler} 收敛旧会话时调用。
+     */
+    public int markSuperseded(ClientSessionReport session) {
+        return markEnded(session, SessionStatus.SUPERSEDED);
+    }
+
+    /**
+     * 结束会话的公共实现：close_time 取末次心跳（无则取上报时间），
+     * online_duration 按配置取服务端计算值或末次上报值。限定 status=ONLINE 防止重复置。
+     */
+    private int markEnded(ClientSessionReport session, SessionStatus status) {
         LocalDateTime closeTime = session.getLastHeartbeatTime() != null
                 ? session.getLastHeartbeatTime() : session.getReportTime();
         long onlineDuration = onlineDurationResolver.resolveOnTimeout(session, closeTime);
-        return sessionMapper.updateTimeoutById(session.getId(), closeTime, onlineDuration);
+        return sessionMapper.updateEndedById(session.getId(), status.name(), closeTime, onlineDuration);
     }
 
     /** 按 clientId + loginTime 查会话。 */

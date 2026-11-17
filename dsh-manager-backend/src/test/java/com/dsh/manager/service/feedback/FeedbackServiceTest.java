@@ -5,6 +5,7 @@ import com.dsh.manager.domain.dto.FeedbackQueryCondition;
 import com.dsh.manager.domain.dto.FeedbackSubmitRequest;
 import com.dsh.manager.domain.entity.Feedback;
 import com.dsh.manager.domain.vo.FeedbackSubmitVO;
+import com.dsh.manager.exception.BizException;
 import com.dsh.manager.exception.ParamValidateException;
 import com.dsh.manager.repository.FeedbackMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -166,5 +167,53 @@ class FeedbackServiceTest {
         cond.setStartTime("2026/09/01");
 
         assertThatThrownBy(() -> service.list(cond)).isInstanceOf(ParamValidateException.class);
+    }
+
+    private Feedback ownedFeedback(String userId) {
+        Feedback f = new Feedback();
+        f.setId(7L);
+        f.setRating(5);
+        f.setUserId(userId);
+        f.setStatus("PENDING");
+        return f;
+    }
+
+    @Test
+    void detail_管理员传null_不过滤归属() {
+        when(mapper.selectFeedbackById(7L)).thenReturn(ownedFeedback("u-other"));
+
+        assertThat(service.detail(7L, null).getId()).isEqualTo(7L);
+    }
+
+    @Test
+    void detail_普通用户看自己的_放行() {
+        when(mapper.selectFeedbackById(7L)).thenReturn(ownedFeedback("u-normal-001"));
+
+        assertThat(service.detail(7L, "u-normal-001").getId()).isEqualTo(7L);
+    }
+
+    @Test
+    void detail_普通用户看别人的_抛反馈不存在() {
+        when(mapper.selectFeedbackById(7L)).thenReturn(ownedFeedback("u-someone-else"));
+
+        // 用「反馈不存在」而非「无权限」，避免遍历 id 探测他人反馈是否存在
+        assertThatThrownBy(() -> service.detail(7L, "u-normal-001"))
+                .isInstanceOf(BizException.class);
+    }
+
+    @Test
+    void list_隔离条件透传到mapper() {
+        FeedbackQueryCondition cond = new FeedbackQueryCondition();
+        cond.setOwnerSub("u-normal-001");
+        when(mapper.selectFeedbackPage(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of());
+        when(mapper.countFeedback(any(), any(), any())).thenReturn(0L);
+
+        service.list(cond);
+
+        ArgumentCaptor<FeedbackQueryCondition> captor = ArgumentCaptor.forClass(FeedbackQueryCondition.class);
+        verify(mapper).selectFeedbackPage(captor.capture(), any(), any(),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+        assertThat(captor.getValue().getOwnerSub()).isEqualTo("u-normal-001");
     }
 }

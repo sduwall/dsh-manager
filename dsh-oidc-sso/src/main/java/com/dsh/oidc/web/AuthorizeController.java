@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -26,7 +27,8 @@ import java.util.Optional;
 @Controller
 public class AuthorizeController {
 
-    static final String SESSION_COOKIE = "dsh_oidc_session";
+    /** 本服务支持的 prompt 取值（OIDC Core 3.1.2.1）。 */
+    private static final List<String> SUPPORTED_PROMPTS = List.of("none", "login", "select_account");
 
     private final OidcSupport support;
     private final OidcRepository repository;
@@ -45,8 +47,21 @@ public class AuthorizeController {
         validate(params);
         String redirectUri = params.get("redirect_uri");
         Optional<LoginSession> session = currentSession(request);
+        // prompt=none：禁止弹出任何交互界面，没有会话时只能按规范报错。
+        boolean allowInteraction = !forbidsInteraction(params);
         if (session.isEmpty()) {
-            writeLoginPage(response, params, null);
+            if (!allowInteraction) {
+                redirectError(response, redirectUri, "login_required",
+                        "需要登录后才能继续", params.get("state"));
+                return;
+            }
+            writeLoginPage(response, params, null, null);
+            return;
+        }
+        // prompt=login / select_account：即使已有会话也必须重新输入凭证，
+        // 这是「切换账号」的标准入口（OIDC Core 3.1.2.1）。
+        if (allowInteraction && requiresReauthentication(params)) {
+            writeLoginPage(response, params, null, currentAccountName(session.get()));
             return;
         }
         LoginSession login = session.get();
@@ -84,7 +99,7 @@ public class AuthorizeController {
         Optional<SsoUser> found = username == null ? Optional.empty() : repository.findUserByUsername(username);
         if (found.isEmpty() || !found.get().enabled()
                 || password == null || !Passwords.matches(password, found.get().passwordHash())) {
-            writeLoginPage(response, form, "用户名或密码错误");
+            writeLoginPage(response, form, "用户名或密码错误", null);
             return;
         }
         // 提前拦截：管理员账号不能登录桌面客户端，避免用户输完密码才看到拒绝。
@@ -92,18 +107,22 @@ public class AuthorizeController {
         try {
             support.assertClientLoginAllowed(form.get("client_id"), found.get().sub());
         } catch (OidcException denied) {
-            writeLoginPage(response, form, denied.getMessage());
+            writeLoginPage(response, form, denied.getMessage(), null);
             return;
         }
         long now = JwtSigner.nowSeconds();
         String sessionId = JwtSigner.randomToken(32);
         repository.insertSession(new LoginSession(sessionId, found.get().sub(), now,
                 now + properties.getSessionTtl()));
-        response.addHeader("Set-Cookie", sessionCookie(sessionId,
-                (int) properties.getSessionTtl(), properties.isSecureCookie()));
+        response.addHeader("Set-Cookie", SsoSessions.sessionCookie(sessionId,
+                (int) properties.getSessionTtl(), properties.isSecureCookie(), properties.getSameSite()));
         Map<String, String> params = new LinkedHashMap<>(form);
         params.remove("username");
         params.remove("password");
+        // 凭证已重新校验，prompt=login 的诉求已满足。必须把 prompt / max_age 摘掉，
+        // 否则重定向回 /authorize 会再次触发强制重新认证，陷入「登录页 → 登录页」死循环。
+        params.remove("prompt");
+        params.remove("max_age");
         response.setHeader("Cache-Control", "no-store");
         response.sendRedirect(OidcSupport.appendQuery("/authorize", params));
     }
@@ -123,31 +142,104 @@ public class AuthorizeController {
         if (scope == null || !Arrays.asList(OidcSupport.scopesOf(scope)).contains("openid")) {
             throw OidcException.invalidRequest("scope 必须包含 openid");
         }
+        validatePrompt(params.get("prompt"));
         SsoClient client = support.validateClient(params.get("client_id"));
         support.requireRedirect(client, params.get("redirect_uri"));
         return client;
     }
 
-    Optional<LoginSession> currentSession(HttpServletRequest request) {
-        Cookie[] cookies = request.getCookies();
-        if (cookies == null) {
-            return Optional.empty();
+    /**
+     * 校验 prompt 取值（OIDC Core 3.1.2.1）。
+     *
+     * <p>本服务支持 none / login / select_account。prompt=none 不得与其它取值共存，
+     * 规范要求此时 RP 必须能处理 login_required 错误。
+     */
+    private void validatePrompt(String prompt) {
+        if (prompt == null || prompt.isBlank()) {
+            return;
         }
-        for (Cookie cookie : cookies) {
-            if (SESSION_COOKIE.equals(cookie.getName())) {
-                return repository.findSession(cookie.getValue());
+        for (String value : prompt.trim().split("\\s+")) {
+            if (value.isEmpty()) {
+                continue;
+            }
+            if (!SUPPORTED_PROMPTS.contains(value)) {
+                throw OidcException.invalidRequest("不支持的 prompt 取值：" + value);
             }
         }
-        return Optional.empty();
+        List<String> values = Arrays.stream(prompt.trim().split("\\s+"))
+                .filter(item -> !item.isEmpty()).toList();
+        if (values.contains("none") && values.size() > 1) {
+            throw OidcException.invalidRequest("prompt=none 不能与其它取值同时使用");
+        }
     }
 
-    static String sessionCookie(String id, int maxAge, boolean secure) {
-        String value = SESSION_COOKIE + "=" + id + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + maxAge;
-        return secure ? value + "; Secure" : value;
+    /**
+     * 是否要求重新认证（忽略已有会话，强制回到登录页）。
+     *
+     * <p>两种触发方式（OIDC Core 3.1.2.1）：
+     * <ul>
+     *   <li>prompt=login / select_account：显式要求重新认证；select_account 本就用于「请换一个账号」</li>
+     *   <li>max_age=0：规范中与 prompt=login 等价的写法</li>
+     * </ul>
+     */
+    static boolean requiresReauthentication(Map<String, String> params) {
+        String prompt = params.get("prompt");
+        if (prompt != null && !prompt.isBlank()) {
+            for (String value : prompt.trim().split("\\s+")) {
+                if ("login".equals(value) || "select_account".equals(value)) {
+                    return true;
+                }
+            }
+        }
+        String maxAge = params.get("max_age");
+        if (maxAge != null && !maxAge.isBlank()) {
+            try {
+                return Long.parseLong(maxAge.trim()) == 0L;
+            } catch (NumberFormatException ignored) {
+                // max_age 不是合法数字时按未指定处理
+            }
+        }
+        return false;
+    }
+
+    /** prompt=none：禁止任何交互界面，没有会话时必须直接报错。 */
+    static boolean forbidsInteraction(Map<String, String> params) {
+        String prompt = params.get("prompt");
+        if (prompt == null || prompt.isBlank()) {
+            return false;
+        }
+        for (String value : prompt.trim().split("\\s+")) {
+            if ("none".equals(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 查出会话对应的用户名，用于在登录页提示「当前账号为 X，可直接输入其它账号切换」。 */
+    private String currentAccountName(LoginSession session) {
+        return repository.findUserBySub(session.sub())
+                .map(SsoUser::username)
+                .orElse(null);
+    }
+
+    /** 按 OAuth2 规范回跳 error（用于 prompt=none 无会话的场景）。 */
+    private void redirectError(HttpServletResponse response, String redirectUri,
+                               String error, String description, String state) throws Exception {
+        Map<String, String> errorQuery = new LinkedHashMap<>();
+        errorQuery.put("error", error);
+        errorQuery.put("error_description", description);
+        errorQuery.put("state", state);
+        response.setHeader("Cache-Control", "no-store");
+        response.sendRedirect(OidcSupport.appendQuery(redirectUri, errorQuery));
+    }
+
+    Optional<LoginSession> currentSession(HttpServletRequest request) {
+        return SsoSessions.current(request, repository);
     }
 
     private void writeLoginPage(HttpServletResponse response, Map<String, String> params,
-                                String error) throws Exception {
+                                String error, String currentAccount) throws Exception {
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("text/html;charset=UTF-8");
         response.setHeader("Cache-Control", "no-store");
@@ -163,10 +255,17 @@ public class AuthorizeController {
         html.append("input{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:9px 10px;");
         html.append("border:1px solid #c9cdd4;border-radius:6px;font-size:14px}");
         html.append("button{width:100%;padding:10px;border:0;border-radius:6px;background:#165dff;color:#fff;font-size:14px;cursor:pointer}");
-        html.append(".err{color:#f53f3f;margin:0 0 14px}</style></head><body><form class=\"card\" method=\"post\" action=\"/authorize/login\">");
+        html.append(".err{color:#f53f3f;margin:0 0 14px}");
+        html.append(".switch{background:#f2f3f5;border-radius:6px;padding:10px 12px;margin:0 0 18px;font-size:13px;color:#4e5969}");
+        html.append("</style></head><body><form class=\"card\" method=\"post\" action=\"/authorize/login\">");
         html.append("<h1>统一登录</h1><p>使用平台账号继续访问</p>");
         if (error != null) {
             html.append("<div class=\"err\">").append(OidcSupport.html(error)).append("</div>");
+        }
+        if (currentAccount != null && !currentAccount.isBlank()) {
+            html.append("<div class=\"switch\">当前浏览器已登录 <b>")
+                    .append(OidcSupport.html(currentAccount))
+                    .append("</b>，如需换账号请直接输入其它账号登录。</div>");
         }
         for (Map.Entry<String, String> entry : params.entrySet()) {
             String key = entry.getKey();

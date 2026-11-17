@@ -4,10 +4,11 @@
  *
  * - 顶部统计概览：总量 / 平均分 / 待处理 / 处理中 / 已处理 / 低分，统计范围与当前筛选一致
  * - 多维筛选：评分、处理状态、来源、问题类型、关键词（内容/联系方式/用户名）、提交时间范围
- * - 处理状态流转：行内下拉直接调整状态
- * - 行点击进入详情页；顶部提供「提交反馈」入口
+ * - 处理状态流转：行内下拉直接调整状态（仅 feedback:manage 权限）
+ * - 行点击进入详情页；顶部「提交反馈」入口仅 feedback:manage 权限可见
+ * - 普通用户只能看到自己提交的反馈（服务端按 OIDC sub 隔离），且隐藏提交/流转与其他用户字段
  */
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ChatDotRound } from '@element-plus/icons-vue'
@@ -19,6 +20,11 @@ import FeedbackDialog from '@/components/feedback/FeedbackDialog.vue'
 import { formatTime } from '@/utils/time'
 import { usePagination } from '@/composables/usePagination'
 import { APP_VERSION } from '@/utils/appInfo'
+import { useAuthStore } from '@/stores/auth'
+
+/** 反馈管理权限：查看全部、管控端提交、状态流转均以此为准（与后端 feedback:manage 对齐） */
+const authStore = useAuthStore()
+const canManage = computed(() => authStore.can('feedback:manage'))
 
 /** 处理状态选项（与后端 FeedbackStatus 枚举一致） */
 const STATUS_OPTIONS: { value: FeedbackStatus; label: string; type: 'danger' | 'warning' | 'success' }[] = [
@@ -98,16 +104,7 @@ const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePa
 
 onMounted(() => {
   void load()
-  window.addEventListener('workbuddy:refresh-page', onRefresh)
 })
-
-onUnmounted(() => {
-  window.removeEventListener('workbuddy:refresh-page', onRefresh)
-})
-
-function onRefresh(): void {
-  void load()
-}
 
 function onSearch(): void {
   page.value = 1
@@ -176,7 +173,9 @@ function onSubmitted(): void {
           <span class="summary-value is-low">{{ summary?.lowRatingCount ?? 0 }}</span>
         </div>
         <div class="summary-actions">
-          <el-button type="primary" :icon="ChatDotRound" @click="feedbackVisible = true">提交反馈</el-button>
+          <el-button v-if="canManage" type="primary" :icon="ChatDotRound" @click="feedbackVisible = true">
+            提交反馈
+          </el-button>
         </div>
       </div>
     </el-card>
@@ -218,10 +217,10 @@ function onSubmitted(): void {
         <el-table-column prop="issueTypeLabels" label="问题类型" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.issueTypeLabels || '-' }}</template>
         </el-table-column>
-        <el-table-column prop="userName" label="用户" min-width="110">
+        <el-table-column v-if="canManage" prop="userName" label="用户" min-width="110">
           <template #default="{ row }">{{ row.userName || '-' }}</template>
         </el-table-column>
-        <el-table-column prop="department" label="部门" min-width="120">
+        <el-table-column v-if="canManage" prop="department" label="部门" min-width="120">
           <template #default="{ row }">{{ row.department || '-' }}</template>
         </el-table-column>
         <el-table-column prop="contact" label="联系方式" min-width="130" show-overflow-tooltip>
@@ -245,7 +244,7 @@ function onSubmitted(): void {
         </el-table-column>
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
-            <el-dropdown trigger="click" @command="(cmd: FeedbackStatus) => onStatusChange(row, cmd)">
+            <el-dropdown v-if="canManage" trigger="click" @command="(cmd: FeedbackStatus) => onStatusChange(row, cmd)">
               <el-button link type="primary" @click.stop>流转状态</el-button>
               <template #dropdown>
                 <el-dropdown-menu>

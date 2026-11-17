@@ -143,6 +143,7 @@ function goDetail(row: OnlineSession) {
           <el-option label="全部" value="" />
           <el-option label="在线" value="ONLINE" />
           <el-option label="已关闭" value="CLOSED" />
+          <el-option label="已接续" value="SUPERSEDED" />
           <el-option label="超时" value="TIMEOUT" />
         </el-select>
         <el-input v-model="filters.clientId" placeholder="客户端ID" clearable style="width: 150px" />

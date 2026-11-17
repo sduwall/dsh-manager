@@ -223,12 +223,6 @@ function goBack() {
   })
 }
 
-/** 页面级刷新：由顶部菜单「刷新」按钮（workbuddy:refresh-page 事件）触发。
- *  本页不再自带刷新按钮，避免与顶部全局刷新重复。 */
-function refreshAll() {
-  void fetchList()
-}
-
 /** 选中项的每日趋势图 */
 function renderTrendChart(info: CapabilityDetailInfo) {
   if (!trendChart && trendChartRef.value) {
@@ -328,12 +322,9 @@ onMounted(async () => {
   }
   await fetchList()
   window.addEventListener('resize', resizeChart)
-  // 顶部菜单的「刷新」按钮触发本页重新查询（本页已移除自带刷新按钮）
-  window.addEventListener('workbuddy:refresh-page', refreshAll)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resizeChart)
-  window.removeEventListener('workbuddy:refresh-page', refreshAll)
   trendChart?.dispose()
   trendChart = null
 })

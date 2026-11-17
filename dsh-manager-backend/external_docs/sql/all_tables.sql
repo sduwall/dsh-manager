@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS `tbl_client_session_report` (
   `close_time` datetime DEFAULT NULL COMMENT '客户端关闭时间;为空表示在线',
   `online_duration` bigint(20) NOT NULL DEFAULT '0' COMMENT '在线时长(秒)',
   `exception_info` text COMMENT '异常信息',
-  `dsh_status` varchar(16) NOT NULL DEFAULT 'ONLINE' COMMENT '会话状态: ONLINE/CLOSED/TIMEOUT',
+  `dsh_status` varchar(16) NOT NULL DEFAULT 'ONLINE' COMMENT '会话状态: ONLINE/CLOSED/TIMEOUT(异常超时)/SUPERSEDED(被新会话接续)',
   `last_heartbeat_time` datetime DEFAULT NULL COMMENT '最后心跳时间',
   `report_time` datetime NOT NULL COMMENT '最后一次上报时间',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间',
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS `tbl_client_session_report` (
 CREATE TABLE IF NOT EXISTS `tbl_client_session_report_log` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '日志主键ID',
   `session_id` bigint(20) DEFAULT NULL COMMENT '关联会话主表ID(client_session_report.id)',
-  `report_type` varchar(16) NOT NULL COMMENT '上报类型: LOGIN/HEARTBEAT/CLOSE/TIMEOUT',
+  `report_type` varchar(16) NOT NULL COMMENT '上报类型: LOGIN/HEARTBEAT/CLOSE/TIMEOUT(异常超时)/SUPERSEDED(新会话接续)',
   `client_id` varchar(64) NOT NULL COMMENT '客户端唯一标识(硬件MAC地址)',
   `api_key` varchar(128) DEFAULT NULL COMMENT '上报携带的API Key(审计/追溯,不参与鉴权)',
   `user_id` varchar(64) DEFAULT NULL COMMENT '用户ID',
@@ -962,8 +962,12 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_role_permission` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-权限关联（多对多）';
 
 INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
-('ADMIN', '管理员', '内置管理员，默认授予全部用户管理权限', 1),
-('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1);
+('ADMIN', '管理员', '内置管理员，默认授予全部权限', 1),
+('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1),
+('RELEASE_TRACK', '发版轨迹', '可查看并维护发版记录与客户端安装包', 1),
+('RESOURCE_MANAGER', '资源分发管理员', '可进入模型管理与插件市场管理', 1),
+('SYSTEM_CONFIG', '系统配置管理员', '可进入通用配置、限流配置与埋点配置', 1),
+('FEEDBACK_MANAGER', '反馈管理员', '可在管控端提交、查看全部反馈并流转处理状态', 1);
 
 INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
 ('user:register', '用户注册', '匿名或已登录用户创建新账号'),
@@ -976,7 +980,15 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 ('role:list', '查看角色', '查看角色列表及角色已分配权限'),
 ('role:manage', '管理角色', '新增/编辑/删除角色、调整角色权限'),
 ('permission:list', '查看权限', '查看权限点及其被授予的角色'),
-('permission:manage', '管理权限', '维护权限点的显示名与说明');
+('permission:manage', '管理权限', '维护权限点的显示名与说明'),
+('release:record:manage', '管理发版记录', '新增/编辑/发布/下线/删除发版记录；查看不校验'),
+('release:package:manage', '管理安装包', '上传/发布/下线/删除客户端安装包；查看与下载不校验'),
+('model:manage', '模型管理', '进入模型管理菜单并管理模型配置'),
+('plugin:manage', '插件市场管理', '进入插件市场管理菜单并维护插件'),
+('general-config:manage', '通用配置', '进入通用配置菜单并修改平台级配置'),
+('rate-limit:manage', '限流配置', '进入限流配置菜单并调整限流规则'),
+('track-config:manage', '埋点配置', '进入埋点配置菜单并维护埋点规则'),
+('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的');
 
 -- 内置角色的默认权限映射（一次性手工脚本，不参与服务启动重跑）。
 INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
@@ -985,6 +997,42 @@ SELECT 'ADMIN', `permission_code` FROM `tbl_oidc_permission`;
 INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
 SELECT 'USER', `permission_code` FROM `tbl_oidc_permission`
 WHERE `permission_code` IN ('user:register', 'user:read:self', 'user:update:self');
+
+-- 发版轨迹角色：只读入口不在此列；写操作由上面两个权限点独立控制。
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
+SELECT 'RELEASE_TRACK', `permission_code` FROM `tbl_oidc_permission`
+WHERE `permission_code` IN ('release:record:manage', 'release:package:manage');
+
+-- 资源分发管理员：模型管理 + 插件市场管理。
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
+SELECT 'RESOURCE_MANAGER', `permission_code` FROM `tbl_oidc_permission`
+WHERE `permission_code` IN ('model:manage', 'plugin:manage');
+
+-- 系统配置管理员：通用配置 + 限流配置 + 埋点配置。
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
+SELECT 'SYSTEM_CONFIG', `permission_code` FROM `tbl_oidc_permission`
+WHERE `permission_code` IN ('general-config:manage', 'rate-limit:manage', 'track-config:manage');
+
+-- 管理员默认具备发版轨迹角色；存量管理员也补授，INSERT IGNORE 不覆盖人工配置。
+INSERT IGNORE INTO `tbl_oidc_user_role` (`sub`, `role_code`)
+SELECT admin_subs.`sub`, 'RELEASE_TRACK'
+FROM (SELECT `sub` FROM `tbl_oidc_user_role` WHERE `role_code` = 'ADMIN') admin_subs;
+
+-- 管理员默认具备资源分发与系统配置两个业务角色，从而拥有全部菜单权限。
+INSERT IGNORE INTO `tbl_oidc_user_role` (`sub`, `role_code`)
+SELECT admin_subs.`sub`, roles.`role_code`
+FROM (SELECT `sub` FROM `tbl_oidc_user_role` WHERE `role_code` = 'ADMIN') admin_subs
+CROSS JOIN (SELECT 'RESOURCE_MANAGER' AS `role_code` UNION ALL SELECT 'SYSTEM_CONFIG') roles;
+
+-- 反馈管理员：管控端提交、查看全部反馈与流转状态。
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
+SELECT 'FEEDBACK_MANAGER', `permission_code` FROM `tbl_oidc_permission`
+WHERE `permission_code` = 'feedback:manage';
+
+-- 管理员默认具备反馈管理角色。
+INSERT IGNORE INTO `tbl_oidc_user_role` (`sub`, `role_code`)
+SELECT admin_subs.`sub`, 'FEEDBACK_MANAGER'
+FROM (SELECT `sub` FROM `tbl_oidc_user_role` WHERE `role_code` = 'ADMIN') admin_subs;
 
 -- 存量账号兜底：仅给「完全没有任何角色」的账号补 USER，不覆盖已有角色配置。
 -- LEFT JOIN 是纯 SELECT，避免 MySQL 5.7 下 INSERT ... SELECT 引用目标表的限制。

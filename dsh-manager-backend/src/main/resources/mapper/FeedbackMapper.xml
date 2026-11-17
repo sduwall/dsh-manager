@@ -61,6 +61,11 @@
 
     <sql id="feedbackFilter">
         1 = 1
+        <!-- 服务端注入的按用户隔离：普通用户只看自己提交的反馈（user_id = OIDC sub）；
+             管理员该字段为 null，不过滤。Controller 强制覆盖，前端无法伪造。 -->
+        <if test="c.ownerSub != null and c.ownerSub != ''">
+            AND user_id = #{c.ownerSub}
+        </if>
         <if test="c.rating != null">
             AND rating = #{c.rating}
         </if>

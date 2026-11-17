@@ -24,6 +24,8 @@ export interface OidcDiscovery {
   userinfo_endpoint?: string
   end_session_endpoint?: string
   jwks_uri?: string
+  /** 本 IdP 扩展：会话状态端点（登录页显示「当前浏览器已登录成谁」） */
+  session_status_endpoint?: string
   [key: string]: unknown
 }
 
@@ -99,8 +101,13 @@ async function sha256Base64Url(input: string): Promise<string> {
   return base64UrlEncode(new Uint8Array(digest))
 }
 
-/** 跳转 IdP 授权页：生成并暂存 PKCE verifier / state / nonce。 */
-export async function startLogin(): Promise<void> {
+/**
+ * 跳转 IdP 授权页：生成并暂存 PKCE verifier / state / nonce。
+ *
+ * @param prompt 可选。`login` / `select_account` 会让 IdP 忽略已存在的会话，
+ *               强制重新输入凭证——这是「切换账号」的标准入口（OIDC Core 3.1.2.1）。
+ */
+export async function startLogin(prompt?: string): Promise<void> {
   const cfg = oidcConfig()
   const meta = await discover()
   const verifier = randomString(32)
@@ -119,6 +126,9 @@ export async function startLogin(): Promise<void> {
   url.searchParams.set('nonce', nonce)
   url.searchParams.set('code_challenge', challenge)
   url.searchParams.set('code_challenge_method', 'S256')
+  if (prompt) {
+    url.searchParams.set('prompt', prompt)
+  }
   window.location.assign(url.toString())
 }
 
@@ -229,4 +239,50 @@ export async function buildEndSessionUrl(idToken: string): Promise<string | null
   if (idToken) url.searchParams.set('id_token_hint', idToken)
   url.searchParams.set('post_logout_redirect_uri', `${window.location.origin}/login`)
   return url.toString()
+}
+
+/**
+ * 当前浏览器的 SSO 会话状态：这台浏览器已经登录成哪个账号。
+ *
+ * <p>存在的理由：/authorize 默认会静默复用浏览器里的会话 Cookie，用户点登录按钮
+ * 之前并不知道自己会被登录成谁。本端点只返回用户名/显示名，不返回任何令牌。
+ */
+export interface SessionStatus {
+  /** IdP 侧确实存在有效会话 */
+  authenticated: boolean
+  /**
+   * 本次请求有没有带上 SSO 会话 Cookie。
+   *
+   * <p>会话 Cookie 是 SameSite=Lax：跨站的 XHR 不会携带它，此时 IdP 收到请求但
+   * 看不到 Cookie，authenticated=false 且 cookiePresent=false——这不代表"没有登录"，
+   * 只代表"这次问不到"，前端要区别对待，不能断言用户未登录。
+   */
+  cookiePresent: boolean
+  sub: string
+  username: string
+  displayName: string
+}
+
+/** 查询当前浏览器的 SSO 会话状态；失败时抛错，由调用方降级。 */
+export async function fetchSessionStatus(): Promise<SessionStatus> {
+  const meta = await discover()
+  const endpoint = meta.session_status_endpoint || `${oidcConfig().issuer}/session/status`
+  const resp = await fetch(endpoint, {
+    method: 'GET',
+    // 必须带凭据，否则读不到 IdP 的会话 Cookie
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  })
+  if (!resp.ok) {
+    throw new Error(`会话状态查询失败：HTTP ${resp.status}`)
+  }
+  const json = (await resp.json()) as Record<string, unknown>
+  const asString = (v: unknown): string => (typeof v === 'string' ? v : '')
+  return {
+    authenticated: json.authenticated === true,
+    cookiePresent: json.cookiePresent === true,
+    sub: asString(json.sub),
+    username: asString(json.username),
+    displayName: asString(json.displayName),
+  }
 }

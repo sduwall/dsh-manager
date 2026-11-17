@@ -50,10 +50,14 @@ public interface ClientSessionReportMapper extends BaseMapper<ClientSessionRepor
                       @Param("department") String department,
                       @Param("tenantId") String tenantId);
 
-    /** 超时检测：置 status=TIMEOUT，close_time=last_heartbeat_time；限定 ONLINE 防重复。 */
-    int updateTimeoutById(@Param("id") Long id,
-                          @Param("closeTime") LocalDateTime closeTime,
-                          @Param("onlineDuration") Long onlineDuration);
+    /**
+     * 结束会话：置 status 为 TIMEOUT 或 SUPERSEDED，close_time=last_heartbeat_time；
+     * 限定 ONLINE 防重复（超时调度与登录收敛可能竞态）。
+     */
+    int updateEndedById(@Param("id") Long id,
+                        @Param("status") String status,
+                        @Param("closeTime") LocalDateTime closeTime,
+                        @Param("onlineDuration") Long onlineDuration);
 
     /** 按 clientId + loginTime 查询会话（命中 uk_client_login）。 */
     ClientSessionReport selectByClientLogin(@Param("clientId") String clientId,

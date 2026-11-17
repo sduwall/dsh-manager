@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -90,10 +92,23 @@ class SessionServiceTest {
         ClientSessionReport s = persisted(1L);
         s.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 9, 15, 0));
         // 09:00 → 09:15 = 900 秒
-        when(mapper.updateTimeoutById(1L, s.getLastHeartbeatTime(), 900L)).thenReturn(1);
+        when(mapper.updateEndedById(1L, "TIMEOUT", s.getLastHeartbeatTime(), 900L)).thenReturn(1);
         int rows = service.markTimeout(s);
         assertThat(rows).isEqualTo(1);
-        verify(mapper).updateTimeoutById(1L, s.getLastHeartbeatTime(), 900L);
+        verify(mapper).updateEndedById(1L, "TIMEOUT", s.getLastHeartbeatTime(), 900L);
+    }
+
+    @Test
+    void markSuperseded_closeTime取末次心跳_状态为SUPERSEDED() {
+        ClientSessionReport s = persisted(1L);
+        s.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 9, 15, 0));
+        when(mapper.updateEndedById(1L, "SUPERSEDED", s.getLastHeartbeatTime(), 900L)).thenReturn(1);
+
+        int rows = service.markSuperseded(s);
+
+        assertThat(rows).isEqualTo(1);
+        verify(mapper).updateEndedById(1L, "SUPERSEDED", s.getLastHeartbeatTime(), 900L);
+        verify(mapper, never()).updateEndedById(eq(1L), eq("TIMEOUT"), any(), any());
     }
 
     @Test
@@ -105,7 +120,7 @@ class SessionServiceTest {
         ClientSessionReport s = persisted(1L);
         s.setLastHeartbeatTime(LocalDateTime.of(2026, 8, 20, 9, 15, 0));
         s.setOnlineDuration(600L);
-        when(mapper.updateTimeoutById(1L, s.getLastHeartbeatTime(), 600L)).thenReturn(1);
+        when(mapper.updateEndedById(1L, "TIMEOUT", s.getLastHeartbeatTime(), 600L)).thenReturn(1);
 
         assertThat(clientModeService.markTimeout(s)).isEqualTo(1);
     }

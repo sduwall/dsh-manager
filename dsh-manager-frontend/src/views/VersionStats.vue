@@ -110,6 +110,7 @@ onBeforeUnmount(() => {
         <el-select v-model="status" placeholder="状态" clearable style="width: 130px" @change="fetchData">
           <el-option label="在线" value="ONLINE" />
           <el-option label="已关闭" value="CLOSED" />
+          <el-option label="已接续" value="SUPERSEDED" />
           <el-option label="超时" value="TIMEOUT" />
         </el-select>
         <el-button type="primary" :loading="loading" @click="fetchData">查询</el-button>

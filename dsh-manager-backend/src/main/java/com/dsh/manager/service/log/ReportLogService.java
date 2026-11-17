@@ -93,9 +93,24 @@ public class ReportLogService {
      */
     public void insertTimeoutLog(String clientId, java.time.LocalDateTime loginTime, Long sessionId,
                                  java.time.LocalDateTime closeTime, Long onlineDuration) {
+        writeServerLog(ReportType.TIMEOUT, clientId, loginTime, sessionId, closeTime, onlineDuration);
+    }
+
+    /**
+     * 写入服务端生成的「新会话接续」明细（report_type=SUPERSEDED）。
+     * 与 TIMEOUT 共用落库实现，仅类型不同，便于统计口径区分异常与非异常退出。
+     */
+    public void insertSupersededLog(String clientId, java.time.LocalDateTime loginTime, Long sessionId,
+                                    java.time.LocalDateTime closeTime, Long onlineDuration) {
+        writeServerLog(ReportType.SUPERSEDED, clientId, loginTime, sessionId, closeTime, onlineDuration);
+    }
+
+    /** 服务端生成事件（无客户端上报请求体）的明细落库公共实现。 */
+    private void writeServerLog(ReportType type, String clientId, java.time.LocalDateTime loginTime,
+                                Long sessionId, java.time.LocalDateTime closeTime, Long onlineDuration) {
         ClientSessionReportLog log = new ClientSessionReportLog();
         log.setSessionId(sessionId);
-        log.setReportType(ReportType.TIMEOUT.name());
+        log.setReportType(type.name());
         log.setClientId(clientId);
         log.setLoginTime(loginTime);
         log.setCloseTime(closeTime);

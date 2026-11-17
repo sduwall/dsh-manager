@@ -89,7 +89,7 @@ async function copyException() {
     </el-card>
 
     <el-card class="page-card">
-      <template #header>上报时序（LOGIN → HEARTBEAT … → CLOSE/TIMEOUT）</template>
+      <template #header>上报时序（LOGIN → HEARTBEAT … → CLOSE/TIMEOUT/SUPERSEDED）</template>
       <el-alert
         v-if="truncated"
         type="warning"
@@ -101,7 +101,7 @@ async function copyException() {
       <el-table v-loading="loading" :data="timeline" border stripe>
         <el-table-column prop="reportType" label="上报类型" width="110">
           <template #default="{ row }">
-            <el-tag :type="row.reportType === 'LOGIN' ? 'success' : row.reportType === 'CLOSE' ? 'info' : row.reportType === 'TIMEOUT' ? 'danger' : 'primary'" size="small">
+            <el-tag :type="row.reportType === 'LOGIN' ? 'success' : row.reportType === 'CLOSE' ? 'info' : row.reportType === 'TIMEOUT' ? 'danger' : row.reportType === 'SUPERSEDED' ? 'warning' : 'primary'" size="small">
               {{ row.reportType }}
             </el-tag>
           </template>

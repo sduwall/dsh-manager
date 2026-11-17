@@ -713,13 +713,9 @@ onMounted(async () => {
   }
   await fetchAll()
   window.addEventListener('resize', resizeCharts)
-
-  // 顶部菜单的「刷新」按钮触发当前页重新查询
-  window.addEventListener('workbuddy:refresh-page', refreshHandler)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resizeCharts)
-  window.removeEventListener('workbuddy:refresh-page', refreshHandler)
   topChart?.dispose()
   installTrendChart?.dispose()
   invokeTrendChart?.dispose()
@@ -729,10 +725,6 @@ onBeforeUnmount(() => {
   invokeTrendChart = null
   distributionChart = null
 })
-function refreshHandler() {
-  void fetchAll()
-}
-
 </script>
 
 <template>

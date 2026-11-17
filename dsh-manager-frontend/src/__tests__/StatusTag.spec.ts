@@ -25,4 +25,11 @@ describe('StatusTag', () => {
     expect(wrapper.text()).toContain('超时')
     expect(tagClasses(wrapper)).toContain('el-tag--danger')
   })
+
+  it('SUPERSEDED 显示"已接续"且为 warning 类型（与异常超时区分）', () => {
+    const wrapper = mount(StatusTag, { props: { status: 'SUPERSEDED' } })
+    expect(wrapper.text()).toContain('已接续')
+    expect(tagClasses(wrapper)).toContain('el-tag--warning')
+    expect(tagClasses(wrapper)).not.toContain('el-tag--danger')
+  })
 })

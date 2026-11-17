@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 /**
  * 客户端上报明细日志实体（对应 {@code tbl_client_session_report_log}）。
  *
- * <p>追加表，每次上报（LOGIN/HEARTBEAT/CLOSE）及服务端超时（TIMEOUT）均追加一条流水。
+ * <p>追加表，每次上报（LOGIN/HEARTBEAT/CLOSE）及服务端事件（TIMEOUT 异常超时 / SUPERSEDED 新会话接续）均追加一条流水。
  * 主键 {@code (id, create_time)}，按 {@code create_time} 月度 RANGE 分区。
  * 插入时 create_time / server_time 由 DB 默认值填充。
  */

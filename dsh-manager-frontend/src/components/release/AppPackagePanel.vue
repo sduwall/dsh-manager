@@ -6,7 +6,7 @@
  * 落盘并计算 sha256；只有「已发布」的包会被 /latest 下发给客户端，
  * 客户端校验摘要后才拉起安装。与插件市场的 tarball 完全隔离。
  */
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Upload } from '@element-plus/icons-vue'
 import {
@@ -17,6 +17,7 @@ import {
   uploadAppPackage,
 } from '@/api/appPackage'
 import type { AppPackageItem } from '@/types/api'
+import { useAuthStore } from '@/stores/auth'
 
 /** 上传 / 发布 / 下线成功后通知父组件刷新下载记录等联动数据 */
 const emit = defineEmits<{ changed: [] }>()
@@ -52,6 +53,10 @@ const allowedExt = computed(
   () => OS_OPTIONS.find((item) => item.value === form.os)?.ext ?? '',
 )
 
+const auth = useAuthStore()
+/** 普通用户只读；上传/发布/下线/删除需 release:package:manage。 */
+const canManage = computed(() => auth.can('release:package:manage'))
+
 const statusMeta: Record<string, { label: string; type: 'success' | 'info' | 'warning' }> = {
   PUBLISHED: { label: '已发布', type: 'success' },
   DRAFT: { label: '草稿', type: 'info' },
@@ -76,10 +81,6 @@ function onRefresh(): void {
 
 onMounted(() => {
   void load()
-  window.addEventListener('workbuddy:refresh-page', onRefresh)
-})
-onUnmounted(() => {
-  window.removeEventListener('workbuddy:refresh-page', onRefresh)
 })
 
 function onFileChange(event: Event): void {
@@ -103,6 +104,7 @@ function shortSha(value?: string): string {
 }
 
 async function submit(): Promise<void> {
+  if (!canManage.value) return
   if (!form.version.trim()) {
     ElMessage.warning('请填写版本号')
     return
@@ -134,6 +136,7 @@ async function submit(): Promise<void> {
 }
 
 async function changeStatus(row: AppPackageItem, published: boolean): Promise<void> {
+  if (!canManage.value) return
   if (published) await publishAppPackage(row.id)
   else await offlineAppPackage(row.id)
   ElMessage.success(published ? '已发布，客户端下次检查即可收到' : '已下线')
@@ -142,6 +145,7 @@ async function changeStatus(row: AppPackageItem, published: boolean): Promise<vo
 }
 
 async function onDelete(row: AppPackageItem): Promise<void> {
+  if (!canManage.value) return
   try {
     await ElMessageBox.confirm(
       `确认删除 ${row.version} · ${row.os} 的安装包？记录与磁盘文件都会被移除。`,
@@ -169,7 +173,7 @@ async function onDelete(row: AppPackageItem): Promise<void> {
       未勾选「立即发布」时存为草稿，客户端不会收到。Gitee / GitHub Release 仍作为兜底源。
     </el-alert>
 
-    <el-card class="package-card">
+    <el-card v-if="canManage" class="package-card">
       <template #header>
         <div class="package-header">
           <span class="package-title">上传新版本安装包</span>
@@ -211,6 +215,10 @@ async function onDelete(row: AppPackageItem): Promise<void> {
         </div>
       </el-form>
     </el-card>
+    <el-alert v-else type="info" :closable="false" show-icon class="package-tip">
+      <template #title>当前账号仅可查看安装包</template>
+      上传 / 发布 / 下线与删除需要「管理安装包」权限（release:package:manage）。
+    </el-alert>
 
     <el-card class="package-card" v-loading="loading">
       <template #header>
@@ -244,7 +252,7 @@ async function onDelete(row: AppPackageItem): Promise<void> {
         <el-table-column label="强制" width="70">
           <template #default="{ row }">{{ row.mandatory ? '是' : '否' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column v-if="canManage" label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'PUBLISHED'" link type="warning" @click="changeStatus(row, false)">下线</el-button>
             <el-button v-else link type="success" @click="changeStatus(row, true)">发布</el-button>

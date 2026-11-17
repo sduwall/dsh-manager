@@ -13,12 +13,19 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *
  * <p>这是 public client（PKCE，无 client_secret），因此 {@code allowCredentials=false}：
  * SSO 会话 Cookie 只在 IdP 自己的导航中生效，不会被跨站 AJAX 携带。
+ *
+ * <p>唯一例外是 {@code /session/status}：它要回答「这台浏览器当前登录成谁」，
+ * 必须读到 SSO 会话 Cookie，所以单独开一条 {@code allowCredentials=true} 的映射，
+ * 让浏览器把 Cookie 带上。该端点只返回用户名/显示名，不返回任何令牌。
  */
 @Configuration
 public class OidcCorsConfig implements WebMvcConfigurer {
 
     private static final String[] MACHINE_ENDPOINTS = {
             "/token", "/userinfo", "/jwks", "/end_session", "/.well-known/**"};
+
+    /** 需要读取 SSO 会话 Cookie 的端点，必须允许携带凭据。 */
+    private static final String SESSION_STATUS_ENDPOINT = "/session/status";
 
     private final OidcProperties properties;
 
@@ -44,5 +51,14 @@ public class OidcCorsConfig implements WebMvcConfigurer {
                     .allowCredentials(false)
                     .maxAge(3600);
         }
+        // 会话状态端点要读 SSO 会话 Cookie，必须带凭据；白名单与其它端点同一份，
+        // allowedOrigins 不能是 "*"（Spring 在 allowCredentials=true 时会直接报错）。
+        registry.addMapping(SESSION_STATUS_ENDPOINT)
+                .allowedOrigins(origins)
+                .allowedMethods("GET", "OPTIONS")
+                .allowedHeaders("Content-Type")
+                .exposedHeaders("Cache-Control")
+                .allowCredentials(true)
+                .maxAge(3600);
     }
 }

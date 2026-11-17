@@ -14,6 +14,14 @@ public class OidcProperties {
     private long sessionTtl = 43_200L;
     private boolean secureCookie = false;
     /**
+     * SSO 会话 Cookie 的 SameSite 属性：Lax / Strict / None（大小写不敏感，默认 Lax）。
+     *
+     * <p>管控端与 IdP 在同一主域的不同子域下时，Lax 即可：同站的 XHR 会带上会话 Cookie。
+     * 若两者分属不同主域（真正跨站），需设为 None——此时浏览器强制要求 Secure，
+     * 构建 Cookie 时会自动补上，避免配了 None 却因缺 Secure 被浏览器丢弃。
+     */
+    private String sameSite = "Lax";
+    /**
      * 允许跨域调用标准端点（/token、/userinfo、/jwks、discovery、/end_session）的 RP 来源。
      * SPA 与桌面端都通过 PKCE 直连 IdP，浏览器侧 token 交换需要 CORS；
      * 生产部署把管控端域名加进来即可，无需改代码。
@@ -70,6 +78,22 @@ public class OidcProperties {
     public void setSessionTtl(long v) { this.sessionTtl = v; }
     public boolean isSecureCookie() { return secureCookie; }
     public void setSecureCookie(boolean v) { this.secureCookie = v; }
+    public String getSameSite() { return sameSite; }
+
+    /** 只接受 Lax / Strict / None（大小写不敏感），非法值直接拒绝启动，避免悄悄降级成默认行为。 */
+    public void setSameSite(String v) {
+        if (v == null || v.isBlank()) {
+            this.sameSite = "Lax";
+            return;
+        }
+        String normalized = v.trim();
+        if (!"Lax".equalsIgnoreCase(normalized)
+                && !"Strict".equalsIgnoreCase(normalized)
+                && !"None".equalsIgnoreCase(normalized)) {
+            throw new IllegalArgumentException("dsh.oidc.same-site 仅支持 Lax / Strict / None，收到：" + v);
+        }
+        this.sameSite = normalized;
+    }
     public String getAllowedOrigins() { return allowedOrigins; }
     public void setAllowedOrigins(String v) { this.allowedOrigins = v; }
     public String getPostLogoutRedirectUris() { return postLogoutRedirectUris; }

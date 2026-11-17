@@ -120,6 +120,12 @@ public class OidcRepository {
                 "INSERT IGNORE INTO tbl_oidc_user_role (sub, role_code) VALUES (?, ?)", sub, roleCode);
     }
 
+    /** 列出持有指定角色的用户：用于给存量管理员补授发版轨迹等内置角色。 */
+    public List<String> listSubsByRole(String roleCode) {
+        return jdbc.queryForList(
+                "SELECT sub FROM tbl_oidc_user_role WHERE role_code = ?", String.class, roleCode);
+    }
+
     /**
      * 完全没有任何角色的账号（升级到 RBAC 后的兜底）。
      * 只查「无角色」的 sub，不能对所有账号无条件补 USER，否则会覆盖管理员手工调整的角色配置。

@@ -11,6 +11,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
+import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,14 +33,40 @@ public class BootstrapRunner {
 
     private static final String ROLE_ADMIN = "ADMIN";
     private static final String ROLE_USER = "USER";
+    /** 默认发版轨迹角色：发版记录 + 安装包管理。 */
+    private static final String ROLE_RELEASE_TRACK = "RELEASE_TRACK";
+    /** 资源分发管理员：模型管理 + 插件市场管理。 */
+    private static final String ROLE_RESOURCE_MANAGER = "RESOURCE_MANAGER";
+    /** 系统配置管理员：通用配置 + 限流配置 + 埋点配置。 */
+    private static final String ROLE_SYSTEM_CONFIG = "SYSTEM_CONFIG";
+    /** 反馈管理员：管控端提交、查看全部反馈与流转状态。 */
+    private static final String ROLE_FEEDBACK_MANAGER = "FEEDBACK_MANAGER";
     private static final List<String> USER_PERMISSIONS = List.of(
             "user:register", "user:read:self", "user:update:self");
+    private static final List<String> RELEASE_TRACK_PERMISSIONS = List.of(
+            "release:record:manage", "release:package:manage");
+    private static final List<String> RESOURCE_MANAGER_PERMISSIONS = List.of(
+            "model:manage", "plugin:manage");
+    private static final List<String> SYSTEM_CONFIG_PERMISSIONS = List.of(
+            "general-config:manage", "rate-limit:manage", "track-config:manage");
+    private static final List<String> FEEDBACK_MANAGER_PERMISSIONS = List.of(
+            "feedback:manage");
 
     @EventListener(ApplicationReadyEvent.class)
     public void initialize() throws Exception {
         keyManager.active();
         seedRolePermissions();
         backfillUserRole();
+        seedBootstrapAdmin();
+        // 存量管理员与新创建的 bootstrap 管理员都要默认具备发版轨迹角色。
+        backfillReleaseTrackForAdmins();
+        // 模型/插件/系统配置菜单权限同样默认授予管理员（通过内置业务角色）。
+        backfillAdminBusinessRoles();
+        // 反馈管理权限默认授予管理员（普通用户只看自己的反馈，不能提交/流转）。
+        backfillFeedbackManagerForAdmins();
+    }
+
+    private void seedBootstrapAdmin() throws GeneralSecurityException {
         OidcProperties.Bootstrap bootstrap = properties.getBootstrap();
         String username = bootstrap.getUsername();
         String password = bootstrap.getPassword();
@@ -71,6 +98,28 @@ public class BootstrapRunner {
         }
     }
 
+    /** 管理员默认具备发版轨迹角色；INSERT IGNORE 不会覆盖手工增删。 */
+    private void backfillReleaseTrackForAdmins() {
+        for (String sub : repository.listSubsByRole(ROLE_ADMIN)) {
+            repository.insertUserRoleIfAbsent(sub, ROLE_RELEASE_TRACK);
+        }
+    }
+
+    /** 管理员默认具备资源分发与系统配置两个业务角色，从而拥有全部菜单权限。 */
+    private void backfillAdminBusinessRoles() {
+        for (String sub : repository.listSubsByRole(ROLE_ADMIN)) {
+            repository.insertUserRoleIfAbsent(sub, ROLE_RESOURCE_MANAGER);
+            repository.insertUserRoleIfAbsent(sub, ROLE_SYSTEM_CONFIG);
+        }
+    }
+
+    /** 管理员默认具备反馈管理角色；INSERT IGNORE 不覆盖手工增删。 */
+    private void backfillFeedbackManagerForAdmins() {
+        for (String sub : repository.listSubsByRole(ROLE_ADMIN)) {
+            repository.insertUserRoleIfAbsent(sub, ROLE_FEEDBACK_MANAGER);
+        }
+    }
+
     /**
      * 内置角色的默认权限映射：只在「该角色尚无任何权限」时初始化。
      * 管理员后续手工增删角色权限属于配置，服务重启不会被重新覆盖。
@@ -89,6 +138,34 @@ public class BootstrapRunner {
             for (String code : USER_PERMISSIONS) {
                 if (codes.contains(code)) {
                     repository.insertRolePermissionIfAbsent(ROLE_USER, code);
+                }
+            }
+        }
+        if (repository.countRolePermissions(ROLE_RELEASE_TRACK) == 0) {
+            for (String code : RELEASE_TRACK_PERMISSIONS) {
+                if (codes.contains(code)) {
+                    repository.insertRolePermissionIfAbsent(ROLE_RELEASE_TRACK, code);
+                }
+            }
+        }
+        if (repository.countRolePermissions(ROLE_RESOURCE_MANAGER) == 0) {
+            for (String code : RESOURCE_MANAGER_PERMISSIONS) {
+                if (codes.contains(code)) {
+                    repository.insertRolePermissionIfAbsent(ROLE_RESOURCE_MANAGER, code);
+                }
+            }
+        }
+        if (repository.countRolePermissions(ROLE_SYSTEM_CONFIG) == 0) {
+            for (String code : SYSTEM_CONFIG_PERMISSIONS) {
+                if (codes.contains(code)) {
+                    repository.insertRolePermissionIfAbsent(ROLE_SYSTEM_CONFIG, code);
+                }
+            }
+        }
+        if (repository.countRolePermissions(ROLE_FEEDBACK_MANAGER) == 0) {
+            for (String code : FEEDBACK_MANAGER_PERMISSIONS) {
+                if (codes.contains(code)) {
+                    repository.insertRolePermissionIfAbsent(ROLE_FEEDBACK_MANAGER, code);
                 }
             }
         }

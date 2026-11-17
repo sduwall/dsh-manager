@@ -59,21 +59,24 @@ public class LoginReportHandler implements ReportHandler {
         // Redis 加速：写会话缓存 + 在线 ZSet（cache-aside，写 DB 后更新）
         sessionCacheService.putSession(session);
         onlineZSetService.addOnline(session.getClientId(), session.getLoginTime(), session.getLastHeartbeatTime());
-        // 同一客户端换 loginTime 重复登录：收敛旧的 ONLINE 会话，避免同时在线多条
+        // 同一客户端换 loginTime 重复登录（通常是重启 App）：收敛旧的 ONLINE 会话，避免同时在线多条。
+        // 旧会话按 SUPERSEDED（被新会话接续）收口，不记成异常超时 TIMEOUT。
         closeStaleSessions(req.getClientId(), req.getLoginTime());
         log.debug("[LOGIN] clientId={}, loginTime={}, sessionId={}", req.getClientId(), req.getLoginTime(), session.getId());
     }
 
     /**
-     * 关闭同一 clientId 下其他 loginTime 的 ONLINE 会话。
+     * 收敛同一 clientId 下其他 loginTime 的 ONLINE 会话。
      *
-     * <p>按 TIMEOUT 收敛（与超时兜底调度器同口径，仅提前触发）：
-     * close_time 取末次心跳时间，写 TIMEOUT 明细，并清理旧会话的 Redis 缓存与 ZSet 成员。
+     * <p>典型场景是用户重启 App：进程启动产生新 loginTime 并上报 LOGIN，旧的 ONLINE 会话还来不及发 CLOSE。
+     * 这类会话按 SUPERSEDED（被新会话接续）收口 —— close_time 取末次心跳时间，写 SUPERSEDED 明细，
+     * 并清理 Redis 缓存与 ZSet 成员。真正的异常离线（心跳超时）仍由 TimeoutDetectionScheduler 记 TIMEOUT，
+     * 两者口径分离，避免"每次重启客户端都留一条超时"的误统计。
      */
     private void closeStaleSessions(String clientId, LocalDateTime loginTime) {
         List<ClientSessionReport> staleSessions = sessionService.findOtherOnlineSessions(clientId, loginTime);
         for (ClientSessionReport stale : staleSessions) {
-            if (sessionService.markTimeout(stale) == 0) {
+            if (sessionService.markSuperseded(stale) == 0) {
                 // 已被超时调度或 CLOSE 上报抢先处理，仅需清理 Redis 残留
                 onlineZSetService.removeOnline(stale.getClientId(), stale.getLoginTime());
                 sessionCacheService.evictSession(stale.getClientId(), stale.getLoginTime());
@@ -81,11 +84,11 @@ public class LoginReportHandler implements ReportHandler {
             }
             LocalDateTime closeTime = stale.getLastHeartbeatTime() != null
                     ? stale.getLastHeartbeatTime() : stale.getReportTime();
-            reportLogService.insertTimeoutLog(stale.getClientId(), stale.getLoginTime(), stale.getId(),
+            reportLogService.insertSupersededLog(stale.getClientId(), stale.getLoginTime(), stale.getId(),
                     closeTime, onlineDurationResolver.resolveOnTimeout(stale, closeTime));
             onlineZSetService.removeOnline(stale.getClientId(), stale.getLoginTime());
             sessionCacheService.evictSession(stale.getClientId(), stale.getLoginTime());
-            log.info("[LOGIN] 收敛重复在线会话 clientId={}, staleLoginTime={}, newLoginTime={}",
+            log.info("[LOGIN] 收敛重复在线会话 clientId={}, staleLoginTime={}, newLoginTime={}, status=SUPERSEDED",
                     clientId, stale.getLoginTime(), loginTime);
         }
     }

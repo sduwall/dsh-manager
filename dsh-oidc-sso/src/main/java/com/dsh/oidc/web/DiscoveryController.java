@@ -28,6 +28,8 @@ public class DiscoveryController {
         document.put("userinfo_endpoint", issuer + "/userinfo");
         document.put("jwks_uri", issuer + "/jwks");
         document.put("end_session_endpoint", issuer + "/end_session");
+        // 本服务扩展（非 OIDC 标准）：供 RP 在登录页显示「当前浏览器已登录成谁」。
+        document.put("session_status_endpoint", issuer + "/session/status");
         document.put("response_types_supported", List.of("code"));
         document.put("response_modes_supported", List.of("query"));
         document.put("subject_types_supported", List.of("public"));

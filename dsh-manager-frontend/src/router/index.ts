@@ -99,13 +99,13 @@ const routes: RouteRecordRaw[] = [
         path: 'models',
         name: 'models',
         component: lazy(() => import('@/views/ModelManage.vue')),
-        meta: { title: '模型管理' },
+        meta: { title: '模型管理', permission: 'model:manage' },
       },
       {
         path: 'plugins',
         name: 'plugin-manage',
         component: lazy(() => import('@/views/PluginManage.vue')),
-        meta: { title: '插件市场管理' },
+        meta: { title: '插件市场管理', permission: 'plugin:manage' },
       },
       {
         path: 'feedback',
@@ -131,19 +131,19 @@ const routes: RouteRecordRaw[] = [
         path: 'general-config',
         name: 'general-config',
         component: lazy(() => import('@/views/GeneralConfig.vue')),
-        meta: { title: '通用配置' },
+        meta: { title: '通用配置', permission: 'general-config:manage' },
       },
       {
         path: 'rate-limit-config',
         name: 'rate-limit-config',
         component: lazy(() => import('@/views/RateLimitConfig.vue')),
-        meta: { title: '限流配置' },
+        meta: { title: '限流配置', permission: 'rate-limit:manage' },
       },
       {
         path: 'track-config',
         name: 'track-config',
         component: lazy(() => import('@/views/TrackConfig.vue')),
-        meta: { title: '埋点配置' },
+        meta: { title: '埋点配置', permission: 'track-config:manage' },
       },
       {
         // 页面内部按 permissions 决定显示哪些 tab：管理员看到全部，普通用户只有个人资料
@@ -175,6 +175,14 @@ router.beforeEach(async (to) => {
     const general = useGeneralSettingStore()
     if (!general.loaded) await general.load()
     return general.defaultHome || '/online'
+  }
+  // 菜单级权限：没有对应权限点时禁止直接输 URL 访问，重定向到默认首页。
+  // 默认首页本身不受此约束（/online 等只读页对所有登录用户开放），不会死循环。
+  const required = to.meta.permission
+  if (typeof required === 'string' && required && !auth.can(required)) {
+    const general = useGeneralSettingStore()
+    const home = general.defaultHome || '/online'
+    return to.path === home ? false : home
   }
   return true
 })

@@ -6,12 +6,12 @@ import {
   PieChart,
   Warning,
   SwitchButton,
-  Refresh,
   Cpu,
   DataLine,
   UserFilled,
   ChatDotRound,
   Promotion,
+  Switch,
   Timer,
   Aim,
   Box,
@@ -30,6 +30,8 @@ interface MenuEntry {
   alias?: string[]
   /** 是否承载「发版轨迹」新版本红点 */
   dot?: boolean
+  /** 可见性权限点：无此权限则菜单项不展示（路由守卫同步拦截直接输 URL） */
+  permission?: string
 }
 interface MenuGroup {
   key: string
@@ -39,7 +41,7 @@ interface MenuGroup {
 }
 
 /** 侧栏大类：数据驱动，新增页面只需往对应组里加一项，无需改模板。 */
-const groups: MenuGroup[] = [
+const allGroups: MenuGroup[] = [
   {
     key: 'monitor', title: '运行监控', icon: markRaw(Monitor),
     entries: [
@@ -57,8 +59,8 @@ const groups: MenuGroup[] = [
   {
     key: 'resource', title: '资源分发', icon: markRaw(Box),
     entries: [
-      { path: '/models', label: '模型管理', icon: markRaw(Cpu) },
-      { path: '/plugins', label: '插件市场管理', icon: markRaw(Box) },
+      { path: '/models', label: '模型管理', icon: markRaw(Cpu), permission: 'model:manage' },
+      { path: '/plugins', label: '插件市场管理', icon: markRaw(Box), permission: 'plugin:manage' },
       { path: '/releases', label: '发版轨迹', icon: markRaw(Promotion), dot: true },
     ],
   },
@@ -71,32 +73,42 @@ const groups: MenuGroup[] = [
   {
     key: 'system', title: '系统配置', icon: markRaw(Setting),
     entries: [
-      { path: '/general-config', label: '通用配置', icon: markRaw(Setting) },
-      { path: '/rate-limit-config', label: '限流配置', icon: markRaw(Timer) },
-      { path: '/track-config', label: '埋点配置', icon: markRaw(Aim) },
+      { path: '/general-config', label: '通用配置', icon: markRaw(Setting), permission: 'general-config:manage' },
+      { path: '/rate-limit-config', label: '限流配置', icon: markRaw(Timer), permission: 'rate-limit:manage' },
+      { path: '/track-config', label: '埋点配置', icon: markRaw(Aim), permission: 'track-config:manage' },
       // 所有登录用户都能进入（普通用户可查看/修改自己的资料），页面内部按权限点分 tab
       { path: '/users', label: '用户与权限', icon: markRaw(UserFilled) },
     ],
   },
 ]
 
-const allEntries = groups.flatMap((g) => g.entries)
+const authStore = useAuthStore()
+
+/**
+ * 按权限点过滤可见菜单：无权限的菜单项不展示；整组都不可见时连分组一起隐藏。
+ * 这里只控制展示，真正的拦截在路由守卫（防止直接输 URL 绕过）。
+ */
+const groups = computed<MenuGroup[]>(() => allGroups
+  .map((g) => ({ ...g, entries: g.entries.filter((e) => !e.permission || authStore.can(e.permission)) }))
+  .filter((g) => g.entries.length > 0))
+
+const allEntries = computed(() => groups.value.flatMap((g) => g.entries))
 
 /** 把详情页路径映射回它所属的菜单项，避免详情页时整栏无高亮。 */
 function menuPathFor(path: string): string {
-  if (allEntries.some((e) => e.path === path)) return path
-  const aliased = allEntries.find((e) => e.alias?.some((prefix) => path.startsWith(prefix)))
+  if (allEntries.value.some((e) => e.path === path)) return path
+  const aliased = allEntries.value.find((e) => e.alias?.some((prefix) => path.startsWith(prefix)))
   return aliased?.path ?? path
 }
 
 function groupKeyFor(path: string): string {
   const target = menuPathFor(path)
-  return groups.find((g) => g.entries.some((e) => e.path === target))?.key ?? groups[0].key
+  const visible = groups.value
+  return visible.find((g) => g.entries.some((e) => e.path === target))?.key ?? visible[0]?.key ?? 'monitor'
 }
 
 const route = useRoute()
 const router = useRouter()
-const authStore = useAuthStore()
 const general = useGeneralSettingStore()
 
 /**
@@ -231,10 +243,23 @@ async function logout() {
   }
 }
 
-function refreshPage() {
-  // 头部刷新：触发整页重新查询，留作各页面 onMounted 自行加载的辅助开关
-  window.dispatchEvent(new CustomEvent('workbuddy:refresh-page'))
+/**
+ * 切换账号：保留 IdP 会话 Cookie 不管，直接要求 IdP 重新出登录表单。
+ *
+ * <p>用 prompt=login 而不是「先登出再登录」：登出依赖 end_session 回跳白名单，
+ * 白名单未覆盖当前域名时会卡在 IdP 的「已退出」页面；而 prompt=login 直接
+ * 跳授权页并强制重新输入凭证，任何域名下都能换账号。
+ */
+async function switchAccount() {
+  try {
+    await authStore.switchAccount()
+  } catch {
+    // 跳转失败时退化为本地登出，至少让用户能重新发起登录
+    authStore.logout()
+    void router.push('/login')
+  }
 }
+
 </script>
 
 <template>
@@ -272,9 +297,9 @@ function refreshPage() {
             </el-avatar>
             <span class="app-admin-name">{{ authStore.user?.name || authStore.user?.preferredUsername || '未登录' }}</span>
           </div>
-          <button class="app-pill" @click="refreshPage">
-            <el-icon class="app-pill-icon"><Refresh /></el-icon>
-            <span>刷新</span>
+          <button class="app-pill" @click="switchAccount">
+            <el-icon class="app-pill-icon"><Switch /></el-icon>
+            <span>切换账号</span>
           </button>
           <button class="app-pill" @click="logout">
             <el-icon class="app-pill-icon"><SwitchButton /></el-icon>
@@ -336,7 +361,7 @@ function refreshPage() {
 .app-header-actions {
   display: flex; align-items: center; gap: 8px;
 }
-/* 顶部胶囊：管理员/刷新/退出登录统一样式（背景 + 圆角 + 32px 高度） */
+/* 顶部胶囊：管理员/切换账号/退出登录统一样式（背景 + 圆角 + 32px 高度） */
 .app-admin,
 .app-pill {
   display: inline-flex;

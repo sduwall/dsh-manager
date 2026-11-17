@@ -21,7 +21,7 @@ export interface OnlineQueryParams {
   tenantId?: string
   clientVersion?: string
   userIp?: string
-  /** 状态筛选：ONLINE/CLOSED/TIMEOUT；不传查全部 */
+  /** 状态筛选：ONLINE/CLOSED/TIMEOUT/SUPERSEDED；不传查全部 */
   status?: string
 }
 

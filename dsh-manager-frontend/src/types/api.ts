@@ -16,8 +16,8 @@ export interface PageResult<T> {
   size: number
 }
 
-export type SessionStatus = 'ONLINE' | 'CLOSED' | 'TIMEOUT'
-export type ReportType = 'LOGIN' | 'HEARTBEAT' | 'CLOSE' | 'TIMEOUT'
+export type SessionStatus = 'ONLINE' | 'CLOSED' | 'TIMEOUT' | 'SUPERSEDED'
+export type ReportType = 'LOGIN' | 'HEARTBEAT' | 'CLOSE' | 'TIMEOUT' | 'SUPERSEDED'
 
 export interface OnlineSession {
   clientId: string

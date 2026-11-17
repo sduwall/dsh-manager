@@ -127,8 +127,12 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_role_permission` (
 -- 角色与权限是「定义」，用 INSERT IGNORE 幂等补充（新增权限点会被自动登记，
 -- 已有行不会被覆盖）。映射数据不在这里写，避免重跑覆盖人工配置。
 INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
-('ADMIN', '管理员', '内置管理员，默认授予全部用户管理权限', 1),
-('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1);
+('ADMIN', '管理员', '内置管理员，默认授予全部权限', 1),
+('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1),
+('RELEASE_TRACK', '发版轨迹', '可查看并维护发版记录与客户端安装包', 1),
+('RESOURCE_MANAGER', '资源分发管理员', '可进入模型管理与插件市场管理', 1),
+('SYSTEM_CONFIG', '系统配置管理员', '可进入通用配置、限流配置与埋点配置', 1),
+('FEEDBACK_MANAGER', '反馈管理员', '可在管控端提交、查看全部反馈并流转处理状态', 1);
 
 INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
 ('user:register', '用户注册', '匿名或已登录用户创建新账号'),
@@ -141,7 +145,15 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 ('role:list', '查看角色', '查看角色列表及角色已分配权限'),
 ('role:manage', '管理角色', '新增/编辑/删除角色、调整角色权限'),
 ('permission:list', '查看权限', '查看权限点及其被授予的角色'),
-('permission:manage', '管理权限', '维护权限点的显示名与说明');
+('permission:manage', '管理权限', '维护权限点的显示名与说明'),
+('release:record:manage', '管理发版记录', '新增/编辑/发布/下线/删除发版记录；查看不校验'),
+('release:package:manage', '管理安装包', '上传/发布/下线/删除客户端安装包；查看与下载不校验'),
+('model:manage', '模型管理', '进入模型管理菜单并管理模型配置'),
+('plugin:manage', '插件市场管理', '进入插件市场管理菜单并维护插件'),
+('general-config:manage', '通用配置', '进入通用配置菜单并修改平台级配置'),
+('rate-limit:manage', '限流配置', '进入限流配置菜单并调整限流规则'),
+('track-config:manage', '埋点配置', '进入埋点配置菜单并维护埋点规则'),
+('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的');
 
 -- 存量账号的角色兜底不放 SQL：只对「完全没有角色」的账号补 USER，
 -- 由 BootstrapRunner.backfillUserRole() 在启动时执行，避免每次重跑把管理员

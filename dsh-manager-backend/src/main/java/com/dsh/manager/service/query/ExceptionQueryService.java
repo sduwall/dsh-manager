@@ -14,6 +14,7 @@ import java.util.List;
 
 /**
  * 异常会话查询：status=TIMEOUT 或 exception_info 非空；返回 exceptionInfo 摘要（前 200 字符）。
+ * SUPERSEDED（重启后被新会话接续）属正常收口，不计入异常。
  */
 @Slf4j
 @Service

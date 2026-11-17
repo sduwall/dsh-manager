@@ -4,8 +4,10 @@ import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.entity.AppPackage;
 import com.dsh.manager.domain.entity.AppPackageDownloadLog;
 import com.dsh.manager.domain.vo.AppPackageVO;
+import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.service.auth.OidcPrincipal;
+import com.dsh.manager.service.auth.Permission;
 import com.dsh.manager.service.release.AppPackageService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +44,9 @@ import java.util.Map;
  *   <li>POST /publish/{id}、/offline/{id}、/delete/{id} — 状态管理与删除</li>
  * </ul>
  *
+ * <p>列表 / 更新检查 / 下载 / 下载记录对所有已登录用户开放；上传与状态管理需
+ * {@code release:package:manage}。
+ *
  * <p>与插件分发（/api/v1/plugin）刻意分开：这里的文件是可执行安装程序，
  * 后缀、摘要、生命周期与插件 tarball 完全不同。
  */
@@ -55,6 +60,7 @@ public class AppPackageController {
     private static final int MAX_MESSAGE_ID = 64;
 
     private final AppPackageService appPackageService;
+    private final AccessGuard accessGuard;
 
     @PostMapping("/upload")
     public ApiResult<AppPackageVO> upload(
@@ -65,6 +71,7 @@ public class AppPackageController {
             @RequestParam(value = "notes", required = false) String notes,
             @RequestParam(value = "mandatory", required = false, defaultValue = "false") boolean mandatory,
             @RequestParam(value = "publishNow", required = false, defaultValue = "false") boolean publishNow) {
+        accessGuard.require(Permission.RELEASE_PACKAGE_MANAGE);
         try {
             if (file == null || file.isEmpty()) {
                 return ApiResult.fail(1, "上传文件为空");
@@ -136,6 +143,7 @@ public class AppPackageController {
 
     @PostMapping("/delete/{id}")
     public ApiResult<Void> delete(@PathVariable Long id) {
+        accessGuard.require(Permission.RELEASE_PACKAGE_MANAGE);
         try {
             appPackageService.delete(id);
             return ApiResult.success();
@@ -146,6 +154,7 @@ public class AppPackageController {
     }
 
     private ApiResult<AppPackageVO> changeStatus(Long id, String status) {
+        accessGuard.require(Permission.RELEASE_PACKAGE_MANAGE);
         try {
             return ApiResult.success(appPackageService.setStatus(id, status));
         } catch (IllegalArgumentException e) {

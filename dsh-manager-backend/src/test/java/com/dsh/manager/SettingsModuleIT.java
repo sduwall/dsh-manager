@@ -53,6 +53,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SettingsModuleIT {
 
     private static final String TOKEN = ItOidcTestSupport.IT_TOKEN;
+    /** 反馈提交/列表需要 feedback:manage（隔离后管理员看全部），用带全部权限的令牌。 */
+    private static final String ADMIN_TOKEN = ItOidcTestSupport.IT_ADMIN_TOKEN;
 
     @Autowired
     private MockMvc mockMvc;
@@ -199,7 +201,7 @@ class SettingsModuleIT {
     @Order(5)
     void 反馈提交_评分映射与持久化() throws Exception {
         mockMvc.perform(post("/api/v1/client/feedback/submit")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .header("X-Forwarded-For", "10.0.0.5")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(feedbackSubmitJson(5, "错过您的建议，我们可能失去优化机会！", "fp-it-5", "WEB")))
@@ -208,7 +210,7 @@ class SettingsModuleIT {
                 .andExpect(jsonPath("$.data.id").exists());
 
         MvcResult list = mockMvc.perform(post("/api/v1/client/feedback/list")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"page\":1,\"size\":10}"))
                 .andExpect(status().isOk())
@@ -224,7 +226,7 @@ class SettingsModuleIT {
     @Order(6)
     void 反馈幂等_同fingerprint返回原记录() throws Exception {
         MvcResult first = mockMvc.perform(post("/api/v1/client/feedback/submit")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .header("X-Forwarded-For", "10.0.0.6")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(feedbackSubmitJson(4, "满意但希望更快", "fp-it-6", "WEB")))
@@ -235,7 +237,7 @@ class SettingsModuleIT {
         long id = body(first).path("data").path("id").asLong();
 
         MvcResult again = mockMvc.perform(post("/api/v1/client/feedback/submit")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .header("X-Forwarded-For", "10.0.0.6")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(feedbackSubmitJson(4, "满意但希望更快", "fp-it-6", "WEB")))
@@ -252,7 +254,7 @@ class SettingsModuleIT {
     @Order(8)
     void 反馈缺评分_返回40001() throws Exception {
         mockMvc.perform(post("/api/v1/client/feedback/submit")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .header("X-Forwarded-For", "10.0.0.8")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(feedbackSubmitJson(null, null, "fp-it-8", "WEB")))
@@ -265,7 +267,7 @@ class SettingsModuleIT {
     @Order(9)
     void 反馈列表管理端_返回已提交记录() throws Exception {
         MvcResult list = mockMvc.perform(post("/api/v1/client/feedback/list")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"page\":1,\"size\":10}"))
                 .andExpect(status().isOk())

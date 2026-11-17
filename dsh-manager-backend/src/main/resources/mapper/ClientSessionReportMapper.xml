@@ -69,10 +69,10 @@
         WHERE client_id = #{clientId} AND login_time = #{loginTime}
     </update>
 
-    <!-- 超时检测：置 TIMEOUT，close_time=last_heartbeat_time；限定 ONLINE 防重复置 -->
-    <update id="updateTimeoutById">
+    <!-- 结束会话：置 TIMEOUT(心跳超时) / SUPERSEDED(新会话接续)，close_time=last_heartbeat_time；限定 ONLINE 防重复置 -->
+    <update id="updateEndedById">
         UPDATE tbl_client_session_report
-        SET dsh_status      = 'TIMEOUT',
+        SET dsh_status      = #{status},
             close_time      = #{closeTime},
             online_duration = #{onlineDuration},
             report_time     = #{closeTime},

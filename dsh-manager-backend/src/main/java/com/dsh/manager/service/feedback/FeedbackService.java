@@ -143,13 +143,29 @@ public class FeedbackService {
     }
 
     /**
-     * 反馈详情。
+     * 反馈详情（内部调用，不做归属校验：状态流转等管理操作由调用方保证权限）。
      *
      * @param id 反馈 ID
      * @return 详情
      */
     public FeedbackVO detail(Long id) {
         return toVO(requireExists(id));
+    }
+
+    /**
+     * 反馈详情（带数据隔离）。
+     *
+     * @param id        反馈 ID
+     * @param viewerSub 查看者的 OIDC sub；null 表示管理员（看全部），否则只能看自己提交的记录
+     * @return 详情
+     */
+    public FeedbackVO detail(Long id, String viewerSub) {
+        Feedback entity = requireExists(id);
+        if (viewerSub != null && !viewerSub.equals(entity.getUserId())) {
+            // 用「反馈不存在」而非「无权限」，避免遍历 id 探测他人反馈是否存在
+            throw new BizException(ErrorCode.FEEDBACK_NOT_FOUND, "反馈不存在: id=" + id);
+        }
+        return toVO(entity);
     }
 
     /**

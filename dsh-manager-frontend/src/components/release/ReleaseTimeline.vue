@@ -6,11 +6,16 @@
  * - 更新内容按 新增功能 / 修复 / 其他变动 三类分组渲染（Markdown → 格式化内容）
  * - 内容优先用服务端分节；缺失时用前端解析兜底；再缺失回落服务端净化的 contentHtml
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import type { ReleaseNote } from '@/types/api'
 import { parseReleaseSections, renderInline, type ParsedSection } from '@/utils/markdown'
 
 const props = defineProps<{ list: ReleaseNote[] }>()
+
+const auth = useAuthStore()
+/** 普通用户只读；编辑/发布/下线/删除需 release:record:manage。 */
+const canManage = computed(() => auth.can('release:record:manage'))
 
 const emit = defineEmits<{
   (e: 'edit', release: ReleaseNote): void
@@ -74,11 +79,13 @@ function displayDate(release: ReleaseNote): string {
           <el-tag v-if="release.status === 'OFFLINE'" type="info" size="small" effect="plain">已下线</el-tag>
 
           <div class="version-actions">
-            <el-button link type="primary" @click="emit('edit', release)">编辑</el-button>
-            <el-button v-if="release.status === 'PUBLISHED'" link type="warning"
-                       @click="emit('offline', release)">下线</el-button>
-            <el-button v-else link type="success" @click="emit('publish', release)">发布</el-button>
-            <el-button link type="danger" @click="emit('delete', release)">删除</el-button>
+            <template v-if="canManage">
+              <el-button link type="primary" @click="emit('edit', release)">编辑</el-button>
+              <el-button v-if="release.status === 'PUBLISHED'" link type="warning"
+                         @click="emit('offline', release)">下线</el-button>
+              <el-button v-else link type="success" @click="emit('publish', release)">发布</el-button>
+              <el-button link type="danger" @click="emit('delete', release)">删除</el-button>
+            </template>
             <el-button link @click="toggle(release.id)">{{ isExpanded(release.id) ? '收起' : '展开' }}</el-button>
           </div>
         </div>

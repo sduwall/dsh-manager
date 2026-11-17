@@ -36,13 +36,14 @@ public class EndSessionController {
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
             for (Cookie cookie : cookies) {
-                if (AuthorizeController.SESSION_COOKIE.equals(cookie.getName())) {
+                if (SsoSessions.COOKIE.equals(cookie.getName())) {
                     repository.deleteSession(cookie.getValue());
                     break;
                 }
             }
         }
-        response.addHeader("Set-Cookie", AuthorizeController.sessionCookie("", 0, properties.isSecureCookie()));
+        response.addHeader("Set-Cookie", SsoSessions.sessionCookie("", 0,
+                properties.isSecureCookie(), properties.getSameSite()));
         response.setHeader("Cache-Control", "no-store");
         String target = null;
         // RP-Initiated Logout 的回跳地址与登录 redirect_uri 是两套白名单，必须精确匹配，
