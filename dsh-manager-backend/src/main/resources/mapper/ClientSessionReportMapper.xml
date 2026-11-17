@@ -154,19 +154,48 @@
         GROUP BY `key`
     </select>
 
-    <!-- 版本分布统计（走主表索引避免全表扫描） -->
-    <select id="selectVersionStats" resultType="com.dsh.manager.domain.vo.VersionStatVO">
-        SELECT client_version,
-               SUM(dsh_status = 'ONLINE')  AS onlineCount,
-               COUNT(*)                    AS totalCount
-        FROM tbl_client_session_report
-        WHERE 1 = 1
+    <!-- 版本分布筛选条件：时间窗口 + 租户。status 为会话属性、非版本维度，已不再参与过滤 -->
+    <sql id="versionStatsFilter">
         <if test="c.startTime != null">AND login_time &gt;= #{c.startTime}</if>
         <if test="c.endTime != null">AND login_time &lt;= #{c.endTime}</if>
         <if test="c.tenantId != null and c.tenantId != ''">AND tenant_id = #{c.tenantId}</if>
-        <if test="c.status != null and c.status != ''">AND dsh_status = #{c.status}</if>
+    </sql>
+
+    <!--
+      版本分布·装机口径：每台设备取窗口内最后一次登录的版本，再按版本聚合设备数。
+      内层 derived table 按 client_id 收敛到 MAX(login_time)（命中 uk_client_login），
+      外层对收敛后的记录统计，避免同一设备多次重启被重复计数；
+      onlineCount 统计该设备最后一条会话是否 ONLINE，避免历史 ONLINE 残留行重复累加。
+    -->
+    <select id="selectDeviceVersionStats" resultType="com.dsh.manager.domain.vo.VersionStatVO">
+        SELECT last_per_device.client_version AS clientVersion,
+               COUNT(*)                                            AS deviceCount,
+               SUM(last_per_device.dsh_status = 'ONLINE')          AS onlineCount,
+               0                                                   AS sessionCount
+        FROM (
+            SELECT r.client_id, r.client_version, r.dsh_status
+            FROM tbl_client_session_report r
+            INNER JOIN (
+                SELECT client_id, MAX(login_time) AS max_login_time
+                FROM tbl_client_session_report
+                WHERE 1 = 1
+                <include refid="versionStatsFilter"/>
+                GROUP BY client_id
+            ) m ON m.client_id = r.client_id AND m.max_login_time = r.login_time
+        ) last_per_device
+        GROUP BY last_per_device.client_version
+    </select>
+
+    <!-- 版本分布·流量口径：窗口内各版本会话次数，作为辅助指标与装机口径分开统计 -->
+    <select id="selectSessionVersionStats" resultType="com.dsh.manager.domain.vo.VersionStatVO">
+        SELECT client_version   AS clientVersion,
+               0                AS deviceCount,
+               0                AS onlineCount,
+               COUNT(*)         AS sessionCount
+        FROM tbl_client_session_report
+        WHERE 1 = 1
+        <include refid="versionStatsFilter"/>
         GROUP BY client_version
-        ORDER BY totalCount DESC
     </select>
 
     <sql id="exceptionFilter">

@@ -19,9 +19,13 @@ public class StatsQueryController {
 
     private final StatsQueryService statsQueryService;
 
-    /** 版本分布统计（在线数/总数/占比，支持时间范围与租户筛选；data 结构见契约 6.3 data.list）。 */
+    /**
+     * 版本分布统计：装机分布（设备数/在线数/占比）+ 会话流量 + 最新版本覆盖率。
+     *
+     * <p>支持时间范围与租户筛选；status 参数为兼容旧调用保留，服务端已忽略。
+     */
     @GetMapping("/version")
     public ApiResult<VersionStatsResultVO> version(VersionStatsCondition cond) {
-        return ApiResult.success(new VersionStatsResultVO(statsQueryService.versionDistribution(cond)));
+        return ApiResult.success(statsQueryService.versionDistribution(cond));
     }
 }

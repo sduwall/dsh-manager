@@ -68,13 +68,30 @@ export interface TimelineResult extends PageResult<TimelineItem> {
 
 export interface VersionStat {
   clientVersion: string
+  /** 活跃设备数：窗口内最后一次登录落在该版本的去重设备数（主指标） */
+  deviceCount: number
+  /** 在线设备数：上述设备中当前 ONLINE 的去重设备数 */
   onlineCount: number
-  totalCount: number
+  /** 会话次数：窗口内该版本上报的会话行数（流量辅助指标） */
+  sessionCount: number
+  /** 装机占比 = deviceCount / 全部活跃设备数（0~1） */
   ratio: number
+  /** 是否为最新版本 */
+  latest: boolean
 }
 
 export interface VersionStatsResult {
   list: VersionStat[]
+  /** 活跃设备总数（去重） */
+  totalDevices: number
+  /** 在线设备总数（去重） */
+  onlineDevices: number
+  /** 会话总次数 */
+  sessionTotal: number
+  /** 最新版本（无已发布版本时为 null） */
+  latestVersion: string | null
+  /** 最新覆盖率 = 最新版本设备数 / totalDevices（0~1） */
+  latestCoverageRatio: number
 }
 
 export interface ExceptionSession extends OnlineSession {}

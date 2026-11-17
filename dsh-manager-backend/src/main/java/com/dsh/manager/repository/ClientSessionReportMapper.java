@@ -88,8 +88,20 @@ public interface ClientSessionReportMapper extends BaseMapper<ClientSessionRepor
     /** 在线聚合：按租户/部门/版本分组统计（status=ONLINE），column 白名单校验。 */
     List<OnlineSummaryVO.KeyCount> groupOnlineBy(@Param("column") String column);
 
-    /** 版本分布统计：按 client_version 聚合，支持时间范围/租户/状态筛选。 */
-    List<VersionStatVO> selectVersionStats(@Param("c") VersionStatsCondition cond);
+    /**
+     * 版本分布·装机口径：每台设备取窗口内最后一次登录的版本，再按版本聚合设备数。
+     *
+     * <p>用 derived table 先按 client_id 收敛到最新一条会话（命中 uk_client_login），
+     * 避免同一设备多次重启被重复计数。返回 deviceCount/onlineCount/sessionCount。
+     */
+    List<VersionStatVO> selectDeviceVersionStats(@Param("c") VersionStatsCondition cond);
+
+    /**
+     * 版本分布·流量口径：窗口内各版本的会话次数与去重设备数（不去重会话）。
+     *
+     * <p>作为辅助指标，与装机口径分开查询，防止两种量纲混在同一条 SQL 里互相污染。
+     */
+    List<VersionStatVO> selectSessionVersionStats(@Param("c") VersionStatsCondition cond);
 
     /** 异常会话列表：status=TIMEOUT 或 exception_info IS NOT NULL，分页（ORDER BY login_time DESC）。 */
     List<ClientSessionReport> selectExceptionPage(@Param("c") ExceptionQueryCondition cond,
