@@ -44,13 +44,15 @@ public class CatalogService {
                 .collect(Collectors.toList());
     }
 
-    /** 详情：按 id 或 capCode 查，命中返回，未命中返回 null（由 Controller 转 1001）。 */
+    /** 详情：按 id 或 capCode 查，仅返回上架项；命中返回，未命中返回 null（由 Controller 转 1001）。 */
     public CatalogVO detail(Long id, String capCode) {
         CatalogEntity e = null;
+        QueryWrapper<CatalogEntity> qw = new QueryWrapper<>();
+        qw.eq("status", 1);
         if (id != null) {
-            e = catalogMapper.selectById(id);
+            qw.eq("id", id);
+            e = catalogMapper.selectOne(qw);
         } else if (StringUtils.hasText(capCode)) {
-            QueryWrapper<CatalogEntity> qw = new QueryWrapper<>();
             qw.eq("cap_code", capCode);
             e = catalogMapper.selectOne(qw);
         }

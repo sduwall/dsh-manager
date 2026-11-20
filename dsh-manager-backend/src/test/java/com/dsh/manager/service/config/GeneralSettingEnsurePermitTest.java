@@ -17,8 +17,11 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,8 +72,10 @@ class GeneralSettingEnsurePermitTest {
 
         verify(dictMapper).insertIfAbsent(AuthPermitPaths.SETTING_KEY,
                 AuthPermitPaths.DEFAULT_VALUE, AuthPermitPaths.SETTING_BLOCK);
-        verify(versionMapper).incrementVersion();
-        verify(hisMapper).insert(any(DictHis.class));
+        // 启动自愈还会补齐 4 个 Centrifugo 轮换配置项（共 5 次 insertIfAbsent）。
+        verify(dictMapper, times(4)).insertIfAbsent(startsWith("centrifugo"), anyString(), anyString());
+        verify(versionMapper, times(5)).incrementVersion();
+        verify(hisMapper, times(5)).insert(any(DictHis.class));
         assertEquals(AuthPermitPaths.DEFAULT_VALUE, service.getValue(AuthPermitPaths.SETTING_KEY));
         service.shutdown();
     }
@@ -91,7 +96,10 @@ class GeneralSettingEnsurePermitTest {
                 dictMapper, versionMapper, hisMapper, props, redis, txManager());
         service.init();
 
-        verify(dictMapper, never()).insertIfAbsent(anyString(), anyString(), anyString());
+        // 鉴权放行配置行已存在，不能被覆盖；但 Centrifugo 轮换配置项是新增必需项，会尝试补种 4 行。
+        verify(dictMapper, never()).insertIfAbsent(eq(AuthPermitPaths.SETTING_KEY), anyString(), anyString());
+        verify(dictMapper, times(4)).insertIfAbsent(startsWith("centrifugo"), anyString(), anyString());
+        // insertIfAbsent 未 stub，默认返回 0（视为已由其它节点补种），因此不会新增版本号。
         verify(versionMapper, never()).incrementVersion();
         assertEquals(customized, service.getValue(AuthPermitPaths.SETTING_KEY));
         service.shutdown();

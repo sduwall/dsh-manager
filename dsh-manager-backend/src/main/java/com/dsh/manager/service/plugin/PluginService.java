@@ -1,6 +1,7 @@
 package com.dsh.manager.service.plugin;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.dsh.manager.domain.dto.CatalogChangeEvent;
 import com.dsh.manager.domain.dto.PluginInfoRequest;
 import com.dsh.manager.domain.entity.CatalogEntity;
 import com.dsh.manager.domain.entity.PluginPackage;
@@ -8,6 +9,7 @@ import com.dsh.manager.domain.vo.CatalogVO;
 import com.dsh.manager.domain.vo.PluginVersionVO;
 import com.dsh.manager.repository.CatalogMapper;
 import com.dsh.manager.repository.PluginPackageMapper;
+import com.dsh.manager.service.push.CentrifugoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -43,6 +45,7 @@ public class PluginService {
     private final PluginSettingService settingService;
     private final PluginPackageMapper packageMapper;
     private final CatalogMapper catalogMapper;
+    private final CentrifugoService centrifugoService;
 
     private final RestTemplate restTemplate = new RestTemplate();
     private final Map<String, Object> pullLocks = new ConcurrentHashMap<>();
@@ -176,6 +179,7 @@ public class PluginService {
         } else {
             catalogMapper.updateById(e);
         }
+        publish(CatalogChangeEvent.UPDATED, e.getCapCode(), e.getCapType(), e.getVersion(), e.getStatus());
     }
 
     // ===================== 回源拉取（npm registry 风格） =====================
@@ -364,6 +368,7 @@ public class PluginService {
         }
         e.setUpdateTime(LocalDateTime.now());
         catalogMapper.updateById(e);
+        publish(CatalogChangeEvent.UPDATED, e.getCapCode(), e.getCapType(), e.getVersion(), e.getStatus());
     }
 
     /** 更新目录元数据（仅覆盖非空字段）。 */
@@ -379,6 +384,8 @@ public class PluginService {
         if (e == null) {
             throw new IllegalArgumentException("未找到对应目录条目（请提供 id 或 capCode+version）");
         }
+        // 下架判定用「变更前状态」：只有 1 -> 0 才是真正的下线事件。
+        Integer oldStatus = e.getStatus();
         if (req.getName() != null) e.setName(req.getName());
         if (req.getDescription() != null) e.setDescription(req.getDescription());
         if (req.getAuthor() != null) e.setAuthor(req.getAuthor());
@@ -392,6 +399,9 @@ public class PluginService {
         if (req.getVersion() != null) e.setVersion(req.getVersion());
         e.setUpdateTime(LocalDateTime.now());
         catalogMapper.updateById(e);
+        boolean offline = Integer.valueOf(1).equals(oldStatus) && Integer.valueOf(0).equals(e.getStatus());
+        publish(offline ? CatalogChangeEvent.OFFLINE : CatalogChangeEvent.UPDATED,
+                e.getCapCode(), e.getCapType(), e.getVersion(), e.getStatus());
     }
 
     /** 删除目录条目及其所有版本包（文件 + 元数据）。 */
@@ -416,8 +426,21 @@ public class PluginService {
             packageMapper.delete(qw);
         }
         catalogMapper.deleteById(id);
+        publish(CatalogChangeEvent.OFFLINE, e.getCapCode(), e.getCapType(), e.getVersion(), 0);
         if (!failed.isEmpty()) {
             log.warn("[Plugin] 删除目录 {} 时部分文件清理失败: {}", capCode, failed);
         }
+    }
+
+    /** 目录发生任何写操作后通知在线客户端；具体刷新由客户端拉全量目录完成。 */
+    private void publish(String eventType, String capCode, String capType, String version, Integer status) {
+        centrifugoService.publishCatalogChange(CatalogChangeEvent.builder()
+                .eventType(eventType)
+                .capCode(capCode)
+                .capType(capType)
+                .version(version)
+                .status(status)
+                .eventTime(System.currentTimeMillis())
+                .build());
     }
 }

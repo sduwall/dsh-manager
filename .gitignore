@@ -8,3 +8,6 @@ dist/
 # （.env.example 是模板，需入库；只忽略实际的 .env）
 .env
 .env.local
+
+# Centrifugo 运行时配置：由后端把轮换中的明文密钥写入，绝不能入库
+dsh-manager-backend/runtime/

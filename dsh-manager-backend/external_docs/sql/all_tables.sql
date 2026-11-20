@@ -619,6 +619,32 @@ CREATE TABLE IF NOT EXISTS `tbl_recipe` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端配方广场目录（管控端维护，客户端只读上架项）';
 
 -- ---------------------------------------------------------------------
+-- tbl_workspace（客户端「工作台」目录：一个工作台 = 归属 profile + 启用插件白名单 + 技能集）
+-- 与 tbl_recipe 分表：配方是「装哪些包」的模板，工作台是「以什么身份运行」的轻量场景实例。
+-- 工作台共享归属 profile 的 node_modules（依赖不重复安装），通过 cordis patch 按 id 裁剪
+-- 启用插件、切换技能根目录与会话存储根目录，实现同一 profile 下工作台之间的隔离。
+-- 客户端只读上架项；管控端 workspace:manage 权限维护。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_workspace` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `workspace_code` varchar(64) NOT NULL COMMENT '工作台唯一码，如 wall-voice-review',
+  `profile_code` varchar(64) NOT NULL COMMENT '归属的 dsh profile 名，工作台共享其 node_modules',
+  `title_zh` varchar(128) NOT NULL COMMENT '中文标题',
+  `title_en` varchar(128) NOT NULL COMMENT '英文标题',
+  `desc_zh` varchar(512) DEFAULT '' COMMENT '中文描述',
+  `desc_en` varchar(512) DEFAULT '' COMMENT '英文描述',
+  `plugin_ids_json` text NOT NULL COMMENT '启用的 cordis 插件 id 白名单 JSON 数组；空数组表示不裁剪（全量启用）',
+  `skills_json` text NOT NULL COMMENT '该工作台可见的技能目录名 JSON 数组；空数组表示使用默认技能根',
+  `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
+  `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `create_time` datetime NOT NULL,
+  `update_time` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_workspace_code` (`workspace_code`),
+  KEY `idx_profile_code` (`profile_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端工作台目录（管控端维护，客户端只读上架项）';
+
+-- ---------------------------------------------------------------------
 -- tbl_plugin_setting（插件分发设置：源 registry 基址 / 本地存储根目录）
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_plugin_setting` (

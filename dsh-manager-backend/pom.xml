@@ -146,11 +146,43 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven-surefire.version}</version>
+                <configuration>
+                    <!-- 控制台编码按 OS 自适应：Windows 用 GBK，其它系统用 UTF-8（见 profiles）。
+                         保证测试报告里的中文日志和开发者终端一致，不乱码。 -->
+                    <argLine>-Dfile.encoding=${log.console.charset}</argLine>
+                </configuration>
             </plugin>
         </plugins>
     </build>
 
     <profiles>
+        <!--
+        日志控制台编码按操作系统自动选择：
+          Windows 终端默认 GBK，Linux/macOS/CI 默认 UTF-8。
+        用 <activation><os> 自动激活，开发者无需任何配置即可中文不乱码。
+        如需强制覆盖（例如某台 Windows 用了 UTF-8 终端），命令行加：
+          -Dlog.console.charset=UTF-8
+        该属性同时驱动 surefire 的 file.encoding 与 logback 的控制台编码器。
+        -->
+        <profile>
+            <id>console-charset-windows</id>
+            <activation>
+                <os><family>windows</family></os>
+            </activation>
+            <properties>
+                <log.console.charset>GBK</log.console.charset>
+            </properties>
+        </profile>
+        <profile>
+            <id>console-charset-non-windows</id>
+            <activation>
+                <os><family>!windows</family></os>
+            </activation>
+            <properties>
+                <log.console.charset>UTF-8</log.console.charset>
+            </properties>
+        </profile>
+
         <!-- 集成测试 profile：mvn -Pit test 运行 *IT（需本机 MySQL + Redis，见 application-it.yml） -->
         <profile>
             <id>it</id>

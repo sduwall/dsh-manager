@@ -155,3 +155,21 @@ dsh:
     clean-batch-size: 1000
     # GET /v1/track/config 服务端本地缓存 TTL（支持 ms/s/m 后缀），配置低频变更
     config-cache-ttl: 5m
+  centrifugo:
+    # 插件 / 技能下线的实时通道（开源 Centrifugo，见根目录 docker-compose.yml）。
+    # api-key / hmac-secret 由环境变量注入；任一缺失时通道自动 no-op，客户端靠启动+定时拉取兜底。
+    enabled: true
+    url: ${DSH_CENTRIFUGO_URL:http://127.0.0.1:8000}
+    client-url: ${DSH_CENTRIFUGO_CLIENT_URL:ws://127.0.0.1:8000/connection/websocket}
+    api-key: ${DSH_CENTRIFUGO_API_KEY:}
+    hmac-secret: ${DSH_CENTRIFUGO_HMAC_SECRET:}
+    channel: ${DSH_CENTRIFUGO_CHANNEL:dsh:capability:catalog}
+    token-ttl: 12h
+    timeout: 3s
+    # 运行时轮换：管控端在「通用配置 → 实时推送」改密钥后，后端据此重写配置文件，
+    # Centrifugo 以 --watch-config-file 感知变化并在同一进程内重建，无需重启。
+    # api-key / hmac-secret 上方环境变量仅作冷启动兜底；轮换的权威值在通用配置表。
+    config-file: ${DSH_CENTRIFUGO_CONFIG_FILE:runtime/centrifugo/config.json}
+    config-write-interval: 5s
+    # HMAC 轮换后旧密钥继续验签的重叠期，期间旧 token 仍可重连，避免批量掉线。
+    hmac-rotation-overlap: 24h

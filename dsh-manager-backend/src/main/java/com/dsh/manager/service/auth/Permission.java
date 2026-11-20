@@ -50,6 +50,11 @@ public final class Permission {
     public static final String TRACK_CONFIG_MANAGE = "track-config:manage";
     /** 配方市场管理：进入配方管理页并维护客户端配方广场目录。 */
     public static final String RECIPE_MANAGE = "recipe:manage";
+    /**
+     * 工作台管理：进入工作台管理页并维护客户端工作台目录（归属 profile、启用插件白名单、技能集）。
+     * 与配方管理权限相互独立：配方管「装什么包」，工作台管「以什么身份运行」。
+     */
+    public static final String WORKSPACE_MANAGE = "workspace:manage";
 
     /**
      * 用户反馈管理：管控端提交反馈、查看全部反馈、流转处理状态。
@@ -57,6 +62,11 @@ public final class Permission {
      * 桌面客户端反馈走埋点上报，不经提交接口，不受此权限影响。
      */
     public static final String FEEDBACK_MANAGE = "feedback:manage";
+
+    /** 实时通道运维：查看 Centrifugo 节点统计/频道/在线连接的只读能力。 */
+    public static final String CENTRIFUGO_MONITOR = "centrifugo:monitor";
+    /** 实时通道运维：手动发布消息/断开连接（有副作用，权限独立于只读）。 */
+    public static final String CENTRIFUGO_MANAGE = "centrifugo:manage";
 
     /** 内置角色编码，仅用于种子初始化与数据完整性保护，不用于鉴权。 */
     public static final String ROLE_ADMIN = "ADMIN";
@@ -71,6 +81,8 @@ public final class Permission {
     public static final String ROLE_FEEDBACK_MANAGER = "FEEDBACK_MANAGER";
     /** 配方管理员：维护客户端配方广场目录。 */
     public static final String ROLE_RECIPE_MANAGER = "RECIPE_MANAGER";
+    /** 工作台管理员：维护客户端工作台目录。 */
+    public static final String ROLE_WORKSPACE_MANAGER = "WORKSPACE_MANAGER";
 
     private Permission() {
     }

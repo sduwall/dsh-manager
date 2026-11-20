@@ -43,6 +43,8 @@ public class BootstrapRunner {
     private static final String ROLE_FEEDBACK_MANAGER = "FEEDBACK_MANAGER";
     /** 配方管理员：维护客户端配方广场目录。 */
     private static final String ROLE_RECIPE_MANAGER = "RECIPE_MANAGER";
+    /** 工作台管理员：维护客户端工作台目录（归属 profile、插件白名单、技能集）。 */
+    private static final String ROLE_WORKSPACE_MANAGER = "WORKSPACE_MANAGER";
     private static final List<String> USER_PERMISSIONS = List.of(
             "user:register", "user:read:self", "user:update:self");
     private static final List<String> RELEASE_TRACK_PERMISSIONS = List.of(
@@ -55,6 +57,11 @@ public class BootstrapRunner {
             "feedback:manage");
     private static final List<String> RECIPE_MANAGER_PERMISSIONS = List.of(
             "recipe:manage");
+    private static final List<String> WORKSPACE_MANAGER_PERMISSIONS = List.of(
+            "workspace:manage");
+    /** 实时通道运维：只读监控 + 有副作用的管理，默认都授予管理员。 */
+    private static final List<String> CENTRIFUGO_PERMISSIONS = List.of(
+            "centrifugo:monitor", "centrifugo:manage");
 
     @EventListener(ApplicationReadyEvent.class)
     public void initialize() throws Exception {
@@ -70,6 +77,23 @@ public class BootstrapRunner {
         backfillFeedbackManagerForAdmins();
         // 配方管理权限默认授予管理员。
         backfillRecipeManagerForAdmins();
+        // 工作台管理权限默认授予管理员。
+        backfillWorkspaceManagerForAdmins();
+        // 实时通道运维权限（只读 + 管理）默认授予管理员；存量库也幂等补齐。
+        grantAdminCentrifugoPermissions();
+    }
+
+    /**
+     * 管理员默认具备实时通道运维权限。用 insertRolePermissionIfAbsent 幂等补齐，
+     * 存量库升级后重启即可拿到新权限；不删除任何手工调整过的授权。
+     */
+    private void grantAdminCentrifugoPermissions() {
+        List<String> codes = repository.listPermissionCodes();
+        for (String code : CENTRIFUGO_PERMISSIONS) {
+            if (codes.contains(code)) {
+                repository.insertRolePermissionIfAbsent(ROLE_ADMIN, code);
+            }
+        }
     }
 
     private void seedBootstrapAdmin() throws GeneralSecurityException {
@@ -133,6 +157,13 @@ public class BootstrapRunner {
         }
     }
 
+    /** 管理员默认具备工作台管理角色；INSERT IGNORE 不覆盖手工增删。 */
+    private void backfillWorkspaceManagerForAdmins() {
+        for (String sub : repository.listSubsByRole(ROLE_ADMIN)) {
+            repository.insertUserRoleIfAbsent(sub, ROLE_WORKSPACE_MANAGER);
+        }
+    }
+
     /**
      * 内置角色的默认权限映射：只在「该角色尚无任何权限」时初始化。
      * 管理员后续手工增删角色权限属于配置，服务重启不会被重新覆盖。
@@ -186,6 +217,13 @@ public class BootstrapRunner {
             for (String code : RECIPE_MANAGER_PERMISSIONS) {
                 if (codes.contains(code)) {
                     repository.insertRolePermissionIfAbsent(ROLE_RECIPE_MANAGER, code);
+                }
+            }
+        }
+        if (repository.countRolePermissions(ROLE_WORKSPACE_MANAGER) == 0) {
+            for (String code : WORKSPACE_MANAGER_PERMISSIONS) {
+                if (codes.contains(code)) {
+                    repository.insertRolePermissionIfAbsent(ROLE_WORKSPACE_MANAGER, code);
                 }
             }
         }

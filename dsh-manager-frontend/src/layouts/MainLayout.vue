@@ -16,6 +16,7 @@ import {
   Aim,
   Box,
   Setting,
+  Connection,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGeneralSettingStore } from '@/stores/generalSetting'
@@ -46,6 +47,7 @@ const allGroups: MenuGroup[] = [
     key: 'monitor', title: '运行监控', icon: markRaw(Monitor),
     entries: [
       { path: '/online', label: '实时在线监控', icon: markRaw(Monitor), alias: ['/session/'] },
+      { path: '/centrifugo', label: '实时通道运维', icon: markRaw(Connection), permission: 'centrifugo:monitor' },
       { path: '/stats/version', label: '版本分布统计', icon: markRaw(PieChart) },
       { path: '/exceptions', label: '异常追踪', icon: markRaw(Warning) },
     ],
@@ -62,6 +64,7 @@ const allGroups: MenuGroup[] = [
       { path: '/models', label: '模型管理', icon: markRaw(Cpu), permission: 'model:manage' },
       { path: '/plugins', label: '插件市场管理', icon: markRaw(Box), permission: 'plugin:manage' },
       { path: '/recipes', label: '配方管理', icon: markRaw(Box), permission: 'recipe:manage' },
+      { path: '/workspaces', label: '工作台管理', icon: markRaw(Box), permission: 'workspace:manage' },
       { path: '/releases', label: '发版轨迹', icon: markRaw(Promotion), dot: true },
     ],
   },

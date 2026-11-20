@@ -84,6 +84,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '异常追踪' },
       },
       {
+        path: 'centrifugo',
+        name: 'centrifugo-monitor',
+        component: lazy(() => import('@/views/CentrifugoMonitor.vue')),
+        meta: { title: '实时通道运维', permission: 'centrifugo:monitor' },
+      },
+      {
         path: 'capability',
         name: 'capability-analysis',
         component: lazy(() => import('@/views/CapabilityAnalysis.vue')),
@@ -112,6 +118,12 @@ const routes: RouteRecordRaw[] = [
         name: 'recipe-manage',
         component: lazy(() => import('@/views/RecipeManage.vue')),
         meta: { title: '配方管理', permission: 'recipe:manage' },
+      },
+      {
+        path: 'workspaces',
+        name: 'workspace-manage',
+        component: lazy(() => import('@/views/WorkspaceManage.vue')),
+        meta: { title: '工作台管理', permission: 'workspace:manage' },
       },
       {
         path: 'feedback',

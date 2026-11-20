@@ -12,6 +12,7 @@ import com.dsh.manager.repository.DictHisMapper;
 import com.dsh.manager.repository.DictMapper;
 import com.dsh.manager.repository.DictVersionMapper;
 import com.dsh.manager.service.auth.AuthPermitPaths;
+import com.dsh.manager.service.push.CentrifugoSettings;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -75,6 +76,8 @@ public class GeneralSettingService {
 
     /** dict_value 为 varchar(100)，超长必须提前拦下，给出可读提示而不是让 MySQL 截断/报错。 */
     private static final int MAX_VALUE_LENGTH = 100;
+    /** 密钥类配置对外展示的掩码；真实值只通过 getRawValue 提供给内部服务。 */
+    private static final String SECRET_MASK = "********";
     private static final String UPDATE_USER = "system";
     private static final long VERSION_ROW_ID = 1L;
     private static final String OP_UPDATE = "UPDATE";
@@ -150,6 +153,7 @@ public class GeneralSettingService {
         refreshFull();
         // 4) 必需配置行缺行自愈（存量库没跑增量脚本时，管控台也要能看到、能改这一项）
         ensurePermitPathsSetting();
+        ensureCentrifugoSettings();
     }
 
     /**
@@ -162,45 +166,67 @@ public class GeneralSettingService {
      * 已有行（含运营在管控端改过的值）一律不覆盖；DB 不可用时只告警，不影响服务启动。
      */
     private void ensurePermitPathsSetting() {
-        if (snapshot.byCode.containsKey(AuthPermitPaths.SETTING_KEY)) {
-            return;
+        if (seedMissing(AuthPermitPaths.SETTING_KEY, AuthPermitPaths.DEFAULT_VALUE,
+                AuthPermitPaths.SETTING_BLOCK)) {
+            refreshFull();
+            redis.publishVersion(snapshot.version);
+            log.info("[GeneralSetting] 已自动补齐鉴权放行配置行（默认值 {}）, version={}",
+                    AuthPermitPaths.DEFAULT_VALUE, snapshot.version);
+        }
+    }
+
+    /**
+     * Centrifugo 密钥轮换配置缺行自愈：初始值为空，运行时由 CentrifugoCredentialService
+     * 回退到环境变量；管控端填入新值后无需重启即可切换。已有值一律不覆盖。
+     */
+    private void ensureCentrifugoSettings() {
+        boolean inserted = false;
+        inserted |= seedMissing(CentrifugoSettings.API_KEY, "", CentrifugoSettings.BLOCK);
+        inserted |= seedMissing(CentrifugoSettings.HMAC_SECRET, "", CentrifugoSettings.BLOCK);
+        inserted |= seedMissing(CentrifugoSettings.HMAC_PREVIOUS_SECRET, "", CentrifugoSettings.BLOCK);
+        inserted |= seedMissing(CentrifugoSettings.HMAC_PREVIOUS_VALID_UNTIL, "", CentrifugoSettings.BLOCK);
+        if (inserted) {
+            refreshFull();
+            redis.publishVersion(snapshot.version);
+            log.info("[GeneralSetting] 已自动补齐实时推送密钥配置项, version={}", snapshot.version);
+        }
+    }
+
+    /** 幂等补种单行配置：只有真的插入才 +1 版本并写 INSERT 历史；调用方负责刷新与广播。 */
+    private boolean seedMissing(String code, String value, String block) {
+        if (snapshot.byCode.containsKey(code)) {
+            return false;
         }
         try {
             Boolean inserted = txTemplate.execute(status -> {
-                int rows = dictMapper.insertIfAbsent(AuthPermitPaths.SETTING_KEY,
-                        AuthPermitPaths.DEFAULT_VALUE, AuthPermitPaths.SETTING_BLOCK);
+                int rows = dictMapper.insertIfAbsent(code, value, block);
                 if (rows == 0) {
-                    return false; // 另一个节点刚补过，本次只刷新快照
+                    return false;
                 }
                 versionMapper.incrementVersion();
                 Long allocated = versionMapper.lastVersion();
                 long version = (allocated == null || allocated <= 0) ? readDbVersion() : allocated;
                 DictItem row = dictMapper.selectOne(new LambdaQueryWrapper<DictItem>()
-                        .eq(DictItem::getDictTypeCode, AuthPermitPaths.SETTING_KEY)
+                        .eq(DictItem::getDictTypeCode, code)
                         .eq(DictItem::getDeleted, 0)
                         .orderByDesc(DictItem::getId).last("LIMIT 1"));
                 DictHis his = new DictHis();
                 his.setVersion(version);
                 his.setDictId(row == null ? null : row.getId());
-                his.setDictTypeCode(AuthPermitPaths.SETTING_KEY);
-                his.setDictTypeName(AuthPermitPaths.SETTING_BLOCK);
-                his.setNewValue(AuthPermitPaths.DEFAULT_VALUE);
+                his.setDictTypeCode(code);
+                his.setDictTypeName(block);
+                his.setNewValue(value);
                 his.setOperation(OP_INSERT);
                 his.setUptUsr(UPDATE_USER);
                 his.setCreateTime(LocalDateTime.now());
                 hisMapper.insert(his);
                 return true;
             });
-            refreshFull();
-            if (Boolean.TRUE.equals(inserted)) {
-                redis.publishVersion(snapshot.version);
-                log.info("[GeneralSetting] 已自动补齐鉴权放行配置行（默认值 {}）, version={}",
-                        AuthPermitPaths.DEFAULT_VALUE, snapshot.version);
-            }
+            return Boolean.TRUE.equals(inserted);
         } catch (Exception e) {
-            log.warn("[GeneralSetting] 自动补齐鉴权放行配置失败"
-                    + "(可手工执行 external_docs/sql/20261115/auth_permit_all_setting.sql), err={}",
-                    e.getMessage());
+            log.warn("[GeneralSetting] 自动补齐配置失败 code={} (可手工执行增量 SQL), err={}",
+                    code, e.getMessage());
+            return false;
         }
     }
 
@@ -211,26 +237,41 @@ public class GeneralSettingService {
 
     // ------------------------------------------------------------------ 读路径
 
-    /** 扁平全量值：直接返回不可变快照，不再每次复制 Map。 */
+    /** 扁平全量值：密钥项脱敏后返回；内部消费真实值请用 getRawValue。 */
     public Map<String, String> getSettings() {
-        return snapshot.values;
+        Map<String, String> out = new LinkedHashMap<>(snapshot.values.size());
+        for (Map.Entry<String, String> e : snapshot.values.entrySet()) {
+            out.put(e.getKey(), maskIfSecret(e.getKey(), e.getValue()));
+        }
+        return Collections.unmodifiableMap(out);
     }
 
-    /** 按需读取：只返回请求的配置项，避免高 QPS 下反复传输全量配置。 */
+    /** 按需读取：只返回请求的配置项，密钥项同样脱敏。 */
     public Map<String, String> getSettings(Collection<String> keys) {
         Map<String, String> current = snapshot.values;
         Map<String, String> out = new LinkedHashMap<>();
         for (String key : keys) {
             String v = current.get(key);
             if (v != null) {
-                out.put(key, v);
+                out.put(key, maskIfSecret(key, v));
             }
         }
         return out;
     }
 
+    /** 对外读取；密钥项返回掩码，避免接口/历史把真实凭据带出去。 */
     public String getValue(String key) {
+        return maskIfSecret(key, snapshot.values.get(key));
+    }
+
+    /** 内部读取真实值，仅给签发/发布/配置写入等服务端组件使用。 */
+    public String getRawValue(String key) {
         return snapshot.values.get(key);
+    }
+
+    private static String maskIfSecret(String key, String value) {
+        return CentrifugoSettings.SECRET_KEYS.contains(key) && StringUtils.hasText(value)
+                ? SECRET_MASK : value;
     }
 
     public List<DictBlockVO> getBlocks(String type, String keyword) {
@@ -331,6 +372,10 @@ public class GeneralSettingService {
         Map<String, String> normalized = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : req.entrySet()) {
             String code = e.getKey();
+            // 前端拿到的密钥是掩码；未修改就原样回传时视为「保持不变」，既不写库也不触发校验。
+            if (CentrifugoSettings.SECRET_KEYS.contains(code) && SECRET_MASK.equals(e.getValue())) {
+                continue;
+            }
             if (!current.byCode.containsKey(code)) {
                 throw new IllegalArgumentException("未知配置项: " + code);
             }
@@ -344,6 +389,7 @@ public class GeneralSettingService {
             if (AuthPermitPaths.SETTING_KEY.equals(code)) {
                 AuthPermitPaths.validate(v);
             }
+            validateCentrifugoValue(code, v);
             normalized.put(code, v);
         }
 
@@ -356,13 +402,31 @@ public class GeneralSettingService {
             }
         }
         if (changes.isEmpty()) {
-            return current.values;
+            return getSettings();
         }
 
         long version = commitAndVersion(changes, OP_UPDATE);
         afterCommit(version);
         log.info("[GeneralSetting] 保存 {} 项变更, version={}", changes.size(), version);
-        return snapshot.values;
+        return getSettings();
+    }
+
+    /** 密钥留空表示沿用启动环境变量；非空则强制最小长度，防止误设弱密钥。 */
+    private static void validateCentrifugoValue(String code, String value) {
+        if (CentrifugoSettings.SECRET_KEYS.contains(code) && StringUtils.hasText(value)
+                && value.length() < 16) {
+            throw new IllegalArgumentException(code + " 至少需要 16 个字符（建议 32 位随机串）");
+        }
+        if (CentrifugoSettings.HMAC_PREVIOUS_VALID_UNTIL.equals(code) && StringUtils.hasText(value)) {
+            try {
+                long until = Long.parseLong(value);
+                if (until < 0) {
+                    throw new NumberFormatException();
+                }
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(code + " 必须是 Unix 秒时间戳（非负整数）");
+            }
+        }
     }
 
     /**
@@ -393,12 +457,12 @@ public class GeneralSettingService {
             }
         }
         if (changes.isEmpty()) {
-            return current.values;
+            return getSettings();
         }
         long version = commitAndVersion(changes, OP_ROLLBACK);
         afterCommit(version);
         log.info("[GeneralSetting] 回滚版本 {} 的 {} 项变更, 新 version={}", targetVersion, changes.size(), version);
-        return snapshot.values;
+        return getSettings();
     }
 
     /** 同一事务内：版本号原子 +1 → 更新变化行 → 写行级历史（旧值/新值）。 */
@@ -687,7 +751,7 @@ public class GeneralSettingService {
             DictBlockVO.Item item = new DictBlockVO.Item();
             item.setId(row.getId());
             item.setKey(code);
-            item.setValue(row.getDictValue() == null ? "" : row.getDictValue());
+            item.setValue(maskIfSecret(code, row.getDictValue() == null ? "" : row.getDictValue()));
             block.getItems().add(item);
         }
         return new Snapshot(
@@ -704,8 +768,8 @@ public class GeneralSettingService {
         vo.setVersion(h.getVersion());
         vo.setCode(h.getDictTypeCode());
         vo.setBlock(h.getDictTypeName());
-        vo.setOldValue(h.getOldValue());
-        vo.setNewValue(h.getNewValue());
+        vo.setOldValue(maskIfSecret(h.getDictTypeCode(), h.getOldValue()));
+        vo.setNewValue(maskIfSecret(h.getDictTypeCode(), h.getNewValue()));
         vo.setOperation(h.getOperation());
         vo.setOperator(h.getUptUsr());
         vo.setCreateTime(h.getCreateTime());

@@ -38,6 +38,42 @@ services:
       - redis_data:/data
     command: redis-server --requirepass "${DSH_REDIS_PASSWORD:?DSH_REDIS_PASSWORD is required, see README}" --appendonly yes
 
+  centrifugo:
+    image: centrifugo/centrifugo:v6.10.3
+    container_name: centrifugo6
+    restart: unless-stopped
+    # bind mount 的运行时目录由后端进程创建，容器内 uid 可能不匹配，故以 root 运行以读写配置。
+    user: "0:0"
+    ports:
+      - "8000:8000"
+    environment:
+      # 仅用于容器首次生成 config.json 的种子。刻意不用 CENTRIFUGO_ 前缀：
+      # Centrifugo 会把 CENTRIFUGO_* 环境变量覆盖到配置文件上，那样运行时轮换就失效了。
+      # 轮换后真实密钥在 config.json 里，由后端 CentrifugoConfigWriter 原地覆写。
+      DSH_HMAC_SEED: "${DSH_CENTRIFUGO_HMAC_SECRET:?DSH_CENTRIFUGO_HMAC_SECRET is required, see .env.example}"
+      DSH_API_SEED: "${DSH_CENTRIFUGO_API_KEY:?DSH_CENTRIFUGO_API_KEY is required, see .env.example}"
+      # 桌面客户端 WebSocket 的来源。Centrifugo 的 slice 环境变量用空格分隔。
+      CENTRIFUGO_CLIENT_ALLOWED_ORIGINS: "http://tauri.localhost https://tauri.localhost tauri://localhost http://localhost:1420 http://127.0.0.1:1420"
+      # 目录变更频道无 namespace，必须显式允许已登录客户端订阅。
+      CENTRIFUGO_CHANNEL_WITHOUT_NAMESPACE_ALLOW_SUBSCRIBE_FOR_CLIENT: "true"
+      TZ: Asia/Shanghai
+    volumes:
+      # 后端（宿主机 mvn spring-boot:run）写 config.json，容器 watch 到变化即进程内重建。
+      - ./dsh-manager-backend/runtime/centrifugo:/centrifugo/cfg
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /centrifugo/cfg
+        if [ ! -f /centrifugo/cfg/config.json ]; then
+          # 目录频道 dsh:capability:catalog 的 namespace=dsh 必须显式声明，
+          # 否则携带 channels claim 的连接会收到 unknown channel(102)。
+          printf '{"client":{"token":{"hmac_secret_key":"%s"},"allowed_origins":["http://tauri.localhost","https://tauri.localhost","tauri://localhost","http://localhost:1420","http://127.0.0.1:1420"]},"http_api":{"key":"%s"},"channel":{"namespaces":[{"name":"dsh","allow_subscribe_for_client":true,"presence":true}]}}' \
+            "$$DSH_HMAC_SEED" "$$DSH_API_SEED" > /centrifugo/cfg/config.json
+        fi
+        exec centrifugo --config=/centrifugo/cfg/config.json --watch-config-file
+
 volumes:
   mysql_data:
   redis_data:

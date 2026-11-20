@@ -494,7 +494,7 @@ onMounted(() => {
         </el-table-column>
       </el-table>
       <div class="hint" style="margin-top: 10px">
-        切换后客户端市场只展示该版本（客户端需重新打开插件市场面板刷新列表）。
+        切换后客户端市场只展示该版本（在线客户端会收到实时通知；离线客户端在启动或下次定时同步后生效）。
       </div>
       <template #footer>
         <el-button @click="versionsVisible = false">关闭</el-button>

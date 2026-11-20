@@ -1,6 +1,8 @@
 package com.dsh.manager.controller.config;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.service.auth.AccessGuard;
+import com.dsh.manager.service.auth.Permission;
 import com.dsh.manager.service.config.GeneralSettingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -47,6 +49,7 @@ import java.util.Map;
 public class GeneralSettingController {
 
     private final GeneralSettingService service;
+    private final AccessGuard accessGuard;
 
     @GetMapping
     public ResponseEntity<ApiResult<?>> get(
@@ -91,12 +94,14 @@ public class GeneralSettingController {
     /** 全量保存：兼容既有前端；服务端内部仍只写真正变化的行。 */
     @PutMapping
     public ApiResult<?> put(@RequestBody Map<String, String> req) {
+        accessGuard.requireConsole(Permission.GENERAL_CONFIG_MANAGE);
         return save(req);
     }
 
     /** 增量保存：前端只提交脏字段，服务端只写变化行，且只回传这些 key 的新值。 */
     @PatchMapping
     public ApiResult<?> patch(@RequestBody Map<String, String> req) {
+        accessGuard.requireConsole(Permission.GENERAL_CONFIG_MANAGE);
         try {
             service.save(req);
             return ApiResult.success(service.getSettings(req.keySet()));
@@ -116,6 +121,7 @@ public class GeneralSettingController {
 
     @PostMapping("/rollback")
     public ApiResult<?> rollback(@RequestParam long version) {
+        accessGuard.requireConsole(Permission.GENERAL_CONFIG_MANAGE);
         try {
             return ApiResult.success(service.rollback(version));
         } catch (IllegalArgumentException e) {

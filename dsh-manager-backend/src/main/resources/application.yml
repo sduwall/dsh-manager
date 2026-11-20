@@ -35,8 +35,9 @@ mybatis-plus:
 
 # ===== 日志 =====
 # 日志格式为纯文本（无颜色），含 traceId：[traceId=xxx]，由 TraceIdFilter 写入 MDC
-# 控制台字符集：不在此写死，由 logback-spring.xml 决定——默认 GBK（Windows 开发机 GBK 终端），
-# 中文不乱码；部署到 UTF-8 终端时可用 -DCONSOLE_CHARSET=UTF-8 覆盖。
+# 控制台字符集按 OS 自适应（pom.xml 的 profiles 注入 log.console.charset：Windows=GBK，其它=UTF-8；
+# IDE 直接启动则回退到 JVM 默认 file.encoding），中文在各平台均不乱码。
+# 需要强制时启动加 -Dlog.console.charset=UTF-8。
 # 文件日志始终 UTF-8，不受控制台字符集影响。
 logging:
   charset:

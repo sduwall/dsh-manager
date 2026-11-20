@@ -1,0 +1,41 @@
+package com.dsh.manager.domain.dto;
+
+import lombok.Data;
+
+import java.util.List;
+
+/**
+ * 工作台新增 / 编辑请求体（管控端）。
+ *
+ * <p>{@code pluginIds} 为启用的 cordis 插件 id 白名单，空列表表示不裁剪；
+ * {@code skills} 为该工作台可见的技能目录名，空列表表示沿用默认技能根。
+ * 两者由前端按行编辑，落库时序列化为 JSON 数组字符串。
+ */
+@Data
+public class WorkspaceRequest {
+
+    /** 编辑时必填；新增时留空。 */
+    private Long id;
+
+    /** 工作台唯一码，新增必填。 */
+    private String workspaceCode;
+
+    /** 归属的 dsh profile 名，新增必填。 */
+    private String profileCode;
+
+    private String titleZh;
+    private String titleEn;
+    private String descZh;
+    private String descEn;
+
+    /** 启用的 cordis 插件 id 白名单。 */
+    private List<String> pluginIds;
+
+    /** 该工作台可见的技能目录名。 */
+    private List<String> skills;
+
+    private Integer sortOrder;
+
+    /** 1=上架 0=下架；留空默认上架。 */
+    private Integer status;
+}

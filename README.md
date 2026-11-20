@@ -16,6 +16,39 @@
 | 查询接口 | 在线列表/概览、会话详情/上报时序、版本分布统计、异常会话列表、模型管理 |
 | 管控台 Web | 实时在线监控、会话明细、版本分布统计、异常追踪、模型管理 |
 
+## 插件 / 技能下线通知
+
+管控端把插件/技能目录项下架（`PUT /api/v1/plugin/info` 的 `status=0`）或删除后，会通过内置的
+[Centrifugo](../centrifugo) 中间通道向在线桌面客户端发布 `OFFLINE` 事件；客户端收到后立即重新拉取
+`/api/v1/capability/catalog/list`。离线客户端由「启动拉取 + 每 5 分钟定时拉取」兜底，最终一致。
+
+- 部署：在根 `.env` 配置 `DSH_CENTRIFUGO_HMAC_SECRET` / `DSH_CENTRIFUGO_API_KEY`（仅作冷启动种子），
+  然后 `docker compose up -d` 会一并启动 `centrifugo:8000`（以 `--watch-config-file` 运行）。凭据缺失时
+  后端自动 no-op，不影响上下架本身，客户端仅退化为定时兜底。
+- 客户端凭证：`GET /api/v1/capability/push/token`（OIDC Bearer），返回短期 HS256 token 与订阅频道；
+  该路径落在桌面端已有 `/api/v1/capability` 白名单内，无需新增 Rust 命令。
+- 事件体：`{eventType, capCode, capType, version, status, eventTime}`，只带变更标识，客户端自行拉全量目录。
+  发布失败只记 WARN，管理操作不回滚。
+
+### 密钥轮换（不重启生效）
+
+两个凭据的权威值在管控台「通用配置 → 实时推送」块，启动时从 `.env` 种子补齐；接口一律返回掩码，
+不回传明文：
+
+| 配置项 | 作用 | 轮换方式 |
+| --- | --- | --- |
+| `centrifugoApiKey` | 服务端 `POST /api/publish` 的 `X-API-Key` | 改值即生效：后端立即用它发布，并重写配置文件；Centrifugo watch 到变化后进程内重建，在线连接短断自动重连。 |
+| `centrifugoHmacSecret` | 签发客户端连接 JWT | 改值后自动把旧值写入 `centrifugoHmacPreviousSecret` 并给 24h 重叠期，旧 token 期间仍可重连，到期前客户端已续签新 token。 |
+| `centrifugoHmacPreviousSecret` / `centrifugoHmacPreviousValidUntil` | 旧密钥与失效时间（Unix 秒） | 一般留空由系统自动管理；需要强制缩短重叠期时才手工填。 |
+
+流程：管控台保存 → `tbl_dict` 版本 +1 → 本节点立即生效、其它节点经 Redis 广播 / 15s 探测收敛 →
+`CentrifugoConfigWriter` 每 5s 原地覆写 `dsh-manager-backend/runtime/centrifugo/config.json`（含 previous key）
+→ Centrifugo 在 250ms 内感知并在**同一进程内**重建，无需 `docker restart`。HMAC 用 `hmac_previous_secret_key`
+保证轮换窗口内旧 token 不被踢下线。若把密钥改回空值，则回退到 `.env` 种子。
+
+> 注意：`config.json` 含明文密钥，已被 `.gitignore` 忽略；compose 挂载其所在目录，容器首次启动时若文件不存在
+> 会用 `.env` 种子生成初始值。密钥长度至少 16 字符，建议 `openssl rand -hex 32`。
+
 ## 子模块
 
 | 子模块 | 说明 | 文档 |
