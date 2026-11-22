@@ -36,6 +36,20 @@ export interface CentrifugoChannels {
 export interface CentrifugoClient {
   user: string
   client: string
+  /** 用户展示名（可能为空，降级显示 sub）。 */
+  userName: string
+  /** 客户端名称（可能为空，来自旧版客户端 token）。 */
+  clientName: string
+  /** 客户端版本（可能为空）。 */
+  clientVersion: string
+  /** 客户端本机 IP（客户端自报，可能为空）。 */
+  clientIp: string
+  /** 客户端物理网卡 MAC（客户端自报，可能为空）。 */
+  clientMac: string
+  /** 客户端当前 profile 名（可能为空）。 */
+  clientProfile: string
+  /** 客户端当前工作台码（空表示普通 profile 模式）。 */
+  clientWorkspace: string
 }
 
 export interface CentrifugoPresence {

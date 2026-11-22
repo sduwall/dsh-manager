@@ -13,10 +13,13 @@ scanPeriod: 监测间隔, 默认 60 秒
     <springProperty name="log.level" scope="context" source="logging.level.com.dsh.manager"/>
     <!--
     日志字符集按操作系统自适应，默认不乱码：
-      - 控制台：读取 Maven profile 按 OS 注入的 log.console.charset
-        （Windows=GBK，Linux/macOS=UTF-8，见 pom.xml profiles）；IDE 直接启动时该属性缺省，
-        回退到 JVM 默认字符集 file.encoding，同样跟随平台。
-      - 需要强制指定时，启动加 -Dlog.console.charset=UTF-8 或 -Dlogging.charset.console=UTF-8。
+      - 控制台：优先读 Spring 属性 logging.charset.console
+        （local profile 固定 GBK 面向 Windows 开发机；其它 profile 可用环境变量
+         LOGGING_CHARSET_CONSOLE 覆盖）。其次是 Maven profile 按 OS 注入的
+        log.console.charset（Windows=GBK，Linux/macOS=UTF-8，见 pom.xml）。
+        注意：JDK 18+（JEP 400）把 file.encoding 固定为 UTF-8，IDE 直接启动不走 Maven
+        时不能依赖 file.encoding 兜底，所以 local 必须显式设置 logging.charset.console。
+      - 需要强制指定时，启动加 -Dlogging.charset.console=UTF-8。
       - 文件日志始终 UTF-8，不受终端影响，便于跨机器检索分析。
     -->
     <springProperty name="log.charset.console.spring" scope="context" source="logging.charset.console"/>

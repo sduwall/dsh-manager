@@ -152,10 +152,19 @@ public class CentrifugoController {
             Iterator<Map.Entry<String, JsonNode>> it = presenceNode.fields();
             while (it.hasNext()) {
                 Map.Entry<String, JsonNode> e = it.next();
-                // key 即 client ID；user 在 value 的 user 字段
+                // key 即 client ID；user 在 value 的 user 字段。
+                // 用户展示名与客户端信息在 token 的 info claim 里，Centrifugo 透传为 conn_info。
+                JsonNode connInfo = e.getValue().get("conn_info");
                 clients.add(CentrifugoPresenceVO.Client.builder()
                         .client(e.getKey())
                         .user(textField(e.getValue(), "user"))
+                        .userName(textField(connInfo, "user_name"))
+                        .clientName(textField(connInfo, "client_name"))
+                        .clientVersion(textField(connInfo, "client_version"))
+                        .clientIp(textField(connInfo, "client_ip"))
+                        .clientMac(textField(connInfo, "client_mac"))
+                        .clientProfile(textField(connInfo, "client_profile"))
+                        .clientWorkspace(textField(connInfo, "client_workspace"))
                         .build());
             }
         }

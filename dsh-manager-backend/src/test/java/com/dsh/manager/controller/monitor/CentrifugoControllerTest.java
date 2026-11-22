@@ -67,6 +67,30 @@ class CentrifugoControllerTest {
     }
 
     @Test
+    void presenceExposesUserAndClientInfoFromConnInfo() throws Exception {
+        JsonNode resp = mapper.readTree("{\"result\":{\"presence\":{"
+                + "\"c-1\":{\"user\":\"u-alice\",\"client\":\"c-1\",\"conn_info\":{"
+                + "\"user_name\":\"张三\",\"client_name\":\"wall-harness-desk\",\"client_version\":\"1.2.3\","
+                + "\"client_ip\":\"192.168.1.10\",\"client_mac\":\"8C:17:59:4C:D7:1D\","
+                + "\"client_profile\":\"web\",\"client_workspace\":\"team-a\"}}}}}");
+        when(service.presence("dsh:capability:catalog")).thenReturn(resp);
+
+        mockMvc.perform(get("/api/v1/centrifugo/presence").param("channel", "dsh:capability:catalog"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.enabled").value(true))
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.clients[0].user").value("u-alice"))
+                .andExpect(jsonPath("$.data.clients[0].client").value("c-1"))
+                .andExpect(jsonPath("$.data.clients[0].userName").value("张三"))
+                .andExpect(jsonPath("$.data.clients[0].clientName").value("wall-harness-desk"))
+                .andExpect(jsonPath("$.data.clients[0].clientVersion").value("1.2.3"))
+                .andExpect(jsonPath("$.data.clients[0].clientIp").value("192.168.1.10"))
+                .andExpect(jsonPath("$.data.clients[0].clientMac").value("8C:17:59:4C:D7:1D"))
+                .andExpect(jsonPath("$.data.clients[0].clientProfile").value("web"))
+                .andExpect(jsonPath("$.data.clients[0].clientWorkspace").value("team-a"));
+    }
+
+    @Test
     void degradedWhenServiceReturnsNull() throws Exception {
         when(service.serverInfo()).thenReturn(null);
 

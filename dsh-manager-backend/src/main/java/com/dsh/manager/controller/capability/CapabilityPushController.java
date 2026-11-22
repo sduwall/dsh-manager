@@ -6,6 +6,7 @@ import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.service.push.CentrifugoService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -24,8 +25,19 @@ public class CapabilityPushController {
     private final CentrifugoService centrifugoService;
 
     @GetMapping("/token")
-    public ApiResult<CapabilityPushTokenVO> token() {
-        String subject = AuthContext.current() == null ? "" : AuthContext.current().stableId();
-        return ApiResult.success(centrifugoService.issueToken(subject));
+    public ApiResult<CapabilityPushTokenVO> token(
+            @RequestParam(required = false) String clientName,
+            @RequestParam(required = false) String clientVersion,
+            @RequestParam(required = false) String clientIp,
+            @RequestParam(required = false) String clientMac,
+            @RequestParam(required = false) String clientProfile,
+            @RequestParam(required = false) String clientWorkspace) {
+        var principal = AuthContext.current();
+        String subject = principal == null ? "" : principal.stableId();
+        // 展示名走统一入口：displayName → username → sub，与审计字段口径一致。
+        String userName = principal == null ? "" : principal.operatorName();
+        // 客户端自报 IP/MAC/profile/workspace 仅用于运维识别运行上下文，不受信任（不参与任何鉴权），故原样透传。
+        return ApiResult.success(centrifugoService.issueToken(
+                subject, userName, clientName, clientVersion, clientIp, clientMac, clientProfile, clientWorkspace));
     }
 }

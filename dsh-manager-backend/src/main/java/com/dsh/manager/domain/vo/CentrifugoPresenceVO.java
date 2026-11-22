@@ -36,5 +36,19 @@ public class CentrifugoPresenceVO {
         private String user;
         /** Centrifugo 连接 ID，断开单个连接时与 user 一起传。 */
         private String client;
+        /** 用户展示名（来自 token info claim 的 user_name，可能为空）。 */
+        private String userName;
+        /** 客户端名称（来自 token info claim 的 client_name，可能为空）。 */
+        private String clientName;
+        /** 客户端版本（来自 token info claim 的 client_version，可能为空）。 */
+        private String clientVersion;
+        /** 客户端本机 IP（来自 token info claim 的 client_ip，客户端自报，可能为空）。 */
+        private String clientIp;
+        /** 客户端物理网卡 MAC（来自 token info claim 的 client_mac，客户端自报，可能为空）。 */
+        private String clientMac;
+        /** 客户端当前 profile 名（来自 token info claim 的 client_profile，可能为空）。 */
+        private String clientProfile;
+        /** 客户端当前工作台码（来自 token info claim 的 client_workspace，空表示普通模式）。 */
+        private String clientWorkspace;
     }
 }

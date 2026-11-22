@@ -194,8 +194,41 @@ public class CentrifugoService {
         }
     }
 
-    /** 为当前登录用户签发连接 token；未配置时返回 enabled=false。 */
+    /** 为当前登录用户签发连接 token；未配置时返回 enabled=false。兼容无客户端信息的旧调用。 */
     public CapabilityPushTokenVO issueToken(String subject) {
+        return issueToken(subject, "", "", "");
+    }
+
+    /**
+     * 为当前登录用户签发连接 token，并把用户展示名、客户端信息与网络身份写入 {@code info} claim。
+     *
+     * <p>Centrifugo 会把 {@code info} 原样透传到 {@code /api/presence} 的 {@code conn_info}，
+     * 管控端在线连接列表据此显示「谁 + 哪个客户端 + 哪台机器」，便于精确管理。字段刻意带前缀，
+     * 避免与 Centrifugo 保留字段冲突。
+     */
+    public CapabilityPushTokenVO issueToken(String subject, String userName,
+                                             String clientName, String clientVersion) {
+        return issueToken(subject, userName, clientName, clientVersion, "", "");
+    }
+
+    /**
+     * 完整版：在四参基础上追加客户端 IP 与 MAC（均由客户端上报，服务端不臆测）。
+     * IP 取客户端本机非回环 IPv4（局域网场景可定位机器）；MAC 取物理网卡地址。
+     */
+    public CapabilityPushTokenVO issueToken(String subject, String userName,
+                                             String clientName, String clientVersion,
+                                             String clientIp, String clientMac) {
+        return issueToken(subject, userName, clientName, clientVersion, clientIp, clientMac, "", "");
+    }
+
+    /**
+     * 最完整版：在六参基础上追加客户端当前 profile 与工作台码，用于运维精确识别运行上下文。
+     * 工作台码空串表示客户端处于普通 profile 模式（未套用工作台隔离层）。
+     */
+    public CapabilityPushTokenVO issueToken(String subject, String userName,
+                                             String clientName, String clientVersion,
+                                             String clientIp, String clientMac,
+                                             String clientProfile, String clientWorkspace) {
         if (!configured()) {
             return CapabilityPushTokenVO.builder().enabled(false).build();
         }
@@ -211,6 +244,16 @@ public class CentrifugoService {
         payload.put("exp", exp);
         // 连接即自动订阅该频道；客户端侧不再发 subscribe 请求，减少一次握手往返。
         payload.put("channels", List.of(props.getChannel()));
+        // 用户与客户端信息随 token 透传到 presence；空值不写入，避免无意义的空串字段。
+        Map<String, Object> info = new LinkedHashMap<>();
+        if (StringUtils.hasText(userName)) info.put("user_name", userName);
+        if (StringUtils.hasText(clientName)) info.put("client_name", clientName);
+        if (StringUtils.hasText(clientVersion)) info.put("client_version", clientVersion);
+        if (StringUtils.hasText(clientIp)) info.put("client_ip", clientIp);
+        if (StringUtils.hasText(clientMac)) info.put("client_mac", clientMac);
+        if (StringUtils.hasText(clientProfile)) info.put("client_profile", clientProfile);
+        if (StringUtils.hasText(clientWorkspace)) info.put("client_workspace", clientWorkspace);
+        if (!info.isEmpty()) payload.put("info", info);
 
         String token = sign(header, payload);
         return CapabilityPushTokenVO.builder()

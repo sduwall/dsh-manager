@@ -35,9 +35,10 @@ mybatis-plus:
 
 # ===== 日志 =====
 # 日志格式为纯文本（无颜色），含 traceId：[traceId=xxx]，由 TraceIdFilter 写入 MDC
-# 控制台字符集按 OS 自适应（pom.xml 的 profiles 注入 log.console.charset：Windows=GBK，其它=UTF-8；
-# IDE 直接启动则回退到 JVM 默认 file.encoding），中文在各平台均不乱码。
-# 需要强制时启动加 -Dlog.console.charset=UTF-8。
+# 控制台字符集：local profile 固定 GBK（Windows 开发机终端默认 GBK，见 application-local.yml）。
+# JDK 18+（JEP 400）把 file.encoding 固定为 UTF-8，IDE 直接启动不走 Maven profile，
+# 若不显式设置会因回退到 file.encoding 而与 GBK 终端不匹配产生乱码。
+# 需要强制时启动加 -Dlogging.charset.console=UTF-8，或用环境变量 LOGGING_CHARSET_CONSOLE。
 # 文件日志始终 UTF-8，不受控制台字符集影响。
 logging:
   charset:

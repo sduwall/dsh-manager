@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   centrifugoInfo,
@@ -10,6 +10,7 @@ import {
   type CentrifugoInfo,
   type CentrifugoChannels,
   type CentrifugoPresence,
+  type CentrifugoClient,
 } from '@/api/centrifugo'
 import { useAuthStore } from '@/stores/auth'
 import { formatDuration } from '@/utils/time'
@@ -77,6 +78,51 @@ function refresh() {
 }
 
 onMounted(refresh)
+
+// 在线连接是实时快照：客户端可能在页面挂载后才连上/订阅完成。
+// 因此切到「在线连接」tab 时立即重拉一次，并在该 tab 激活期间定时刷新；
+// 离开 tab 即停，避免无意义请求。
+const PRESENCE_POLL_MS = 15000
+let presenceTimer: number | undefined
+
+function stopPresencePolling() {
+  if (presenceTimer !== undefined) {
+    window.clearInterval(presenceTimer)
+    presenceTimer = undefined
+  }
+}
+
+function pollPresence() {
+  if (document.hidden) return // 页面在后台时不发请求
+  void loadPresence()
+}
+
+function onVisibilityChange() {
+  // 从后台切回前台且停留在「在线连接」tab 时，立即补拉一次。
+  if (!document.hidden && activeTab.value === 'presence') void loadPresence()
+}
+
+watch(activeTab, (tab) => {
+  stopPresencePolling()
+  if (tab === 'presence') {
+    void loadPresence()
+    presenceTimer = window.setInterval(pollPresence, PRESENCE_POLL_MS)
+  }
+})
+
+document.addEventListener('visibilitychange', onVisibilityChange)
+onUnmounted(() => {
+  stopPresencePolling()
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
+
+// ===== 在线连接详情：主表只留核心列，点「详情」看全部字段 =====
+const detailVisible = ref(false)
+const detailRow = ref<CentrifugoClient | null>(null)
+function openDetail(row: CentrifugoClient) {
+  detailRow.value = row
+  detailVisible.value = true
+}
 
 // ===== 写操作：均二次确认 =====
 
@@ -196,17 +242,49 @@ async function onDisconnect(row: { user: string; client: string }) {
             <el-button v-if="canManage" size="small" type="warning" @click="onPublish">发布消息</el-button>
           </div>
           <el-table v-loading="loading" :data="presenceData?.clients ?? []" border stripe size="small">
-            <el-table-column prop="user" label="用户 (sub)" min-width="200" show-overflow-tooltip />
-            <el-table-column prop="client" label="连接 ID" min-width="240" show-overflow-tooltip />
-            <el-table-column v-if="canManage" label="操作" width="120" fixed="right">
+            <el-table-column label="用户名称" min-width="140" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.userName || row.user || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="客户端" min-width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.clientName || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="IP" min-width="140" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.clientIp || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="Profile" min-width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.clientProfile || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="工作台" min-width="130" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.clientWorkspace || '普通模式' }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="180" fixed="right">
               <template #default="{ row }">
-                <el-button size="small" type="danger" @click="onDisconnect(row)">断开</el-button>
+                <el-button size="small" @click="openDetail(row)">详情</el-button>
+                <el-button v-if="canManage" size="small" type="danger" @click="onDisconnect(row)">断开</el-button>
               </template>
             </el-table-column>
           </el-table>
           <div class="tab-footer">共 {{ presenceData?.total ?? 0 }} 条在线连接</div>
         </el-tab-pane>
       </el-tabs>
+
+      <!-- 在线连接详情：展示全部字段（含版本 / MAC / sub / 连接 ID） -->
+      <el-dialog v-model="detailVisible" title="连接详情" width="560px" destroy-on-close>
+        <el-descriptions v-if="detailRow" :column="1" border size="small">
+          <el-descriptions-item label="用户名称">{{ detailRow.userName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="用户 (sub)">{{ detailRow.user || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="客户端">{{ detailRow.clientName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="版本">{{ detailRow.clientVersion || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="IP">{{ detailRow.clientIp || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="MAC">{{ detailRow.clientMac || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="Profile">{{ detailRow.clientProfile || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="工作台">{{ detailRow.clientWorkspace || '普通模式' }}</el-descriptions-item>
+          <el-descriptions-item label="连接 ID">{{ detailRow.client || '-' }}</el-descriptions-item>
+        </el-descriptions>
+        <template #footer>
+          <el-button size="small" @click="detailVisible = false">关闭</el-button>
+        </template>
+      </el-dialog>
     </el-card>
   </div>
 </template>

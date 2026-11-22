@@ -76,4 +76,41 @@ describe('实时通道运维面板', () => {
     expect(schema).toContain("'centrifugo:monitor'")
     expect(schema).toContain("'centrifugo:manage'")
   })
+
+  it('在线连接上下文上报与详情：客户端 → token info claim → conn_info → 全部字段', () => {
+    const clientApi = read('../../../deepseek-harness-desk/src/lib/marketApi.ts')
+    const issue = read('../dsh-manager-backend/src/main/java/com/dsh/manager/service/push/CentrifugoService.java')
+    const push = read('../dsh-manager-backend/src/main/java/com/dsh/manager/controller/capability/CapabilityPushController.java')
+    const be = read('../dsh-manager-backend/src/main/java/com/dsh/manager/controller/monitor/CentrifugoController.java')
+    const vo = read('../dsh-manager-backend/src/main/java/com/dsh/manager/domain/vo/CentrifugoPresenceVO.java')
+    const feApi = read('src/api/centrifugo.ts')
+    const page = read('src/views/CentrifugoMonitor.vue')
+
+    // 客户端采集运行上下文（IP/MAC/profile/workspace）并随推送凭证上报
+    expect(clientApi).toContain('get_client_context')
+    for (const field of ['clientIp', 'clientMac', 'clientProfile', 'clientWorkspace']) {
+      expect(clientApi).toContain(`["${field}"`)
+    }
+    // 后端从 query 读取并写入 JWT 的 info claim
+    for (const field of ['clientIp', 'clientMac', 'clientProfile', 'clientWorkspace']) {
+      expect(push).toContain(`String ${field}`)
+    }
+    // BFF 从 conn_info 解析，VO 与前端类型都有对应字段
+    for (const field of ['client_ip', 'client_mac', 'client_profile', 'client_workspace']) {
+      expect(issue).toContain(`"${field}"`)
+      expect(be).toContain(`"${field}"`)
+    }
+    for (const field of ['clientIp', 'clientMac', 'clientProfile', 'clientWorkspace']) {
+      expect(vo).toContain(field)
+      expect(feApi).toContain(field)
+    }
+    // 主表只留核心列（含 profile/工作台），版本/MAC/sub/连接ID 在详情弹窗
+    expect(page).toContain('label="Profile"')
+    expect(page).toContain('label="工作台"')
+    expect(page).toContain('openDetail(row)')
+    expect(page).toContain('<el-dialog')
+    for (const label of ['label="版本"', 'label="MAC"', 'label="用户 (sub)"', 'label="连接 ID"']) {
+      expect(page).toContain(label)
+    }
+  })
 })

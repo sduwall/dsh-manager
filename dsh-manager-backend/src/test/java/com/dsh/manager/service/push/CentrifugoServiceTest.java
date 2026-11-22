@@ -64,6 +64,43 @@ class CentrifugoServiceTest {
     }
 
     @Test
+    void issueTokenEmbedsUserAndClientInfo() throws Exception {
+        CentrifugoService service = new CentrifugoService(props(), mapper, new RestTemplate());
+
+        CapabilityPushTokenVO vo = service.issueToken(
+                "u-123", "张三", "wall-harness-desk", "1.2.3",
+                "192.168.1.10", "8C:17:59:4C:D7:1D", "web", "team-a");
+
+        String payloadPart = vo.getToken().split("\\.")[1];
+        JsonNode payload = mapper.readTree(Base64.getUrlDecoder().decode(payloadPart));
+        JsonNode info = payload.get("info");
+        assertNotNull(info);
+        assertEquals("张三", info.get("user_name").asText());
+        assertEquals("wall-harness-desk", info.get("client_name").asText());
+        assertEquals("1.2.3", info.get("client_version").asText());
+        assertEquals("192.168.1.10", info.get("client_ip").asText());
+        assertEquals("8C:17:59:4C:D7:1D", info.get("client_mac").asText());
+        assertEquals("web", info.get("client_profile").asText());
+        assertEquals("team-a", info.get("client_workspace").asText());
+    }
+
+    @Test
+    void issueTokenIgnoresBlankNetworkIdentity() throws Exception {
+        CentrifugoService service = new CentrifugoService(props(), mapper, new RestTemplate());
+
+        CapabilityPushTokenVO vo = service.issueToken("u-123", "张三", "", "", "  ", "");
+
+        JsonNode info = mapper.readTree(Base64.getUrlDecoder()
+                .decode(vo.getToken().split("\\.")[1])).get("info");
+        assertNotNull(info);
+        assertEquals("张三", info.get("user_name").asText());
+        assertFalse(info.has("client_ip"));
+        assertFalse(info.has("client_mac"));
+        assertFalse(info.has("client_profile"));
+        assertFalse(info.has("client_workspace"));
+    }
+
+    @Test
     void disabledChannelIsNoOp() {
         CentrifugoProperties p = props();
         p.setHmacSecret("");
