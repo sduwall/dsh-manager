@@ -4,6 +4,9 @@
 # V19 为客户端安装包分发表（CREATE TABLE IF NOT EXISTS）。
 # V20 为安装包操作人补列 + 下载记录表（条件式 ALTER + CREATE TABLE IF NOT EXISTS）。
 # V21 为 4 张统计/明细表补 user_id 索引（条件式 ADD INDEX，幂等）。
+# V22 为市场目录补 entry_id（工作台引用标识，条件式 ADD COLUMN，幂等）。
+# V23 把市场目录与包元数据按类型拆表：PLUGIN 留原表，SKILL/RECIPE 进新表（幂等搬迁）。
+# V24 为两张目录表补 access_rule（访问条件 JSON，条件式 ADD COLUMN，幂等）。
 spring:
   # 单独以 verify profile 启动时也能从项目根 .env 读到凭据（与 local 同时激活时二者值一致）。
   config:
@@ -13,4 +16,4 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/V12__create_config_sync.sql,classpath:db/V13__create_plugin_catalog.sql,classpath:db/V14__catalog_install_spec.sql,classpath:db/V15__plugin_storage_and_setting.sql,classpath:db/V16__general_dict.sql,classpath:db/V17__general_config_version.sql,classpath:db/V18__client_usage_profile.sql,classpath:db/V19__app_package.sql,classpath:db/V20__app_package_audit.sql,classpath:db/V21__user_identity_index.sql
+      schema-locations: classpath:db/V12__create_config_sync.sql,classpath:db/V13__create_plugin_catalog.sql,classpath:db/V14__catalog_install_spec.sql,classpath:db/V15__plugin_storage_and_setting.sql,classpath:db/V16__general_dict.sql,classpath:db/V17__general_config_version.sql,classpath:db/V18__client_usage_profile.sql,classpath:db/V19__app_package.sql,classpath:db/V20__app_package_audit.sql,classpath:db/V21__user_identity_index.sql,classpath:db/V22__catalog_workspace_ref.sql,classpath:db/V23__split_catalog_by_cap_type.sql,classpath:db/V24__catalog_access_rule.sql

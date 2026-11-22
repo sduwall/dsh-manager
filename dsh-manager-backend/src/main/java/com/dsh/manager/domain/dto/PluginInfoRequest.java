@@ -13,6 +13,8 @@ public class PluginInfoRequest {
     private Long id;
 
     private String capCode;
+    /** 工作台引用标识（PLUGIN=cordis entry id，SKILL=技能目录名）。 */
+    private String entryId;
     private String version;
     private String name;
     private String description;
@@ -20,6 +22,8 @@ public class PluginInfoRequest {
     private String capType;
     private String tags;
     private String cover;
+    /** 访问条件 JSON（{@code AccessRule}）；空串=清除条件（不限制），null=不改动。 */
+    private String accessRule;
     private String downloadUrl;
     private String installSpec;
     private String installMethod;

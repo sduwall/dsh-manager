@@ -14,6 +14,12 @@ public class PluginPullRequest {
     /** 能力码（同时作为落库 cap_code）。 */
     private String capCode;
 
+    /** 能力类型：PLUGIN / SKILL / RECIPE，默认 PLUGIN。 */
+    private String capType;
+
+    /** 工作台引用标识（PLUGIN=cordis entry id，SKILL=技能目录名）。 */
+    private String entryId;
+
     /** 版本。 */
     private String version;
 

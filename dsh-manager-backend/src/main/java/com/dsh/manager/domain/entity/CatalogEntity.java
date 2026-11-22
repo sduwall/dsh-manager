@@ -26,6 +26,14 @@ public class CatalogEntity {
     @TableField("cap_code")
     private String capCode;
 
+    /**
+     * 工作台引用标识：供「工作台管理」按能力目录勾选插件/技能时消费。
+     * PLUGIN 条目填 cordis entry id（如 web-app），SKILL 条目填技能目录名（如 voice-review）。
+     * 与 capCode、installSpec 分属不同命名空间，不可混用；空表示尚未关联。
+     */
+    @TableField("entry_id")
+    private String entryId;
+
     @TableField("name")
     private String name;
 
@@ -69,6 +77,10 @@ public class CatalogEntity {
     /** 封面图 URL */
     @TableField("cover")
     private String cover;
+
+    /** 访问条件 JSON（{@code AccessRule}）；空=不限制。V24 引入。 */
+    @TableField("access_rule")
+    private String accessRule;
 
     /** 1=上架 0=下架 */
     @TableField("status")

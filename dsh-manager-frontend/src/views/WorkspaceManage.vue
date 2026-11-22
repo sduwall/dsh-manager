@@ -8,9 +8,46 @@ import {
   updateWorkspace,
   type WorkspaceItem,
 } from '@/api/workspace'
+import { listPlugins, type CatalogItem } from '@/api/plugin'
 
 const loading = ref(false)
 const list = ref<WorkspaceItem[]>([])
+
+/**
+ * 能力目录可选项：只取配置了「工作台引用 id」的条目。
+ * PLUGIN 条目的 entryId 是 cordis entry id，SKILL 条目的 entryId 是技能目录名——
+ * 它们才是 workspace.pluginIds / skills 需要的标识，绝不能用 capCode 顶替。
+ * 目录条目无 entryId 时不进候选，避免误禁工作台插件。
+ */
+interface CapabilityOption { value: string; label: string }
+const pluginOptions = ref<CapabilityOption[]>([])
+const skillOptions = ref<CapabilityOption[]>([])
+
+async function loadCapabilityOptions() {
+  try {
+    const [plugins, skills] = await Promise.all([
+      listPlugins(undefined, undefined, 'PLUGIN'),
+      listPlugins(undefined, undefined, 'SKILL'),
+    ])
+    const toOptions = (items: CatalogItem[]): CapabilityOption[] =>
+      items
+        .filter((i) => i.status === 1 && i.entryId)
+        .map((i) => ({
+          value: (i.entryId as string).trim(),
+          label: `${i.name || i.capCode}（${(i.entryId as string).trim()}）`,
+        }))
+    pluginOptions.value = toOptions(plugins)
+    skillOptions.value = toOptions(skills)
+  } catch {
+    /* 拦截器已提示；候选为空时仍可手填 */
+  }
+}
+
+/** 把已配置的 id 显示为「名称（id）」，未匹配到目录则原样显示。 */
+function displayCapability(id: string, options: CapabilityOption[]): string {
+  const hit = options.find((o) => o.value === id)
+  return hit ? hit.label : id
+}
 
 /**
  * 按归属 profile 聚合的工作台数量。
@@ -52,8 +89,8 @@ const form = reactive({
   descEn: '',
   sortOrder: 0,
   status: 1,
-  pluginIds: [''] as string[],
-  skills: [''] as string[],
+  pluginIds: [] as string[],
+  skills: [] as string[],
 })
 
 function resetForm() {
@@ -65,8 +102,8 @@ function resetForm() {
   form.descEn = ''
   form.sortOrder = 0
   form.status = 1
-  form.pluginIds = ['']
-  form.skills = ['']
+  form.pluginIds = []
+  form.skills = []
   editingId.value = null
 }
 
@@ -86,17 +123,11 @@ function openEdit(row: WorkspaceItem) {
   form.descEn = row.descEn ?? ''
   form.sortOrder = row.sortOrder ?? 0
   form.status = row.status ?? 1
-  form.pluginIds = row.pluginIds?.length ? [...row.pluginIds] : ['']
-  form.skills = row.skills?.length ? [...row.skills] : ['']
+  // 编辑回显：已配置的 id 原样带入；el-select 会按 option.value 匹配显示名称，
+  // 目录里没有的历史 id 仍作为可删除的原始 tag 保留，避免用户配置丢失。
+  form.pluginIds = row.pluginIds?.length ? [...row.pluginIds] : []
+  form.skills = row.skills?.length ? [...row.skills] : []
   dialogVisible.value = true
-}
-
-function addRow(field: 'pluginIds' | 'skills') {
-  form[field].push('')
-}
-
-function removeRow(field: 'pluginIds' | 'skills', index: number) {
-  if (form[field].length > 1) form[field].splice(index, 1)
 }
 
 async function submit() {
@@ -168,7 +199,10 @@ async function onDelete(row: WorkspaceItem) {
   }
 }
 
-onMounted(() => void load())
+onMounted(() => {
+  void load()
+  void loadCapabilityOptions()
+})
 </script>
 
 <template>
@@ -207,18 +241,22 @@ onMounted(() => void load())
           </template>
         </el-table-column>
         <el-table-column prop="profileCode" label="归属 Profile" min-width="130" />
-        <el-table-column label="启用插件" min-width="200">
+        <el-table-column label="启用插件" min-width="220">
           <template #default="{ row }">
             <template v-if="row.pluginIds && row.pluginIds.length">
-              <div v-for="p in row.pluginIds" :key="p" class="id-line">{{ p }}</div>
+              <div v-for="p in row.pluginIds" :key="p" class="id-line">
+                {{ displayCapability(p, pluginOptions) }}
+              </div>
             </template>
             <span v-else class="sub-text">全量启用（不裁剪）</span>
           </template>
         </el-table-column>
-        <el-table-column label="技能集" min-width="160">
+        <el-table-column label="技能集" min-width="180">
           <template #default="{ row }">
             <template v-if="row.skills && row.skills.length">
-              <div v-for="s in row.skills" :key="s" class="id-line">{{ s }}</div>
+              <div v-for="s in row.skills" :key="s" class="id-line">
+                {{ displayCapability(s, skillOptions) }}
+              </div>
             </template>
             <span v-else class="sub-text">默认技能根</span>
           </template>
@@ -273,30 +311,53 @@ onMounted(() => void load())
           <el-input v-model="form.descEn" type="textarea" :rows="2" />
         </el-form-item>
         <el-form-item label="启用插件">
-          <div class="row-editor">
-            <div v-for="(_, i) in form.pluginIds" :key="i" class="row-editor-line">
-              <el-input v-model="form.pluginIds[i]" placeholder="cordis 插件 id，如 web-app" />
-              <el-button @click="removeRow('pluginIds', i)" :disabled="form.pluginIds.length <= 1">
-                删除
-              </el-button>
-            </div>
-            <el-button size="small" @click="addRow('pluginIds')">+ 添加插件 id</el-button>
-          </div>
+          <el-select
+            v-model="form.pluginIds"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            reserve-keyword
+            style="width: 100%"
+            placeholder="从目录勾选 cordis 插件，或直接输入插件 id 后回车"
+          >
+            <el-option
+              v-for="opt in pluginOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
           <div class="hint">
-            填写后只启用列出的插件，其余按 id 禁用；留空表示不裁剪（全量启用父 profile 的插件）
+            优先从「插件管理」里配了「工作台引用 id」的条目勾选；内置插件（如 web-app）可直接输入。
+            填写后只启用列出的插件，其余按 id 禁用；留空表示不裁剪（全量启用父 profile 的插件）。
+            <span v-if="!pluginOptions.length" class="warn-text">
+              当前目录没有可选的插件（需先在「插件管理 → 插件」里给条目填「工作台引用 id」）。
+            </span>
           </div>
         </el-form-item>
         <el-form-item label="技能集">
-          <div class="row-editor">
-            <div v-for="(_, i) in form.skills" :key="i" class="row-editor-line">
-              <el-input v-model="form.skills[i]" placeholder="技能目录名，如 voice-review" />
-              <el-button @click="removeRow('skills', i)" :disabled="form.skills.length <= 1">
-                删除
-              </el-button>
-            </div>
-            <el-button size="small" @click="addRow('skills')">+ 添加技能</el-button>
+          <el-select
+            v-model="form.skills"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            reserve-keyword
+            style="width: 100%"
+            placeholder="从目录勾选技能，或直接输入技能目录名后回车"
+          >
+            <el-option
+              v-for="opt in skillOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+          <div class="hint">
+            优先从「技能管理」里配了「工作台引用 id」的条目勾选；也可直接输入技能目录名。
+            工作台只可见列出的技能目录；留空表示沿用默认技能根。
           </div>
-          <div class="hint">工作台只可见列出的技能目录；留空表示沿用默认技能根</div>
         </el-form-item>
         <el-form-item label="排序">
           <el-input-number v-model="form.sortOrder" :min="0" />
@@ -328,6 +389,9 @@ onMounted(() => void load())
   color: #909399;
   font-size: 12px;
   line-height: 1.5;
+}
+.warn-text {
+  color: #e6a23c;
 }
 .sub-text {
   color: #909399;

@@ -579,6 +579,7 @@ CREATE TABLE IF NOT EXISTS `tbl_config_sync` (
 CREATE TABLE IF NOT EXISTS `tbl_plugin_catalog` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `cap_code` varchar(64) NOT NULL COMMENT '能力唯一码，如 dsh-wall-notifier（与上报 capCode 对应）',
+  `entry_id` varchar(64) DEFAULT '' COMMENT '工作台引用标识：PLUGIN=cordis entry id，SKILL=技能目录名；空=未关联',
   `name` varchar(128) NOT NULL,
   `description` varchar(512) DEFAULT '' COMMENT '一句话简介',
   `cap_type` varchar(16) NOT NULL DEFAULT 'PLUGIN' COMMENT 'PLUGIN / SKILL / RECIPE',
@@ -589,12 +590,57 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_catalog` (
   `install_method` varchar(32) DEFAULT 'market' COMMENT 'market / npm / git / manual / server（server=由管控端存储分发）',
   `tags` varchar(255) DEFAULT '' COMMENT '逗号分隔标签',
   `cover` varchar(512) DEFAULT '' COMMENT '封面图 URL',
+  `access_rule` varchar(4000) NOT NULL DEFAULT '' COMMENT '访问条件JSON：{logic:AND|OR, conditions:[{type:MAC|IP|USER|TENANT|WORKSPACE,values:[]}]}；空=不限制',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_cap_code` (`cap_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件/技能/Recipe 市场目录（运营可维护，服务端不自动改）';
+
+-- ---------------------------------------------------------------------
+-- tbl_skill_catalog（技能/配方市场目录，与插件目录分表）
+-- V23：插件与技能允许同名同版本，故技能单独成表；两表各自按 cap_code 唯一。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_skill_catalog` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `cap_code` varchar(64) NOT NULL COMMENT '能力唯一码（技能表内唯一；可与插件表同名）',
+  `entry_id` varchar(64) DEFAULT '' COMMENT '工作台引用标识：SKILL=技能目录名；空=未关联',
+  `name` varchar(128) NOT NULL,
+  `description` varchar(512) DEFAULT '' COMMENT '一句话简介',
+  `cap_type` varchar(16) NOT NULL DEFAULT 'SKILL' COMMENT 'SKILL / RECIPE',
+  `version` varchar(32) NOT NULL DEFAULT '1.0.0',
+  `author` varchar(64) DEFAULT '' COMMENT '维护者',
+  `download_url` varchar(512) DEFAULT '' COMMENT '获取地址',
+  `install_spec` varchar(255) DEFAULT '' COMMENT '安装规格；技能为空时走包上传',
+  `install_method` varchar(32) DEFAULT 'market' COMMENT 'market / git / manual / server',
+  `tags` varchar(255) DEFAULT '' COMMENT '逗号分隔标签',
+  `cover` varchar(512) DEFAULT '' COMMENT '封面图 URL',
+  `access_rule` varchar(4000) NOT NULL DEFAULT '' COMMENT '访问条件JSON：{logic:AND|OR, conditions:[{type:MAC|IP|USER|TENANT|WORKSPACE,values:[]}]}；空=不限制',
+  `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `create_time` datetime NOT NULL,
+  `update_time` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cap_code` (`cap_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能/配方市场目录（与插件目录分表，允许同名同版本）';
+
+-- ---------------------------------------------------------------------
+-- tbl_skill_package（技能包本地存储元数据，与插件包分表）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_skill_package` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `cap_code` varchar(128) NOT NULL,
+  `version` varchar(64) NOT NULL,
+  `file_name` varchar(255) NOT NULL,
+  `storage_path` varchar(512) NOT NULL,
+  `size_bytes` bigint(20) DEFAULT '0',
+  `checksum` varchar(128) DEFAULT '' COMMENT 'SHA-256',
+  `source_type` varchar(32) DEFAULT 'upload' COMMENT 'upload/mirror',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cap_ver` (`cap_code`,`version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能包本地存储元数据（与插件包分表）';
 
 -- ---------------------------------------------------------------------
 -- tbl_recipe（客户端「配方广场」目录：一个配方 = 建议 profile 名 + N 个包 + 中英双语）

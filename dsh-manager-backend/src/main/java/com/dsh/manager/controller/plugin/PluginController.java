@@ -1,11 +1,14 @@
 package com.dsh.manager.controller.plugin;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.domain.dto.ClientAccessContext;
+import com.dsh.manager.domain.dto.ClientAccessContextResolver;
 import com.dsh.manager.domain.dto.PluginInfoRequest;
 import com.dsh.manager.domain.dto.PluginPullRequest;
 import com.dsh.manager.domain.dto.PluginSettingRequest;
 import com.dsh.manager.domain.vo.CatalogVO;
 import com.dsh.manager.domain.vo.PluginVersionVO;
+import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.plugin.PluginService;
 import com.dsh.manager.service.plugin.PluginSettingService;
 import lombok.RequiredArgsConstructor;
@@ -54,11 +57,13 @@ public class PluginController {
 
     private final PluginService pluginService;
     private final PluginSettingService settingService;
+    private final AccessGuard accessGuard;
 
     @GetMapping("/list")
     public ApiResult<List<CatalogVO>> list(@RequestParam(required = false) String method,
-                                           @RequestParam(required = false) String keyword) {
-        return ApiResult.success(pluginService.listCatalog(method, keyword));
+                                           @RequestParam(required = false) String keyword,
+                                           @RequestParam(required = false) String capType) {
+        return ApiResult.success(pluginService.listCatalog(method, keyword, capType));
     }
 
     @PostMapping("/upload")
@@ -69,14 +74,16 @@ public class PluginController {
                                @RequestParam(value = "description", required = false) String description,
                                @RequestParam(value = "author", required = false) String author,
                                @RequestParam(value = "capType", required = false) String capType,
+                               @RequestParam(value = "entryId", required = false) String entryId,
                                @RequestParam(value = "tags", required = false) String tags,
-                               @RequestParam(value = "cover", required = false) String cover) {
+                               @RequestParam(value = "cover", required = false) String cover,
+                               @RequestParam(value = "accessRule", required = false) String accessRule) {
         try {
             if (file == null || file.isEmpty()) {
                 return ApiResult.fail(1, "上传文件为空");
             }
-            pluginService.storeUpload(capCode, version, file.getOriginalFilename(), file.getInputStream(), file.getSize());
-            pluginService.upsertCatalogForServer(capCode, version, name, description, author, capType, tags, cover);
+            pluginService.storeUpload(capCode, version, file.getOriginalFilename(), file.getInputStream(), file.getSize(), capType);
+            pluginService.upsertCatalogForServer(capCode, version, name, description, author, capType, tags, cover, entryId, accessRule);
             return ApiResult.success(Map.of("capCode", capCode, "version", version));
         } catch (Exception e) {
             log.error("[Plugin] 上传失败 capCode={} version={}", capCode, version, e);
@@ -86,8 +93,16 @@ public class PluginController {
 
     @PostMapping("/pull")
     public ApiResult<?> pull(@RequestBody PluginPullRequest req) {
+        // 一键拉取是按「npm 包名 + 版本」从 registry 拼 tarball 地址拉取的，只对作为
+        // npm/cordis 包发布的插件成立。技能/SKILL.md 目录与配方不是 npm 包，不能这样拉，
+        // 请在管理端用「上传包」入口添加；这里做服务端兜底，防止绕过 UI 直接调接口。
+        String capType = req.getCapType();
+        if (capType != null && !"PLUGIN".equalsIgnoreCase(capType)) {
+            return ApiResult.fail(1, "一键拉取仅支持插件（PLUGIN）；技能与配方请通过上传包添加");
+        }
         try {
-            Path p = pluginService.pullFromRegistry(req.getCapCode(), req.getVersion(), req.getPkg(), req.getSourceUrl());
+            Path p = pluginService.pullFromRegistry(req.getCapCode(), req.getVersion(), req.getPkg(),
+                    req.getSourceUrl(), capType, req.getEntryId());
             return ApiResult.success(Map.of("path", p.toString(), "sourceType", "mirror"));
         } catch (Exception e) {
             log.error("[Plugin] 拉取失败 {}", req, e);
@@ -97,11 +112,25 @@ public class PluginController {
 
     @GetMapping("/{capCode}/download")
     public ResponseEntity<?> download(@PathVariable String capCode,
-                                      @RequestParam(required = false) String version) {
+                                      @RequestParam(required = false) String version,
+                                      @RequestParam(value = "capType", required = false, defaultValue = "PLUGIN") String capType,
+                                      @RequestParam(required = false) String clientMac,
+                                      @RequestParam(required = false) String clientIp,
+                                      @RequestParam(required = false) String clientUser,
+                                      @RequestParam(required = false) String clientTenant,
+                                      @RequestParam(required = false) String clientWorkspace) {
         try {
-            Path file = pluginService.resolveForDownload(capCode, version);
+            // V24 访问准入：管控端管理下载豁免；桌面客户端按上报上下文匹配目录配置的访问条件。
+            if (!accessGuard.isConsoleClient()) {
+                ClientAccessContext ctx = ClientAccessContextResolver.of(
+                        clientMac, clientIp, clientUser, clientTenant, clientWorkspace);
+                if (!pluginService.isAccessAllowed(capType, capCode, ctx)) {
+                    return ResponseEntity.status(403).body(ApiResult.fail(403, "当前客户端不满足该能力的访问条件"));
+                }
+            }
+            Path file = pluginService.resolveForDownload(capType, capCode, version);
             if (!Files.exists(file)) {
-                return ResponseEntity.status(404).body(ApiResult.fail(404, "未找到插件包"));
+                return ResponseEntity.status(404).body(ApiResult.fail(404, "未找到包"));
             }
             FileSystemResource resource = new FileSystemResource(file);
             return ResponseEntity.ok()
@@ -111,27 +140,30 @@ public class PluginController {
                     .contentLength(Files.size(file))
                     .body(resource);
         } catch (Exception e) {
-            log.error("[Plugin] 下载失败 capCode={} version={}", capCode, version, e);
+            log.error("[Plugin] 下载失败 capType={} capCode={} version={}", capType, capCode, version, e);
             return ResponseEntity.status(500).body(ApiResult.fail(1, "下载失败: " + e.getMessage()));
         }
     }
 
     /** 历史版本：列出该能力码下所有已落盘包，active 标记当前上架版本。 */
     @GetMapping("/{capCode}/versions")
-    public ApiResult<List<PluginVersionVO>> versions(@PathVariable String capCode) {
-        return ApiResult.success(pluginService.listVersions(capCode));
+    public ApiResult<List<PluginVersionVO>> versions(@PathVariable String capCode,
+                                                     @RequestParam(value = "capType", required = false, defaultValue = "PLUGIN") String capType) {
+        return ApiResult.success(pluginService.listVersions(capType, capCode));
     }
 
     /** 回滚：把某个已存版本设为市场目录当前上架版本。 */
     @PutMapping("/{capCode}/active")
-    public ApiResult<?> active(@PathVariable String capCode, @RequestParam String version) {
+    public ApiResult<?> active(@PathVariable String capCode,
+                               @RequestParam String version,
+                               @RequestParam(value = "capType", required = false, defaultValue = "PLUGIN") String capType) {
         try {
-            pluginService.switchActiveVersion(capCode, version);
+            pluginService.switchActiveVersion(capType, capCode, version);
             return ApiResult.success();
         } catch (IllegalArgumentException e) {
             return ApiResult.fail(1, e.getMessage());
         } catch (Exception e) {
-            log.error("[Plugin] 切换上架版本失败 capCode={} version={}", capCode, version, e);
+            log.error("[Plugin] 切换上架版本失败 capType={} capCode={} version={}", capType, capCode, version, e);
             return ApiResult.fail(1, "切换失败: " + e.getMessage());
         }
     }
@@ -148,12 +180,13 @@ public class PluginController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResult<?> delete(@PathVariable Long id) {
+    public ApiResult<?> delete(@PathVariable Long id,
+                               @RequestParam(value = "capType", required = false, defaultValue = "PLUGIN") String capType) {
         try {
-            pluginService.deleteCatalog(id);
+            pluginService.deleteCatalog(capType, id);
             return ApiResult.success();
         } catch (Exception e) {
-            log.error("[Plugin] 删除失败 id={}", id, e);
+            log.error("[Plugin] 删除失败 capType={} id={}", capType, id, e);
             return ApiResult.fail(1, "删除失败: " + e.getMessage());
         }
     }

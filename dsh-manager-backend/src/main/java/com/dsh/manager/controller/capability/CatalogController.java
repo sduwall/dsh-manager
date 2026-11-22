@@ -1,6 +1,8 @@
 package com.dsh.manager.controller.capability;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.domain.dto.ClientAccessContext;
+import com.dsh.manager.domain.dto.ClientAccessContextResolver;
 import com.dsh.manager.domain.vo.CatalogVO;
 import com.dsh.manager.service.catalog.CatalogService;
 import lombok.RequiredArgsConstructor;
@@ -35,17 +37,41 @@ public class CatalogController {
     @GetMapping("/list")
     public ApiResult<List<CatalogVO>> list(@RequestParam(required = false) String type,
                                            @RequestParam(required = false) String keyword,
-                                           @RequestParam(required = false) String tag) {
-        return ApiResult.success(catalogService.list(type, keyword, tag));
+                                           @RequestParam(required = false) String tag,
+                                           @RequestParam(required = false) String clientMac,
+                                           @RequestParam(required = false) String clientIp,
+                                           @RequestParam(required = false) String clientUser,
+                                           @RequestParam(required = false) String clientTenant,
+                                           @RequestParam(required = false) String clientWorkspace) {
+        ClientAccessContext ctx = clientContext(clientMac, clientIp, clientUser, clientTenant, clientWorkspace);
+        return ApiResult.success(catalogService.list(type, keyword, tag, ctx));
     }
 
     @GetMapping("/detail")
     public ApiResult<CatalogVO> detail(@RequestParam(required = false) Long id,
-                                       @RequestParam(required = false) String capCode) {
-        CatalogVO vo = catalogService.detail(id, capCode);
+                                       @RequestParam(required = false) String capCode,
+                                       @RequestParam(required = false) String type,
+                                       @RequestParam(required = false) String clientMac,
+                                       @RequestParam(required = false) String clientIp,
+                                       @RequestParam(required = false) String clientUser,
+                                       @RequestParam(required = false) String clientTenant,
+                                       @RequestParam(required = false) String clientWorkspace) {
+        ClientAccessContext ctx = clientContext(clientMac, clientIp, clientUser, clientTenant, clientWorkspace);
+        // V23 拆表后同名 capCode 可能属于不同类型；显式 type 时按表精确查询，否则插件优先+技能兜底。
+        CatalogVO vo = (type == null || type.isEmpty())
+                ? catalogService.detail(id, capCode, ctx)
+                : catalogService.detail(type.toUpperCase(), id, capCode, ctx);
         if (vo == null) {
             return ApiResult.fail(1001, "未找到");
         }
         return ApiResult.success(vo);
+    }
+
+    /**
+     * 市场目录端点始终构造 ctx（即使全空）——配置了访问条件的能力，客户端不上报上下文
+     * 即视为不满足条件、不予展示；未配条件的能力恒可见。管理端走 /plugin/list，不受影响。
+     */
+    private ClientAccessContext clientContext(String mac, String ip, String user, String tenant, String workspace) {
+        return ClientAccessContextResolver.of(mac, ip, user, tenant, workspace);
     }
 }

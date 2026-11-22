@@ -76,12 +76,6 @@ function userTooltip(row: UserLike | null) {
   return name && id && name !== id ? `${name}（${id}）` : ''
 }
 
-/** 详情信息条空间充足，仍保留「用户名（完整 ID）」的可追溯形式。 */
-function userLabel(row: UserLike | null) {
-  const tooltip = userTooltip(row)
-  return tooltip || userDisplayName(row)
-}
-
 /**
  * 能力清单逐行显示环境 / 用户：优先用后端返回的行级字段，
  * 旧版 jar 未返回时回退到当前选中的客户端行（清单本就按该 clientId + profile 查询）。
@@ -107,11 +101,18 @@ async function loadClients(target = page.value) {
     clients.value = res.list ?? []
     total.value = res.total ?? 0
     page.value = res.page ?? target
-    // 翻页/搜索后尽量保留原选中项（按客户端 + 环境复合键）；不在当前页则自动选中第一条。
+    // 翻页/搜索后仅保留用户已点选且仍在本页的客户端；不再默认选中第一条，
+    // 详情区只在用户点击上方客户端行后展示。
     const selectedKey = selectedClient.value ? clientRowKey(selectedClient.value) : ''
-    const stillThere = clients.value.find((c) => clientRowKey(c) === selectedKey)
-    selectedClient.value = stillThere ?? clients.value[0] ?? null
-    await loadUsage()
+    const stillThere = selectedKey
+      ? clients.value.find((c) => clientRowKey(c) === selectedKey)
+      : undefined
+    selectedClient.value = stillThere ?? null
+    if (selectedClient.value) {
+      await loadUsage()
+    } else {
+      items.value = []
+    }
   } catch {
     // 错误提示已由 request.ts 统一弹出，这里只清理视图状态。
     clients.value = []
@@ -166,7 +167,7 @@ onMounted(async () => {
 <template>
   <div class="client-usage">
     <el-alert type="info" :closable="false" show-icon title="客户端快照" class="client-usage-tip">
-      这里按「客户端 + 环境」分行展示上报的能力清单：插件来自当前 Profile 的依赖，技能来自 DSH 技能目录，同时记录上报时的用户。可用「安装环境」下拉按环境筛选客户端；切换 dsh Profile 上报互不覆盖；快照只更新「当前在用」状态，不改变安装/调用次数统计。
+      这里按「客户端 + 环境」分行展示上报的能力清单：插件来自当前 Profile 的依赖，技能来自 DSH 技能目录，同时记录上报时的用户。可用「安装环境」下拉按环境筛选客户端；点击上方客户端行后展示该客户端的能力清单；切换 dsh Profile 上报互不覆盖；快照只更新「当前在用」状态，不改变安装/调用次数统计。
     </el-alert>
 
     <div class="client-usage-toolbar">
@@ -229,35 +230,7 @@ onMounted(async () => {
         </el-table>
       </section>
 
-      <section class="client-detail">
-        <!-- 客户端信息独立成行，不再与筛选控件挤在一行，避免 ID / IP 被压缩截断 -->
-        <div class="client-detail-summary">
-          <div class="summary-item">
-            <span class="summary-label">当前客户端</span>
-            <span class="summary-value mono">{{ selectedClient?.clientId ?? '—' }}</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">IP</span>
-            <span class="summary-value mono">{{ selectedClient?.clientIp || '—' }}</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">环境</span>
-            <span class="summary-value">{{ profileLabel(selectedClient) }}</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">用户</span>
-            <span class="summary-value">{{ userLabel(selectedClient) }}</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">在用能力</span>
-            <span class="summary-value">{{ selectedClient?.usedCount ?? 0 }}</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">最近活跃</span>
-            <span class="summary-value mono">{{ fmtTime(selectedClient?.lastActiveTime ?? null) }}</span>
-          </div>
-        </div>
-
+      <section v-if="selectedClient" class="client-detail">
         <div class="client-detail-actions">
           <span class="client-detail-actions-label">能力清单（{{ filteredItems.length }}）</span>
           <div class="client-detail-actions-right">
@@ -291,7 +264,7 @@ onMounted(async () => {
           <el-table-column label="版本" min-width="90">
             <template #default="{ row }">{{ row.capVersion || '—' }}</template>
           </el-table-column>
-          <!-- 逐行带出快照所属环境与上报用户，不只在上方信息条里显示 -->
+          <!-- 逐行带出快照所属环境与上报用户，便于多客户端信息区分 -->
           <el-table-column label="环境" width="96">
             <template #default="{ row }">
               <el-tag :type="usageContext(row).profile?.trim() ? 'primary' : 'info'" size="small" effect="plain">
@@ -332,6 +305,9 @@ onMounted(async () => {
           />
         </div>
       </section>
+      <div v-else class="client-detail-empty">
+        <el-empty description="请从上方列表点击客户端，查看该客户端的能力清单" :image-size="72" />
+      </div>
     </div>
   </div>
 </template>
@@ -372,40 +348,13 @@ onMounted(async () => {
   font-weight: 600;
   color: #374151;
 }
-/* 信息条单独一行：ID / IP / 在用 / 最近活跃完整展示，超长时换行而非省略 */
-.client-detail-summary {
+/* 未选中客户端时的占位区 */
+.client-detail-empty {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 28px;
-  padding: 12px 16px;
-  margin-bottom: 12px;
-  background: #f8fafc;
-  border: 1px solid #e8edf3;
-  border-radius: 8px;
+  justify-content: center;
+  padding: 8px 0 24px;
 }
-.summary-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.summary-label {
-  flex: none;
-  color: #6b7280;
-  font-size: 13px;
-  white-space: nowrap;
-}
-.summary-value {
-  color: #111827;
-  font-size: 14px;
-  font-weight: 600;
-  word-break: break-all;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace;
-}
-/* 操作条单独一行，与信息条分离；窄屏时允许换行不重叠 */
+/* 操作条单独一行；窄屏时允许换行不重叠 */
 .client-detail-actions {
   display: flex;
   align-items: center;

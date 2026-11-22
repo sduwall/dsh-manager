@@ -1,14 +1,14 @@
 package com.dsh.manager.service.plugin;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.dsh.manager.domain.dto.AccessRule;
 import com.dsh.manager.domain.dto.CatalogChangeEvent;
+import com.dsh.manager.domain.dto.ClientAccessContext;
 import com.dsh.manager.domain.dto.PluginInfoRequest;
 import com.dsh.manager.domain.entity.CatalogEntity;
 import com.dsh.manager.domain.entity.PluginPackage;
 import com.dsh.manager.domain.vo.CatalogVO;
 import com.dsh.manager.domain.vo.PluginVersionVO;
-import com.dsh.manager.repository.CatalogMapper;
-import com.dsh.manager.repository.PluginPackageMapper;
 import com.dsh.manager.service.push.CentrifugoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,11 +31,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * 插件分发核心服务：本地落盘存储、从配置 registry 回源拉取/缓存、目录（catalog）upsert、
- * 下载解析（本地优先 + 缺包自动回源）、信息更新与删除。
+ * 能力分发核心服务：本地落盘、registry 回源、目录（catalog）upsert、下载解析、信息更新与删除。
  *
- * <p>客户端下载永远命中本地存储；仅当本地缺失时才回源（一次），回源后缓存，二次走本地。
- * 并发缺包拉取按 capCode+version 加锁，避免重复下载。
+ * <p>V23 起目录与包元数据按 capType 分表（PLUGIN 插件表 / SKILL+RECIPE 技能表），
+ * 所有按 capCode 定位的操作都显式携带 capType，经 {@link CatalogStore}/{@link PackageStore} 路由。
+ * 因此插件与技能可同名同版本而互不影响。落盘目录也已按 capType 分层。
+ *
+ * <p>客户端下载命中本地存储；仅当本地缺失才回源一次并缓存。并发缺包拉取按
+ * (capType, capCode) 加锁，避免同名跨类型写竞争。
  */
 @Slf4j
 @Service
@@ -43,8 +46,8 @@ import java.util.stream.Collectors;
 public class PluginService {
 
     private final PluginSettingService settingService;
-    private final PluginPackageMapper packageMapper;
-    private final CatalogMapper catalogMapper;
+    private final CatalogStore catalogStore;
+    private final PackageStore packageStore;
     private final CentrifugoService centrifugoService;
 
     private final RestTemplate restTemplate = new RestTemplate();
@@ -63,31 +66,55 @@ public class PluginService {
         return s.replaceAll("[^a-zA-Z0-9._@-]", "_");
     }
 
-    // ===================== 包元数据查询 =====================
-
-    private PluginPackage findPackage(String capCode, String version) {
-        QueryWrapper<PluginPackage> qw = new QueryWrapper<>();
-        qw.eq("cap_code", capCode).eq("version", version);
-        return packageMapper.selectOne(qw);
+    private String normalizeCapType(String capType) {
+        if (capType == null || capType.trim().isEmpty()) {
+            return "PLUGIN";
+        }
+        return capType.trim().toUpperCase();
     }
 
-    private PluginPackage findLatestPackage(String capCode) {
+    /** 落盘目录：{storage-path}/{capType}/{capCode}/{version}/。 */
+    private Path packageDir(String capType, String capCode, String version) {
+        return storageRoot().resolve(sanitize(normalizeCapType(capType)))
+                .resolve(sanitize(capCode)).resolve(sanitize(version));
+    }
+
+    // ===================== 包元数据查询 =====================
+
+    private PluginPackage findPackage(String capType, String capCode, String version) {
+        QueryWrapper<PluginPackage> qw = new QueryWrapper<>();
+        qw.eq("cap_code", capCode).eq("version", version);
+        return packageStore.selectOne(capType, qw);
+    }
+
+    private PluginPackage findLatestPackage(String capType, String capCode) {
         QueryWrapper<PluginPackage> qw = new QueryWrapper<>();
         qw.eq("cap_code", capCode).orderByDesc("id").last("LIMIT 1");
-        return packageMapper.selectOne(qw);
+        return packageStore.selectOne(capType, qw);
     }
 
     public boolean hasLocal(String capCode, String version) {
-        PluginPackage p = findPackage(capCode, version);
+        return hasLocal("PLUGIN", capCode, version);
+    }
+
+    public boolean hasLocal(String capType, String capCode, String version) {
+        PluginPackage p = findPackage(capType, capCode, version);
         return p != null && Files.exists(Paths.get(p.getStoragePath()));
     }
 
     // ===================== 上传落盘 =====================
 
-    /** 保存上传流到本地并 upsert 包元数据；同 capCode+version 覆盖。返回包记录。 */
+    /** 兼容旧调用：默认按插件表处理。 */
     public PluginPackage storeUpload(String capCode, String version, String originalFileName,
                                      InputStream in, long size) throws IOException {
-        Path dir = storageRoot().resolve(sanitize(capCode)).resolve(sanitize(version));
+        return storeUpload(capCode, version, originalFileName, in, size, null);
+    }
+
+    /** 保存上传流到本地并 upsert 包元数据；同 (capType, capCode, version) 覆盖。 */
+    public PluginPackage storeUpload(String capCode, String version, String originalFileName,
+                                     InputStream in, long size, String capType) throws IOException {
+        String type = normalizeCapType(capType);
+        Path dir = packageDir(type, capCode, version);
         Files.createDirectories(dir);
         String fileName = sanitize(originalFileName);
         if (fileName.equals("unknown") || !fileName.endsWith(".tgz")) {
@@ -114,7 +141,7 @@ public class PluginService {
         }
         String checksum = toHex(md.digest());
 
-        PluginPackage pkg = findPackage(capCode, version);
+        PluginPackage pkg = findPackage(type, capCode, version);
         boolean insert = pkg == null;
         if (insert) {
             pkg = new PluginPackage();
@@ -130,43 +157,60 @@ public class PluginService {
         pkg.setUpdateTime(now);
         if (insert) {
             pkg.setCreateTime(now);
-            packageMapper.insert(pkg);
+            packageStore.insert(type, pkg);
         } else {
-            packageMapper.updateById(pkg);
+            packageStore.updateById(type, pkg);
         }
-        log.info("[Plugin] 上传落盘 capCode={} version={} size={} path={}", capCode, version, total, target);
+        log.info("[Plugin] 上传落盘 capType={} capCode={} version={} size={} path={}", type, capCode, version, total, target);
         return pkg;
     }
 
     // ===================== 目录（catalog）upsert =====================
 
-    /** 确保存在一个 install_method='server' 的目录项（上传/拉取后调用）。空字段不覆盖现有值。 */
+    /** 兼容旧调用：默认插件表，不带工作台引用标识。 */
     public void upsertCatalogForServer(String capCode, String version, String name, String description,
                                        String author, String capType, String tags, String cover) {
+        upsertCatalogForServer(capCode, version, name, description, author, capType, tags, cover, null, null);
+    }
+
+    /** 兼容旧调用：不带访问条件。 */
+    public void upsertCatalogForServer(String capCode, String version, String name, String description,
+                                       String author, String capType, String tags, String cover, String entryId) {
+        upsertCatalogForServer(capCode, version, name, description, author, capType, tags, cover, entryId, null);
+    }
+
+    /** 确保存在一个 install_method='server' 的目录项（上传/拉取后调用）。空字段不覆盖现有值。 */
+    public void upsertCatalogForServer(String capCode, String version, String name, String description,
+                                       String author, String capType, String tags, String cover, String entryId,
+                                       String accessRule) {
+        String type = normalizeCapType(capType);
         QueryWrapper<CatalogEntity> qw = new QueryWrapper<>();
         qw.eq("cap_code", capCode);
-        CatalogEntity e = catalogMapper.selectOne(qw);
+        CatalogEntity e = catalogStore.selectOne(type, qw);
         boolean insert = e == null;
         if (insert) {
             e = new CatalogEntity();
             e.setCapCode(capCode);
             e.setStatus(1);
-            // 新上架条目必须补齐 NOT NULL 且无默认值的列。tbl_plugin_catalog.name 没有 DEFAULT，
-            // 而一键拉取 / 上传默认不传 name；MyBatis-Plus 默认跳过 null 字段，MySQL 严格模式下会抛
-            // "Field 'name' doesn't have a default value" —— 结果是包已落盘、目录却没写进去，客户端看不到。
-            // 这里给所有展示字段一个非空初值，后面再用调用方传入的非空值覆盖。
+            // name 无 DEFAULT 且 NOT NULL；MyBatis-Plus 跳过 null 字段会让严格模式报错，
+            // 故给所有展示字段非空初值，再用调用方非空值覆盖。
             e.setName(capCode);
-            e.setCapType("PLUGIN");
+            e.setCapType(type);
             e.setDescription("");
             e.setAuthor("");
             e.setDownloadUrl("");
             e.setTags("");
             e.setCover("");
+            e.setAccessRule("");
         }
         if (name != null) e.setName(name);
         if (description != null) e.setDescription(description);
         if (author != null) e.setAuthor(author);
-        if (capType != null) e.setCapType(capType.toUpperCase());
+        if (capType != null) e.setCapType(type);
+        // entryId：空字符串视为「显式清空」，null 表示不改动（兼容旧调用）。
+        if (entryId != null) e.setEntryId(entryId.trim());
+        // accessRule：空字符串视为「显式清空（不限制）」，null 表示不改动。
+        if (accessRule != null) e.setAccessRule(accessRule);
         if (tags != null) e.setTags(tags);
         if (cover != null) e.setCover(cover);
         e.setVersion(version);
@@ -175,9 +219,9 @@ public class PluginService {
         e.setUpdateTime(LocalDateTime.now());
         if (insert) {
             e.setCreateTime(LocalDateTime.now());
-            catalogMapper.insert(e);
+            catalogStore.insert(type, e);
         } else {
-            catalogMapper.updateById(e);
+            catalogStore.updateById(type, e);
         }
         publish(CatalogChangeEvent.UPDATED, e.getCapCode(), e.getCapType(), e.getVersion(), e.getStatus());
     }
@@ -186,14 +230,7 @@ public class PluginService {
 
     /**
      * npm registry 风格的 tarball 地址拼接。
-     * <pre>
-     *   普通包  lodash@4.17.21     -> {base}/lodash/-/lodash-4.17.21.tgz
-     *   scoped  @scope/name@1.0.0  -> {base}/@scope%2fname/-/name-1.0.0.tgz
-     * </pre>
-     * 注意：scoped 包的<strong>文件名段只取裸包名</strong>，不带 {@code @scope/}；
-     * 早期实现两段都用完整包名，实测 registry 返回 404（例如
-     * {@code @sduwall/dsh-wall-mcp-manager/-/@sduwall%2fdsh-wall-mcp-manager-0.2.0.tgz}）。
-     * 路径段用 {@code %2f} 编码，已实测 registry 同时接受 {@code /} 与 {@code %2f} 两种形式。
+     * scoped 包路径段用 %2f 编码，文件名段只取裸包名（实测 registry 要求）。
      */
     private String buildTarballUrl(String base, String pkg, String version) {
         String b = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
@@ -212,18 +249,23 @@ public class PluginService {
         return b + "/" + pathPart + "/-/" + filePart + "-" + version + ".tgz";
     }
 
-    /** 从 registry 拉取 tarball 并落盘缓存（已按 capCode+version 加锁，调用方需保证锁外已二次检查）。 */
+    /** 兼容旧调用：默认插件表。 */
     public Path pullFromRegistry(String capCode, String version, String pkg, String sourceUrl) throws IOException {
+        return pullFromRegistry(capCode, version, pkg, sourceUrl, null, null);
+    }
+
+    /** 从 registry 拉取 tarball 并落盘缓存（按 capType+capCode 加锁）。 */
+    public Path pullFromRegistry(String capCode, String version, String pkg, String sourceUrl,
+                                 String capType, String entryId) throws IOException {
+        String type = normalizeCapType(capType);
         String name = (pkg != null && !pkg.isEmpty()) ? pkg : capCode;
         String url = (sourceUrl != null && !sourceUrl.isEmpty())
                 ? sourceUrl : buildTarballUrl(settingService.getSourceBaseUrl(), name, version);
-        Object lock = pullLocks.computeIfAbsent(capCode + ":" + version, k -> new Object());
+        Object lock = pullLocks.computeIfAbsent(type + ":" + capCode, k -> new Object());
         synchronized (lock) {
-            PluginPackage existing = findPackage(capCode, version);
+            PluginPackage existing = findPackage(type, capCode, version);
             if (existing != null && Files.exists(Paths.get(existing.getStoragePath()))) {
-                // 命中本地缓存同样要保证目录条目存在：历史数据可能「包已落盘但目录写入失败」，
-                // 若这里直接 return，重复点「一键拉取」会一直走缓存、永远修不回市场可见性。
-                upsertCatalogForServer(capCode, version, null, null, null, null, null, null);
+                upsertCatalogForServer(capCode, version, null, null, null, type, null, null, entryId);
                 return Paths.get(existing.getStoragePath());
             }
             byte[] bytes;
@@ -235,7 +277,7 @@ public class PluginService {
             if (bytes == null || bytes.length == 0) {
                 throw new IOException("从源拉取为空: " + url);
             }
-            Path dir = storageRoot().resolve(sanitize(capCode)).resolve(sanitize(version));
+            Path dir = packageDir(type, capCode, version);
             Files.createDirectories(dir);
             String fileName = sanitize(name) + "-" + sanitize(version) + ".tgz";
             Path target = dir.resolve(fileName);
@@ -257,36 +299,51 @@ public class PluginService {
             existing.setUpdateTime(now);
             if (insert) {
                 existing.setCreateTime(now);
-                packageMapper.insert(existing);
+                packageStore.insert(type, existing);
             } else {
-                packageMapper.updateById(existing);
+                packageStore.updateById(type, existing);
             }
-            upsertCatalogForServer(capCode, version, null, null, null, null, null, null);
-            log.info("[Plugin] 回源缓存 capCode={} version={} bytes={} url={}", capCode, version, bytes.length, url);
+            upsertCatalogForServer(capCode, version, null, null, null, type, null, null, entryId);
+            log.info("[Plugin] 回源缓存 capType={} capCode={} version={} bytes={} url={}", type, capCode, version, bytes.length, url);
             return target;
         }
     }
 
-    /** 本地优先；缺失则回源（默认包名取 capCode）。 */
-    public Path ensurePackage(String capCode, String version, String pkg) throws IOException {
-        PluginPackage p = findPackage(capCode, version);
+    /** 本地优先；缺失则回源。 */
+    public Path ensurePackage(String capType, String capCode, String version, String pkg) throws IOException {
+        PluginPackage p = findPackage(capType, capCode, version);
         if (p != null && Files.exists(Paths.get(p.getStoragePath()))) {
             return Paths.get(p.getStoragePath());
         }
-        return pullFromRegistry(capCode, version, pkg, null);
+        return pullFromRegistry(capCode, version, pkg, null, capType, null);
     }
 
-    /** 下载解析：version 为空时取最新版本；本地缺失自动回源。返回落盘文件路径。 */
-    public Path resolveForDownload(String capCode, String version) throws IOException {
+    /**
+     * 访问准入判定（V24）：读取目录条目的 access_rule，按客户端上报上下文匹配。
+     * 规则为空 / 目录条目不存在 → 允许（兼容历史数据与回源拉取场景）。
+     */
+    public boolean isAccessAllowed(String capType, String capCode, ClientAccessContext ctx) {
+        String type = normalizeCapType(capType);
+        QueryWrapper<CatalogEntity> qw = new QueryWrapper<>();
+        qw.eq("cap_code", capCode);
+        CatalogEntity e = catalogStore.selectOne(type, qw);
+        if (e == null) {
+            return true;
+        }
+        return AccessRule.parse(e.getAccessRule()).matches(ctx);
+    }
+
+    /** 下载解析：version 为空时取最新版本；本地缺失自动回源。 */
+    public Path resolveForDownload(String capType, String capCode, String version) throws IOException {
         String ver = version;
         if (ver == null || ver.isEmpty()) {
-            PluginPackage latest = findLatestPackage(capCode);
+            PluginPackage latest = findLatestPackage(capType, capCode);
             if (latest == null) {
                 throw new IOException("未找到可用版本: " + capCode);
             }
             ver = latest.getVersion();
         }
-        return ensurePackage(capCode, ver, capCode);
+        return ensurePackage(capType, capCode, ver, capCode);
     }
 
     private byte[] sha256(byte[] data) throws IOException {
@@ -311,8 +368,14 @@ public class PluginService {
 
     // ===================== 目录管理（管理端） =====================
 
-    /** 管理列表：全状态，可按 install_method / 关键字过滤。 */
+    /** 兼容旧调用：不带能力类型过滤（插件表）。 */
     public List<CatalogVO> listCatalog(String method, String keyword) {
+        return listCatalog(method, keyword, "PLUGIN");
+    }
+
+    /** 管理列表：按 capType 选表（PLUGIN 插件表，SKILL/RECIPE 技能表），全状态。 */
+    public List<CatalogVO> listCatalog(String method, String keyword, String capType) {
+        String type = normalizeCapType(capType);
         QueryWrapper<CatalogEntity> qw = new QueryWrapper<>();
         if (method != null && !method.isEmpty()) {
             qw.eq("install_method", method);
@@ -321,99 +384,100 @@ public class PluginService {
             qw.and(w -> w.like("name", keyword).or().like("cap_code", keyword));
         }
         qw.orderByDesc("update_time");
-        return catalogMapper.selectList(qw).stream().map(CatalogVO::from).collect(Collectors.toList());
+        return catalogStore.selectList(type, qw).stream().map(CatalogVO::from).collect(Collectors.toList());
     }
 
-    /**
-     * 列出某能力码下所有已落盘版本（管控端「历史版本」）。
-     *
-     * <p>分发模型 A：目录表一个 cap_code 只有一行（当前上架版本），包表可有多行；
-     * active 标记哪一行正被目录引用。目录行缺失时全部为 false（可一键切回补建）。
-     */
-    public List<PluginVersionVO> listVersions(String capCode) {
+    /** 列出某能力码下所有已落盘版本（按 capType 选表）。 */
+    public List<PluginVersionVO> listVersions(String capType, String capCode) {
+        String type = normalizeCapType(capType);
         QueryWrapper<PluginPackage> qw = new QueryWrapper<>();
         qw.eq("cap_code", capCode).orderByDesc("id");
-        List<PluginPackage> pkgs = packageMapper.selectList(qw);
+        List<PluginPackage> pkgs = packageStore.selectList(type, qw);
         QueryWrapper<CatalogEntity> cq = new QueryWrapper<>();
         cq.eq("cap_code", capCode);
-        CatalogEntity catalog = catalogMapper.selectOne(cq);
+        CatalogEntity catalog = catalogStore.selectOne(type, cq);
         String activeVersion = catalog == null ? null : catalog.getVersion();
         return pkgs.stream()
                 .map(p -> PluginVersionVO.from(p, p.getVersion() != null && p.getVersion().equals(activeVersion)))
                 .collect(Collectors.toList());
     }
 
-    /**
-     * 把已存储的某个版本设为市场目录当前上架版本（模型 A 的「回滚」）。
-     * 只改 version / 必要时改分发方式，其余运营编辑过的元数据保持不变。
-     */
-    public void switchActiveVersion(String capCode, String version) {
-        PluginPackage pkg = findPackage(capCode, version);
+    /** 把已存储的某个版本设为当前上架版本（按 capType 选表）。 */
+    public void switchActiveVersion(String capType, String capCode, String version) {
+        String type = normalizeCapType(capType);
+        PluginPackage pkg = findPackage(type, capCode, version);
         if (pkg == null || !Files.exists(Paths.get(pkg.getStoragePath()))) {
             throw new IllegalArgumentException("未找到已存储的包: " + capCode + "@" + version);
         }
         QueryWrapper<CatalogEntity> cq = new QueryWrapper<>();
         cq.eq("cap_code", capCode);
-        CatalogEntity e = catalogMapper.selectOne(cq);
+        CatalogEntity e = catalogStore.selectOne(type, cq);
         if (e == null) {
-            // 历史数据可能「包已落盘但目录写入失败」：按 server 分发补建目录行。
-            upsertCatalogForServer(capCode, version, null, null, null, null, null, null);
+            upsertCatalogForServer(capCode, version, null, null, null, type, null, null);
             return;
         }
         e.setVersion(version);
         if (!"server".equals(e.getInstallMethod())) {
-            // 切到本地已存储版本时，目录必须指向管控端存储，否则客户端仍按旧的 git/npm 规格安装。
             e.setInstallMethod("server");
             e.setInstallSpec("");
         }
         e.setUpdateTime(LocalDateTime.now());
-        catalogMapper.updateById(e);
+        catalogStore.updateById(type, e);
         publish(CatalogChangeEvent.UPDATED, e.getCapCode(), e.getCapType(), e.getVersion(), e.getStatus());
     }
 
-    /** 更新目录元数据（仅覆盖非空字段）。 */
+    /** 更新目录元数据（按 capType 选表，仅覆盖非空字段）。 */
     public void updateCatalogInfo(PluginInfoRequest req) {
+        String type = normalizeCapType(req.getCapType());
         CatalogEntity e = null;
         if (req.getId() != null) {
-            e = catalogMapper.selectById(req.getId());
+            e = catalogStore.selectById(type, req.getId());
         } else if (req.getCapCode() != null && req.getVersion() != null) {
             QueryWrapper<CatalogEntity> qw = new QueryWrapper<>();
             qw.eq("cap_code", req.getCapCode()).eq("version", req.getVersion());
-            e = catalogMapper.selectOne(qw);
+            e = catalogStore.selectOne(type, qw);
         }
         if (e == null) {
-            throw new IllegalArgumentException("未找到对应目录条目（请提供 id 或 capCode+version）");
+            throw new IllegalArgumentException("未找到对应目录条目（请提供 id 或 capCode+version，并携带 capType）");
         }
-        // 下架判定用「变更前状态」：只有 1 -> 0 才是真正的下线事件。
+        // 选定表后类型已由 capType 决定；若实体现存类型与之不符，拒绝（防跨类型误写）。
+        if (e.getCapType() != null && !type.equalsIgnoreCase(e.getCapType())) {
+            throw new IllegalArgumentException("能力码 " + e.getCapCode() + " 在" + e.getCapType()
+                    + "表中属于 " + e.getCapType() + "，与请求类型 " + type + " 不符");
+        }
         Integer oldStatus = e.getStatus();
         if (req.getName() != null) e.setName(req.getName());
         if (req.getDescription() != null) e.setDescription(req.getDescription());
         if (req.getAuthor() != null) e.setAuthor(req.getAuthor());
-        if (req.getCapType() != null) e.setCapType(req.getCapType().toUpperCase());
+        if (req.getEntryId() != null) e.setEntryId(req.getEntryId().trim());
+        e.setCapType(type);
         if (req.getTags() != null) e.setTags(req.getTags());
         if (req.getCover() != null) e.setCover(req.getCover());
+        // accessRule：空串=清除条件（不限制），null=不改动。
+        if (req.getAccessRule() != null) e.setAccessRule(req.getAccessRule());
         if (req.getDownloadUrl() != null) e.setDownloadUrl(req.getDownloadUrl());
         if (req.getInstallSpec() != null) e.setInstallSpec(req.getInstallSpec());
         if (req.getInstallMethod() != null) e.setInstallMethod(req.getInstallMethod());
         if (req.getStatus() != null) e.setStatus(req.getStatus());
         if (req.getVersion() != null) e.setVersion(req.getVersion());
         e.setUpdateTime(LocalDateTime.now());
-        catalogMapper.updateById(e);
+        catalogStore.updateById(type, e);
         boolean offline = Integer.valueOf(1).equals(oldStatus) && Integer.valueOf(0).equals(e.getStatus());
         publish(offline ? CatalogChangeEvent.OFFLINE : CatalogChangeEvent.UPDATED,
                 e.getCapCode(), e.getCapType(), e.getVersion(), e.getStatus());
     }
 
-    /** 删除目录条目及其所有版本包（文件 + 元数据）。 */
-    public void deleteCatalog(Long id) {
-        CatalogEntity e = catalogMapper.selectById(id);
+    /** 删除目录条目及其所有版本包（按 capType 选表）。 */
+    public void deleteCatalog(String capType, Long id) {
+        String type = normalizeCapType(capType);
+        CatalogEntity e = catalogStore.selectById(type, id);
         if (e == null) {
             throw new IllegalArgumentException("未找到目录条目 id=" + id);
         }
         String capCode = e.getCapCode();
         QueryWrapper<PluginPackage> qw = new QueryWrapper<>();
         qw.eq("cap_code", capCode);
-        List<PluginPackage> pkgs = packageMapper.selectList(qw);
+        List<PluginPackage> pkgs = packageStore.selectList(type, qw);
         List<String> failed = new ArrayList<>();
         for (PluginPackage p : pkgs) {
             try {
@@ -423,9 +487,9 @@ public class PluginService {
             }
         }
         if (!pkgs.isEmpty()) {
-            packageMapper.delete(qw);
+            packageStore.delete(type, qw);
         }
-        catalogMapper.deleteById(id);
+        catalogStore.deleteById(type, id);
         publish(CatalogChangeEvent.OFFLINE, e.getCapCode(), e.getCapType(), e.getVersion(), 0);
         if (!failed.isEmpty()) {
             log.warn("[Plugin] 删除目录 {} 时部分文件清理失败: {}", capCode, failed);

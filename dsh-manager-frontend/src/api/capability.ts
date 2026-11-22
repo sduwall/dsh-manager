@@ -209,6 +209,8 @@ export interface ClientUsageItem {
   /** 上报该快照的用户 ID / 名称；旧版后端未返回时同样回退 */
   userId?: string | null
   userName?: string | null
+  /** 客户端 MAC 地址（辅助信息，可能为空） */
+  clientMac?: string | null
   isUsed: number
   isCalled: number
   lastActiveTime: string | null
@@ -218,6 +220,8 @@ export interface ClientUsageItem {
 export interface ClientSummary {
   /** 客户端标识：优先物理网卡 MAC，取不到时回退持久化设备 ID */
   clientId: string
+  /** 客户端 MAC 地址（仅辅助展示，不参与分组唯一键） */
+  clientMac?: string | null
   clientIp: string | null
   /** dsh 环境 / Profile 名；空串为「未指定」（旧客户端或未带环境的埋点） */
   profile: string | null
