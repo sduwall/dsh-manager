@@ -208,11 +208,19 @@ onMounted(async () => {
         >
           <el-table-column prop="clientId" label="客户端 ID" min-width="200" />
           <el-table-column prop="clientIp" label="IP" min-width="130" />
-          <el-table-column label="环境" min-width="110">
+          <!-- 环境可能是 profile@工作台码 的长组合值：加宽列、允许换行，悬浮再给完整值 -->
+          <el-table-column label="环境" min-width="160">
             <template #default="{ row }">
-              <el-tag :type="row.profile?.trim() ? 'primary' : 'info'" size="small" effect="plain">
-                {{ profileLabel(row) }}
-              </el-tag>
+              <el-tooltip :content="profileLabel(row)" placement="top" :disabled="!row.profile?.trim()">
+                <el-tag
+                  class="env-tag"
+                  :type="row.profile?.trim() ? 'primary' : 'info'"
+                  size="small"
+                  effect="plain"
+                >
+                  {{ profileLabel(row) }}
+                </el-tag>
+              </el-tooltip>
             </template>
           </el-table-column>
           <el-table-column label="用户" min-width="150">
@@ -265,11 +273,22 @@ onMounted(async () => {
             <template #default="{ row }">{{ row.capVersion || '—' }}</template>
           </el-table-column>
           <!-- 逐行带出快照所属环境与上报用户，便于多客户端信息区分 -->
-          <el-table-column label="环境" width="96">
+          <el-table-column label="环境" min-width="140">
             <template #default="{ row }">
-              <el-tag :type="usageContext(row).profile?.trim() ? 'primary' : 'info'" size="small" effect="plain">
-                {{ profileLabel(usageContext(row)) }}
-              </el-tag>
+              <el-tooltip
+                :content="profileLabel(usageContext(row))"
+                placement="top"
+                :disabled="!usageContext(row).profile?.trim()"
+              >
+                <el-tag
+                  class="env-tag"
+                  :type="usageContext(row).profile?.trim() ? 'primary' : 'info'"
+                  size="small"
+                  effect="plain"
+                >
+                  {{ profileLabel(usageContext(row)) }}
+                </el-tag>
+              </el-tooltip>
             </template>
           </el-table-column>
           <el-table-column label="用户" min-width="140">
@@ -393,6 +412,22 @@ onMounted(async () => {
   line-height: 1.45;
   white-space: normal;
   word-break: break-all;
+}
+/* 环境可能是 profile@工作台码 的长组合值：覆盖 el-tag 默认的 nowrap，完整展示。 */
+.env-tag {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  padding: 3px 8px;
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.35;
+  text-align: left;
+}
+.env-tag :deep(.el-tag__content) {
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.35;
 }
 /* 长标识（客户端 ID / 用户名）允许换行，不被省略号硬截断 */
 .cell-wrap {
