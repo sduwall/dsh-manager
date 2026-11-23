@@ -691,7 +691,7 @@ CREATE TABLE IF NOT EXISTS `tbl_workspace` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端工作台目录（管控端维护，客户端只读上架项）';
 
 -- ---------------------------------------------------------------------
--- tbl_plugin_setting（插件分发设置：源 registry 基址 / 本地存储根目录）
+-- tbl_plugin_setting（插件/技能分发设置：源 registry 基址 / 本地存储根目录）
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_plugin_setting` (
   `setting_key` varchar(64) NOT NULL COMMENT '设置键',
@@ -700,7 +700,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_setting` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`setting_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件分发设置（源地址/存储路径）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件/技能分发设置（源地址/存储路径）';
 
 -- ---------------------------------------------------------------------
 -- tbl_plugin_package（插件包本地存储元数据：落盘路径 + SHA-256）

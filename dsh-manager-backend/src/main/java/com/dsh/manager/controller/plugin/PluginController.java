@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 插件分发中枢接口（受 {@code AuthFilter} 保护，共享 Token）。
+ * 插件/技能分发中枢接口（受 {@code AuthFilter} 保护，共享 Token）。
  *
  * <p>路径前缀 {@code /api/v1/plugin}。端点：
  * <ul>
@@ -200,11 +200,11 @@ public class PluginController {
     public ApiResult<?> saveSetting(@RequestBody PluginSettingRequest req) {
         if (req.getSourceBaseUrl() != null && !req.getSourceBaseUrl().isEmpty()) {
             settingService.save(PluginSettingService.KEY_SOURCE_BASE_URL, req.getSourceBaseUrl(),
-                    "插件源 registry 基址（npm registry 风格取包）");
+                    "插件/技能共用的源 registry 基址（npm registry 风格取包）");
         }
         if (req.getStoragePath() != null && !req.getStoragePath().isEmpty()) {
             settingService.save(PluginSettingService.KEY_STORAGE_PATH, req.getStoragePath(),
-                    "插件本地存储根目录");
+                    "插件/技能共用的本地存储根目录（按 capType 分层）");
         }
         return ApiResult.success(settingService.getSettings());
     }

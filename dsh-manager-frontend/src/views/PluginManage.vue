@@ -54,13 +54,13 @@ onMounted(() => {
     </el-tab-pane>
     <el-tab-pane label="分发设置">
       <el-form :model="setting" label-width="140px" style="max-width: 640px" v-loading="settingLoading">
-        <el-form-item label="插件源地址">
+        <el-form-item label="插件/技能源地址">
           <el-input v-model="setting.sourceBaseUrl" placeholder="如 https://registry.npmjs.org" />
-          <div class="hint">npm registry 基址，拉取/回源按 {base}/{包}/-/{包}-{版本}.tgz 取包</div>
+          <div class="hint">npm registry 基址，插件与技能共用；拉取/回源按 {base}/{包}/-/{包}-{版本}.tgz 取包</div>
         </el-form-item>
         <el-form-item label="本地存储路径">
           <el-input v-model="setting.storagePath" placeholder="如 ./data/plugins" />
-          <div class="hint">管控端存放插件 .tgz 的根目录（相对或绝对路径）</div>
+          <div class="hint">管控端存放插件/技能 .tgz 的根目录（相对或绝对路径，内部按 PLUGIN/SKILL/RECIPE 子目录分层）</div>
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="saveSetting">保存设置</el-button>

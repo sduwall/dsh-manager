@@ -13,10 +13,12 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 插件分发设置：内存缓存 + DB 落库。读写低频（管理动作），性能无碍。
+ * 插件/技能分发设置：内存缓存 + DB 落库。读写低频（管理动作），性能无碍。
  *
- * <p>键：{@code plugin.source-base-url}（默认 npm registry 基址）、
- * {@code plugin.storage-path}（默认 ./data/plugins）。未命中 DB 时回退到内置默认值。
+ * <p>键：{@code plugin.source-base-url}（插件与技能共用的源 registry 基址，默认 npm registry）、
+ * {@code plugin.storage-path}（插件与技能共用的本地存储根目录，默认 ./data/plugins，
+ * 内部按 capType 分层）。未命中 DB 时回退到内置默认值。
+ * 键名保留 {@code plugin.*} 前缀以兼容存量数据，不代表仅服务于插件。
  */
 @Slf4j
 @Service
