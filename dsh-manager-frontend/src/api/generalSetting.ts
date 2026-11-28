@@ -106,6 +106,16 @@ export const AUTH_PERMIT_PATHS_KEY = 'authPermitAllPaths'
 /** 放行清单所在块的块名（tbl_dict.dict_type_name），用于默认展开与缺失提示。 */
 export const SECURITY_BLOCK_TITLE = '鉴权与安全'
 
+/**
+ * 反馈截图附件存储根目录的配置项 code（tbl_dict.dict_type_code）。
+ * 后端 FeedbackAttachmentService 每次读写都实时读这一项，改完即时生效、无需重启；
+ * 多集群通过 Redis 广播 + 版本探测收敛到同一个值。
+ */
+export const FEEDBACK_ATTACHMENT_DIR_KEY = 'feedbackAttachmentDir'
+
+/** 附件存储路径所在块的块名（tbl_dict.dict_type_name）。 */
+export const FEEDBACK_BLOCK_TITLE = '意见反馈'
+
 const HOME_OPTIONS: Array<{ label: string; value: string }> = [
   { label: '实时在线监控', value: '/online' },
   { label: '版本分布统计', value: '/stats/version' },
@@ -151,6 +161,13 @@ export const GENERAL_SCHEMA: Record<string, DictSchema> = {
     hint: '逗号 / 分号 / 换行分隔的 Ant 路径（支持 **）；留空 = 所有接口都需登录；'
       + '保存后各节点即时生效、无需重启。禁止 /** 全局通配；'
       + '移除注册接口会导致无法自助注册，请勿放行用户/角色/权限管理接口。',
+  },
+  [FEEDBACK_ATTACHMENT_DIR_KEY]: {
+    label: '反馈截图存储路径', valueType: 'text',
+    hint: '意见反馈截图的存放根目录；改完即时生效、无需重启，各节点自动收敛。'
+      + '相对路径基于后端进程工作目录（单实例适用）；'
+      + '多集群部署请填共享存储的绝对路径（如 /mnt/shared/feedback-attachments），否则各节点附件互不可见。'
+      + '切换目录只影响之后的上传，旧附件需先迁移文件再切换。',
   },
 }
 

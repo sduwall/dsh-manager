@@ -320,6 +320,9 @@ export interface FeedbackPayload {
   rating: number
   content?: string
   issueTypes?: FeedbackIssueType[]
+  feedbackType?: string
+  severity?: string
+  modulePath?: string
   contact?: string
   clientVersion?: string
   source?: 'WEB' | 'CLIENT'
@@ -344,6 +347,29 @@ export interface FeedbackSubmitResult {
   createTime?: string
 }
 
+/** 反馈截图附件（文件落磁盘，url 为带鉴权的下载接口） */
+export interface FeedbackAttachment {
+  id: number
+  feedbackId: number
+  fileName: string
+  contentType?: string
+  fileSize?: number
+  url: string
+  createTime?: string
+}
+
+/** 反馈对话流消息：USER 追评 / ADMIN 回复 / SYSTEM 状态轨迹 */
+export interface FeedbackReply {
+  id: number
+  feedbackId: number
+  senderType: 'USER' | 'ADMIN' | 'SYSTEM'
+  senderName?: string
+  content: string
+  /** 当前查看者是否为发送方（客户端据此决定气泡左右） */
+  mine: boolean
+  createTime?: string
+}
+
 export interface FeedbackItem {
   id: number
   rating: number
@@ -351,6 +377,16 @@ export interface FeedbackItem {
   content?: string
   issueTypes?: string[]
   issueTypeLabels?: string
+  /** 反馈类型 code / 文案 */
+  feedbackType?: string
+  feedbackTypeLabel?: string
+  /** 严重程度 code / 文案 */
+  severity?: string
+  severityLabel?: string
+  /** 模块 / 页面定位 */
+  modulePath?: string
+  /** 截图附件（详情返回） */
+  attachments?: FeedbackAttachment[]
   contact?: string
   clientVersion?: string
   source?: string
@@ -362,6 +398,10 @@ export interface FeedbackItem {
   tenantId?: string
   status?: string
   statusLabel?: string
+  /** 回复条数（列表页由服务端批量聚合） */
+  replyCount?: number
+  /** 对话流（仅详情返回） */
+  replies?: FeedbackReply[]
   createTime?: string
   updateTime?: string
 }
@@ -370,14 +410,99 @@ export interface FeedbackQueryParams {
   page?: number
   size?: number
   rating?: number
+  minRating?: number
+  maxRating?: number
   status?: string
+  statuses?: string[]
   source?: string
   /** 问题类型筛选（单选） */
   issueType?: string
-  /** 关键词：意见内容 / 联系方式 / 用户名 */
+  /** 反馈类型筛选 */
+  feedbackType?: string
+  /** 严重程度筛选 */
+  severity?: string
+  /** 模块 / 页面定位筛选（模糊） */
+  modulePath?: string
+  /** 关键词：意见内容 / 联系方式 / 用户名 / 回复内容 */
   keyword?: string
+  /** 提交人 */
+  userId?: string
+  userName?: string
+  department?: string
+  tenantId?: string
+  /** 客户端 */
+  clientVersion?: string
+  ip?: string
+  /** 提交时间 */
   startTime?: string
   endTime?: string
+  /** 更新时间 */
+  updateStartTime?: string
+  updateEndTime?: string
+  /** 回复时间 */
+  replyStartTime?: string
+  replyEndTime?: string
+  /** 有无回复 */
+  hasReply?: boolean
+  /** 回复人 */
+  replyUserId?: string
+  /** 回复内容关键词 */
+  replyKeyword?: string
+  /** 对话消息类型（回复流水用） */
+  senderType?: 'USER' | 'ADMIN' | 'SYSTEM'
+  /** 排序 */
+  orderBy?: 'createTime' | 'updateTime' | 'rating'
+  orderDirection?: 'asc' | 'desc'
+}
+
+/** 回复流水行：一条对话消息 + 所属反馈摘要 */
+export interface FeedbackReplyRow {
+  id: number
+  feedbackId: number
+  senderType: 'USER' | 'ADMIN' | 'SYSTEM'
+  senderId?: string
+  senderName?: string
+  content: string
+  createTime?: string
+  rating?: number
+  status?: string
+  statusLabel?: string
+  userId?: string
+  userName?: string
+  feedbackContent?: string
+  source?: string
+}
+
+/** 用户聚合行（用户会话页左侧） */
+export interface FeedbackUserAgg {
+  userId: string
+  userName?: string
+  department?: string
+  tenantId?: string
+  feedbackCount: number
+  replyCount: number
+  lastTime?: string
+}
+
+/** 用户会话时间线消息（跨反馈合并） */
+export interface FeedbackTimelineMessage {
+  /** FEEDBACK 原始反馈 / REPLY 对话消息 */
+  kind: 'FEEDBACK' | 'REPLY'
+  /** FEEDBACK=反馈ID，REPLY=回复ID */
+  id: number
+  feedbackId: number
+  senderType: 'USER' | 'ADMIN' | 'SYSTEM'
+  senderName?: string
+  content: string
+  createTime?: string
+  rating?: number
+  status?: string
+  statusLabel?: string
+  source?: string
+  feedbackTypeLabel?: string
+  severityLabel?: string
+  modulePath?: string
+  attachments?: FeedbackAttachment[]
 }
 
 /** 反馈统计概览（统计范围与列表筛选一致） */

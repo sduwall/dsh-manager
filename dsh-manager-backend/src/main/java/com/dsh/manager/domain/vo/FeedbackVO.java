@@ -29,6 +29,24 @@ public class FeedbackVO {
     /** 问题类型中文名（便于列表直接展示） */
     private String issueTypeLabels;
 
+    /** 反馈类型 code（ISSUE/SUGGESTION/EXPERIENCE/OTHER） */
+    private String feedbackType;
+
+    /** 反馈类型文案（问题反馈/功能建议/体验优化/其他） */
+    private String feedbackTypeLabel;
+
+    /** 严重程度 code（MINOR/NORMAL/MAJOR/BLOCKER） */
+    private String severity;
+
+    /** 严重程度文案（轻微/一般/严重/阻塞） */
+    private String severityLabel;
+
+    /** 模块/页面定位 */
+    private String modulePath;
+
+    /** 截图附件（仅详情接口返回；列表为 null） */
+    private java.util.List<FeedbackAttachmentVO> attachments;
+
     /** 联系方式 */
     private String contact;
 
@@ -61,6 +79,12 @@ public class FeedbackVO {
 
     /** 处理状态文案（待处理/处理中/已处理） */
     private String statusLabel;
+
+    /** 回复条数（列表页展示，避免 N+1 查询） */
+    private int replyCount;
+
+    /** 对话流（仅详情接口返回；列表为 null） */
+    private List<FeedbackReplyVO> replies;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
     private LocalDateTime createTime;

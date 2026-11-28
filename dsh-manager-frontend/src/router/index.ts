@@ -132,6 +132,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '用户反馈' },
       },
       {
+        path: 'feedback/conversations',
+        name: 'feedback-conversations',
+        component: lazy(() => import('@/views/FeedbackConversations.vue')),
+        meta: { title: '反馈会话', permission: 'feedback:manage' },
+      },
+      {
         path: 'feedback/:id',
         name: 'feedback-detail',
         component: lazy(() => import('@/views/FeedbackDetail.vue')),

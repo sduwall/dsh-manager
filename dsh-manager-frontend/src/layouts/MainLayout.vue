@@ -10,6 +10,7 @@ import {
   DataLine,
   UserFilled,
   ChatDotRound,
+  ChatLineRound,
   Promotion,
   Switch,
   Timer,
@@ -72,6 +73,7 @@ const allGroups: MenuGroup[] = [
     key: 'operation', title: '用户运营', icon: markRaw(ChatDotRound),
     entries: [
       { path: '/feedback', label: '用户反馈', icon: markRaw(ChatDotRound), alias: ['/feedback/'] },
+      { path: '/feedback/conversations', label: '反馈会话', icon: markRaw(ChatLineRound), permission: 'feedback:manage' },
     ],
   },
   {

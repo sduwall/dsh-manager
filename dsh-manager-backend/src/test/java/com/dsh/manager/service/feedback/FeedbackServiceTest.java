@@ -7,7 +7,9 @@ import com.dsh.manager.domain.entity.Feedback;
 import com.dsh.manager.domain.vo.FeedbackSubmitVO;
 import com.dsh.manager.exception.BizException;
 import com.dsh.manager.exception.ParamValidateException;
+import com.dsh.manager.repository.FeedbackAttachmentMapper;
 import com.dsh.manager.repository.FeedbackMapper;
+import com.dsh.manager.repository.FeedbackReplyMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,11 +38,17 @@ class FeedbackServiceTest {
     @Mock
     private FeedbackMapper mapper;
 
+    @Mock
+    private FeedbackReplyMapper replyMapper;
+
+    @Mock
+    private FeedbackAttachmentMapper attachmentMapper;
+
     private FeedbackService service;
 
     @BeforeEach
     void setUp() {
-        service = new FeedbackService(mapper, new FeedbackProperties());
+        service = new FeedbackService(mapper, new FeedbackProperties(), replyMapper, attachmentMapper);
     }
 
     private FeedbackSubmitRequest request(Integer rating, String content, List<String> issueTypes) {
@@ -78,6 +86,49 @@ class FeedbackServiceTest {
         assertThat(saved.getIp()).isEqualTo("10.1.2.3");
         assertThat(saved.getStatus()).isEqualTo("PENDING");
         assertThat(saved.getFingerprint()).isEqualTo("fp-20260901-001");
+    }
+
+    @Test
+    void submit_带反馈类型严重程度模块定位_正确落库() {
+        when(mapper.selectByFingerprint(anyString())).thenReturn(null);
+        doAnswer(invocation -> {
+            Feedback entity = invocation.getArgument(0);
+            entity.setId(12L);
+            return 1;
+        }).when(mapper).insertFeedback(any());
+
+        FeedbackSubmitRequest req = request(2, "登录后白屏", List.of("FUNCTION_ERROR"));
+        req.setFeedbackType("ISSUE");
+        req.setSeverity("MAJOR");
+        req.setModulePath("工作台 / 会话页");
+        service.submit(req, "10.1.2.3");
+
+        ArgumentCaptor<Feedback> captor = ArgumentCaptor.forClass(Feedback.class);
+        verify(mapper).insertFeedback(captor.capture());
+        Feedback saved = captor.getValue();
+        assertThat(saved.getFeedbackType()).isEqualTo("ISSUE");
+        assertThat(saved.getSeverity()).isEqualTo("MAJOR");
+        assertThat(saved.getModulePath()).isEqualTo("工作台 / 会话页");
+    }
+
+    @Test
+    void submit_非法反馈类型与严重程度_按未选处理不拒绝提交() {
+        when(mapper.selectByFingerprint(anyString())).thenReturn(null);
+        doAnswer(invocation -> {
+            Feedback entity = invocation.getArgument(0);
+            entity.setId(13L);
+            return 1;
+        }).when(mapper).insertFeedback(any());
+
+        FeedbackSubmitRequest req = request(5, "建议", List.of());
+        req.setFeedbackType("UNKNOWN_TYPE");
+        req.setSeverity("CATASTROPHIC");
+        service.submit(req, "10.1.2.3");
+
+        ArgumentCaptor<Feedback> captor = ArgumentCaptor.forClass(Feedback.class);
+        verify(mapper).insertFeedback(captor.capture());
+        assertThat(captor.getValue().getFeedbackType()).isNull();
+        assertThat(captor.getValue().getSeverity()).isNull();
     }
 
     @Test
@@ -205,14 +256,14 @@ class FeedbackServiceTest {
     void list_隔离条件透传到mapper() {
         FeedbackQueryCondition cond = new FeedbackQueryCondition();
         cond.setOwnerSub("u-normal-001");
-        when(mapper.selectFeedbackPage(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+        when(mapper.selectFeedbackPage(any(), any(), org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of());
-        when(mapper.countFeedback(any(), any(), any())).thenReturn(0L);
+        when(mapper.countFeedback(any(), any())).thenReturn(0L);
 
         service.list(cond);
 
         ArgumentCaptor<FeedbackQueryCondition> captor = ArgumentCaptor.forClass(FeedbackQueryCondition.class);
-        verify(mapper).selectFeedbackPage(captor.capture(), any(), any(),
+        verify(mapper).selectFeedbackPage(captor.capture(), any(),
                 org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
         assertThat(captor.getValue().getOwnerSub()).isEqualTo("u-normal-001");
     }

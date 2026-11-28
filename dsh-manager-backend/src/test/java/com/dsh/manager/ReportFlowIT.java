@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.context.jdbc.SqlConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -30,7 +31,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Sql(scripts = {
         "classpath:db/V1__create_client_session_report.sql",
         "classpath:db/V2__create_client_session_report_log.sql"
-})
+},
+// 显式指定 UTF-8：@Sql 的 encoding 为空时用「平台编码」，Windows 上是 GBK，
+// 会把 UTF-8 脚本里的中文按 GBK 解码后写入库（数据变乱码、断言失败）。
+        config = @SqlConfig(encoding = "UTF-8"))
 class ReportFlowIT {
 
     /** 共享鉴权 Token（与 application-it.yml 中 security.auth.token 一致） */

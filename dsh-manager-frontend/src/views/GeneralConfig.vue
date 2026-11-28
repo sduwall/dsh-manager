@@ -16,6 +16,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   AUTH_PERMIT_PATHS_KEY,
   DEFAULT_GENERAL_SETTING,
+  FEEDBACK_ATTACHMENT_DIR_KEY,
   GENERAL_SCHEMA,
   MAX_DICT_VALUE_LENGTH,
   SECURITY_BLOCK_TITLE,
@@ -239,9 +240,21 @@ function validate(payload: Record<string, string>): string | null {
   for (const [key, v] of Object.entries(payload)) {
     const schema = schemaFor(key)
     // 放行清单允许留空（= 零豁免、所有接口都需登录），后端 AuthPermitPaths.validate 同样放行空值
-    if (v === '' && key !== AUTH_PERMIT_PATHS_KEY) return `${schema.label} 不能为空`
+    if (v === '' && key !== AUTH_PERMIT_PATHS_KEY && key !== FEEDBACK_ATTACHMENT_DIR_KEY) {
+      return `${schema.label} 不能为空`
+    }
     if (v.length > MAX_DICT_VALUE_LENGTH) {
       return `${schema.label} 的配置值不能超过 ${MAX_DICT_VALUE_LENGTH} 个字符（dict_value varchar(100)）`
+    }
+    if (key === FEEDBACK_ATTACHMENT_DIR_KEY && v !== '') {
+      // 与后端 validateFeedbackAttachmentDir 保持一致：拦住 .. 路径穿越与连续分隔符
+      const normalized = v.replace(/\\/g, '/')
+      if (normalized.includes('../') || normalized.endsWith('..') || normalized.includes('/../')) {
+        return `${schema.label} 不能包含 .. 路径穿越片段`
+      }
+      if (normalized.includes('//')) {
+        return `${schema.label} 不能包含连续分隔符`
+      }
     }
     if (key === AUTH_PERMIT_PATHS_KEY) {
       // 与后端 AuthPermitPaths 的校验规则保持一致，提前拦住 /** 这类会让全站裸奔的误配

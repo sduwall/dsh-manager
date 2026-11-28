@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.context.jdbc.SqlConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -35,7 +36,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Sql(scripts = {
         "classpath:db/V9__create_capability.sql",
         "classpath:db/V10__init_capability_sample.sql"
-}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS,
+        // 显式指定 UTF-8：@Sql 的 encoding 为空时用「平台编码」，Windows 上是 GBK，
+        // 会把 UTF-8 脚本里的中文按 GBK 解码后写入库（样本数据变乱码、断言失败）。
+        config = @SqlConfig(encoding = "UTF-8"))
 class CapabilityModuleIT {
 
     private static final String TOKEN = ItOidcTestSupport.IT_TOKEN;

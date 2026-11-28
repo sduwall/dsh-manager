@@ -12,6 +12,7 @@ import com.dsh.manager.repository.DictHisMapper;
 import com.dsh.manager.repository.DictMapper;
 import com.dsh.manager.repository.DictVersionMapper;
 import com.dsh.manager.service.auth.AuthPermitPaths;
+import com.dsh.manager.service.feedback.FeedbackAttachmentSettings;
 import com.dsh.manager.service.push.CentrifugoSettings;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -154,6 +155,7 @@ public class GeneralSettingService {
         // 4) 必需配置行缺行自愈（存量库没跑增量脚本时，管控台也要能看到、能改这一项）
         ensurePermitPathsSetting();
         ensureCentrifugoSettings();
+        ensureFeedbackAttachmentSetting();
     }
 
     /**
@@ -189,6 +191,20 @@ public class GeneralSettingService {
             refreshFull();
             redis.publishVersion(snapshot.version);
             log.info("[GeneralSetting] 已自动补齐实时推送密钥配置项, version={}", snapshot.version);
+        }
+    }
+
+    /**
+     * 反馈截图附件存储根目录缺行自愈：初始值为默认本地目录，
+     * 运营在管控端改成共享存储绝对路径后无需重启即可生效。已有值一律不覆盖。
+     */
+    private void ensureFeedbackAttachmentSetting() {
+        if (seedMissing(FeedbackAttachmentSettings.SETTING_KEY,
+                FeedbackAttachmentSettings.DEFAULT_VALUE,
+                FeedbackAttachmentSettings.BLOCK)) {
+            refreshFull();
+            redis.publishVersion(snapshot.version);
+            log.info("[GeneralSetting] 已自动补齐反馈附件存储路径配置项, version={}", snapshot.version);
         }
     }
 
@@ -390,6 +406,7 @@ public class GeneralSettingService {
                 AuthPermitPaths.validate(v);
             }
             validateCentrifugoValue(code, v);
+            validateFeedbackAttachmentDir(code, v);
             normalized.put(code, v);
         }
 
@@ -426,6 +443,30 @@ public class GeneralSettingService {
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException(code + " 必须是 Unix 秒时间戳（非负整数）");
             }
+        }
+    }
+
+    /**
+     * 反馈附件存储根目录校验：只接受「单层相对路径」或「绝对路径」。
+     *
+     * <p>拒绝 {@code ../} 路径穿越片段——否则运营误配一次就可能把上传的附件
+     * 写到后端进程工作目录之外的系统位置。校验只拦穿越与空片段，
+     * 不限制绝对路径（多集群挂共享存储正是要用绝对路径）。
+     */
+    private static void validateFeedbackAttachmentDir(String code, String value) {
+        if (!FeedbackAttachmentSettings.SETTING_KEY.equals(code)) {
+            return;
+        }
+        if (!StringUtils.hasText(value)) {
+            return;
+        }
+        String normalized = value.replace('\\', '/');
+        if (normalized.contains("../") || normalized.endsWith("..")
+                || normalized.startsWith("/../") || normalized.contains("/../")) {
+            throw new IllegalArgumentException("附件存储路径不能包含 .. 路径穿越片段");
+        }
+        if (normalized.contains("//")) {
+            throw new IllegalArgumentException("附件存储路径不能包含连续分隔符");
         }
     }
 

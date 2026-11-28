@@ -37,7 +37,9 @@ public class ItOidcTestSupport {
             Permission.USER_LIST, Permission.USER_READ_ANY, Permission.USER_UPDATE_ANY,
             Permission.USER_DELETE, Permission.ROLE_LIST, Permission.ROLE_MANAGE,
             Permission.PERMISSION_LIST, Permission.PERMISSION_MANAGE,
-            Permission.FEEDBACK_MANAGE);
+            Permission.FEEDBACK_MANAGE,
+            // 发版记录管理：SettingsModuleIT 的 release/create 需该权限，缺了会 40301
+            Permission.RELEASE_RECORD_MANAGE);
 
     @Bean
     @Primary

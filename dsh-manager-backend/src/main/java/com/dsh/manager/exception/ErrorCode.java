@@ -32,6 +32,7 @@ public enum ErrorCode {
     MODEL_NOT_FOUND(40402, "模型不存在"),
     RELEASE_NOT_FOUND(40403, "版本不存在"),
     FEEDBACK_NOT_FOUND(40404, "反馈不存在"),
+    FEEDBACK_ATTACHMENT_NOT_FOUND(40408, "反馈附件不存在"),
     VERSION_ALREADY_EXISTS(40901, "版本号已存在"),
     TOO_MANY_REQUESTS(42901, "提交过于频繁"),
     INTERNAL_ERROR(50001, "服务内部错误"),

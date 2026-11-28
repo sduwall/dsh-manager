@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.FeedbackAttachmentMapper">
+
+    <sql id="attachmentColumns">
+        id, feedback_id, user_id, file_name, storage_path, content_type, file_size, create_time
+    </sql>
+
+    <select id="selectByFeedbackIds" resultType="com.dsh.manager.domain.entity.FeedbackAttachment">
+        SELECT <include refid="attachmentColumns"/>
+        FROM tbl_feedback_attachment
+        WHERE feedback_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY feedback_id ASC, id ASC
+    </select>
+
+    <select id="selectByFeedbackId" resultType="com.dsh.manager.domain.entity.FeedbackAttachment">
+        SELECT <include refid="attachmentColumns"/>
+        FROM tbl_feedback_attachment
+        WHERE feedback_id = #{feedbackId}
+        ORDER BY id ASC
+    </select>
+
+    <select id="countByFeedbackIds" resultType="java.util.Map">
+        SELECT feedback_id AS feedbackId, COUNT(*) AS cnt
+        FROM tbl_feedback_attachment
+        WHERE feedback_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY feedback_id
+    </select>
+
+</mapper>

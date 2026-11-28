@@ -6,6 +6,7 @@ import com.dsh.manager.domain.dto.FeedbackSubmitRequest;
 import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.auth.OidcPrincipal;
 import com.dsh.manager.service.auth.Permission;
+import com.dsh.manager.service.feedback.FeedbackAttachmentService;
 import com.dsh.manager.service.feedback.FeedbackService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,8 @@ class FeedbackControllerPermissionTest {
     @Mock
     private FeedbackService feedbackService;
     @Mock
+    private FeedbackAttachmentService feedbackAttachmentService;
+    @Mock
     private AccessGuard accessGuard;
 
     private FeedbackController controller;
@@ -57,18 +60,37 @@ class FeedbackControllerPermissionTest {
 
     @BeforeEach
     void setUp() {
-        controller = new FeedbackController(feedbackService, accessGuard);
+        controller = new FeedbackController(feedbackService, feedbackAttachmentService, accessGuard);
     }
 
-    // ---------- 提交 / 流转：必须 feedback:manage ----------
+    // ---------- 提交：任意登录用户可提交；流转/回复：必须 feedback:manage ----------
 
     @Test
-    void submit_校验反馈管理权限() {
+    void submit_普通用户可提交且来源强制为客户端() {
+        when(accessGuard.current()).thenReturn(normalUser());
+        when(accessGuard.isConsoleClient(any())).thenReturn(false);
         FeedbackSubmitRequest req = new FeedbackSubmitRequest();
         req.setRating(5);
+        req.setSource("WEB"); // 客户端伪造来源应被覆盖
+
         controller.submit(req, (HttpServletRequest) null);
 
-        verify(accessGuard).require(Permission.FEEDBACK_MANAGE);
+        verify(accessGuard, never()).require(any());
+        assertThat(req.getSource()).isEqualTo("CLIENT");
+        verify(feedbackService).submit(any(), isNull());
+    }
+
+    @Test
+    void submit_管控端来源为WEB() {
+        when(accessGuard.current()).thenReturn(manager());
+        when(accessGuard.isConsoleClient(any())).thenReturn(true);
+        FeedbackSubmitRequest req = new FeedbackSubmitRequest();
+        req.setRating(5);
+        req.setSource("CLIENT");
+
+        controller.submit(req, (HttpServletRequest) null);
+
+        assertThat(req.getSource()).isEqualTo("WEB");
         verify(feedbackService).submit(any(), isNull());
     }
 
@@ -149,6 +171,32 @@ class FeedbackControllerPermissionTest {
         controller.detail(7L);
 
         verify(feedbackService).detail(eq(7L), isNull());
+    }
+
+    @Test
+    void reply_校验反馈管理权限() {
+        when(accessGuard.require(Permission.FEEDBACK_MANAGE)).thenReturn(manager());
+        com.dsh.manager.domain.dto.FeedbackReplyRequest req =
+                new com.dsh.manager.domain.dto.FeedbackReplyRequest();
+        req.setContent("已处理");
+
+        controller.reply(7L, req);
+
+        verify(accessGuard).require(Permission.FEEDBACK_MANAGE);
+        verify(feedbackService).replyByAdmin(7L, "已处理", "u-admin-001", "管理员");
+    }
+
+    @Test
+    void followup_普通用户用自己sub追评() {
+        when(accessGuard.current()).thenReturn(normalUser());
+        com.dsh.manager.domain.dto.FeedbackReplyRequest req =
+                new com.dsh.manager.domain.dto.FeedbackReplyRequest();
+        req.setContent("再补充一点");
+
+        controller.followup(7L, req);
+
+        verify(accessGuard, never()).require(any());
+        verify(feedbackService).replyByUser(7L, "再补充一点", USER_SUB, "张三");
     }
 
     @Test

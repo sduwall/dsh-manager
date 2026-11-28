@@ -71,6 +71,7 @@ CREATE TABLE tbl_plugin_install_log (
   install_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   uninstall_time DATETIME    DEFAULT NULL,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  stat_date DATE GENERATED ALWAYS AS (DATE(install_time)) STORED,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
   KEY idx_tenant_id  (tenant_id),
@@ -79,7 +80,8 @@ CREATE TABLE tbl_plugin_install_log (
   -- 时间范围驱动（趋势 / 概览 / 成功率）：裸列范围扫描，禁止在 SQL 里对 install_time 套 DATE()
   KEY idx_time_op    (install_time, ins_op, install_status),
   -- 按能力项分组（明细 / 分布 / 单条详情）
-  KEY idx_cap_time   (cap_code, install_time, ins_op, install_status)
+  KEY idx_cap_time   (cap_code, install_time, ins_op, install_status),
+  KEY idx_stat_date (stat_date, ins_op, install_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件安装事件日志';
 
 -- 4) 插件调用事件日志：每次调用上报一条
@@ -100,13 +102,15 @@ CREATE TABLE tbl_plugin_invoke_log (
   response_code VARCHAR(16) DEFAULT NULL,
   invoke_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  stat_date DATE GENERATED ALWAYS AS (DATE(invoke_time)) STORED,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
   KEY idx_tenant_id  (tenant_id),
   KEY idx_client_id  (client_id),
   KEY idx_user_id    (user_id),
   KEY idx_time_st    (invoke_time, invoke_status),
-  KEY idx_cap_time   (cap_code, invoke_time, invoke_status)
+  KEY idx_cap_time   (cap_code, invoke_time, invoke_status),
+  KEY idx_stat_date (stat_date, invoke_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='插件调用事件日志';
 
 -- 5) 技能安装事件日志：每次安装/卸载上报一条
@@ -127,6 +131,7 @@ CREATE TABLE tbl_skill_install_log (
   install_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   uninstall_time DATETIME    DEFAULT NULL,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  stat_date DATE GENERATED ALWAYS AS (DATE(install_time)) STORED,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
   KEY idx_tenant_id  (tenant_id),
@@ -135,7 +140,8 @@ CREATE TABLE tbl_skill_install_log (
   -- 时间范围驱动（趋势 / 概览 / 成功率）：裸列范围扫描，禁止在 SQL 里对 install_time 套 DATE()
   KEY idx_time_op    (install_time, ins_op, install_status),
   -- 按能力项分组（明细 / 分布 / 单条详情）
-  KEY idx_cap_time   (cap_code, install_time, ins_op, install_status)
+  KEY idx_cap_time   (cap_code, install_time, ins_op, install_status),
+  KEY idx_stat_date (stat_date, ins_op, install_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能安装事件日志';
 
 -- 6) 技能调用事件日志：每次调用上报一条
@@ -156,13 +162,15 @@ CREATE TABLE tbl_skill_invoke_log (
   response_code VARCHAR(16) DEFAULT NULL,
   invoke_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   create_time   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  stat_date DATE GENERATED ALWAYS AS (DATE(invoke_time)) STORED,
   PRIMARY KEY (id),
   UNIQUE KEY uk_msg_id (message_id),
   KEY idx_tenant_id  (tenant_id),
   KEY idx_client_id  (client_id),
   KEY idx_user_id    (user_id),
   KEY idx_time_st    (invoke_time, invoke_status),
-  KEY idx_cap_time   (cap_code, invoke_time, invoke_status)
+  KEY idx_cap_time   (cap_code, invoke_time, invoke_status),
+  KEY idx_stat_date (stat_date, invoke_status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='技能调用事件日志';
 
 -- 7) 插件客户端当前在用/调用快照（upload/used 与 upload/called 写入）

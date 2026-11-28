@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.context.jdbc.SqlConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -48,8 +49,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // 40901 退化成 0）、@Order(9) 反馈列表（记录被清 → 查到 0 条）等依赖前序数据的用例失效。
 @Sql(scripts = {
         "classpath:db/V4__create_release_note.sql",
-        "classpath:db/V5__create_feedback.sql"
-}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+        "classpath:db/V5__create_feedback.sql",
+        // 反馈提交会写状态轨迹到对话流表（tbl_feedback_reply），不建表会 50001
+        "classpath:db/V25__create_feedback_reply.sql",
+        // 反馈表新增反馈类型/严重程度/模块定位三列（V26），缺列同样 50001
+        "classpath:db/V26__feedback_type_severity_attachment.sql"
+}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS,
+// 显式指定 UTF-8：@Sql 的 encoding 为空时用「平台编码」，Windows 上是 GBK，
+// 会把 UTF-8 脚本里的中文按 GBK 解码后写入库（数据变乱码、断言失败）。
+        config = @SqlConfig(encoding = "UTF-8"))
 class SettingsModuleIT {
 
     private static final String TOKEN = ItOidcTestSupport.IT_TOKEN;
@@ -99,7 +107,7 @@ class SettingsModuleIT {
     @Order(1)
     void 仅草稿时_latest返回null() throws Exception {
         mockMvc.perform(post("/api/v1/client/release/create")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(releaseCreateJson("0.9.0", false, "## 其他变动\n- 草稿内容")))
                 .andExpect(status().isOk())
@@ -107,7 +115,7 @@ class SettingsModuleIT {
                 .andExpect(jsonPath("$.data.status").value("DRAFT"));
 
         MvcResult latest = mockMvc.perform(post("/api/v1/client/release/latest")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk())
@@ -125,7 +133,7 @@ class SettingsModuleIT {
                 + "## 其他变动\n- 优化首页加载性能";
 
         MvcResult created = mockMvc.perform(post("/api/v1/client/release/create")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(releaseCreateJson("1.0.0", true, md)))
                 .andExpect(status().isOk())
@@ -147,7 +155,7 @@ class SettingsModuleIT {
 
         // latest
         MvcResult latest = mockMvc.perform(post("/api/v1/client/release/latest")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk())
@@ -160,7 +168,7 @@ class SettingsModuleIT {
 
         // 列表：默认仅已发布，第一条为最新
         MvcResult list = mockMvc.perform(post("/api/v1/client/release/list")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"page\":1,\"size\":10}"))
                 .andExpect(status().isOk())
@@ -177,7 +185,7 @@ class SettingsModuleIT {
     @Order(3)
     void 重复版本号_返回40901() throws Exception {
         mockMvc.perform(post("/api/v1/client/release/create")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(releaseCreateJson("1.0.0", true, "## 其他变动\n- 重复")))
                 .andExpect(status().isOk())
@@ -189,7 +197,7 @@ class SettingsModuleIT {
     @Order(4)
     void 版本号为空_返回40001() throws Exception {
         mockMvc.perform(post("/api/v1/client/release/create")
-                        .header("Authorization", "Bearer " + TOKEN)
+                        .header("Authorization", "Bearer " + ADMIN_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(releaseCreateJson("", true, "## 其他变动\n- x")))
                 .andExpect(status().isOk())

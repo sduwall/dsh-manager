@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dsh.manager.repository.FeedbackReplyMapper">
+
+    <!-- 新增对话消息 -->
+    <insert id="insertReply" useGeneratedKeys="true" keyProperty="e.id">
+        INSERT INTO tbl_feedback_reply
+            (feedback_id, sender_type, sender_id, sender_name, dsh_content, create_time)
+        VALUES
+            (#{e.feedbackId}, #{e.senderType}, #{e.senderId}, #{e.senderName}, #{e.content}, NOW())
+    </insert>
+
+    <!-- 拉取对话流：时间正序 + id 兜底，保证同一秒内的消息顺序稳定 -->
+    <select id="selectByFeedbackId" resultType="com.dsh.manager.domain.entity.FeedbackReply">
+        SELECT id, feedback_id AS feedbackId, sender_type AS senderType,
+               sender_id AS senderId, sender_name AS senderName,
+               dsh_content AS content, create_time AS createTime
+        FROM tbl_feedback_reply
+        WHERE feedback_id = #{feedbackId}
+        ORDER BY create_time ASC, id ASC
+    </select>
+
+    <!-- 批量拉取对话流（会话时间线用，一次查询避免 N+1） -->
+    <select id="selectByFeedbackIds" resultType="com.dsh.manager.domain.entity.FeedbackReply">
+        SELECT id, feedback_id AS feedbackId, sender_type AS senderType,
+               sender_id AS senderId, sender_name AS senderName,
+               dsh_content AS content, create_time AS createTime
+        FROM tbl_feedback_reply
+        WHERE feedback_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY feedback_id ASC, create_time ASC, id ASC
+    </select>
+
+    <!-- 批量统计回复数（列表页一次查询，避免逐行 N+1） -->
+    <select id="countByFeedbackIds" resultType="com.dsh.manager.domain.vo.FeedbackReplyCountVO">
+        SELECT feedback_id AS feedbackId, COUNT(*) AS cnt
+        FROM tbl_feedback_reply
+        WHERE feedback_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        GROUP BY feedback_id
+    </select>
+
+    <!-- 批量统计用户回复数（用户会话页左侧列表，一条 SQL 覆盖整页用户） -->
+    <select id="countRepliesByUserIds" resultType="com.dsh.manager.domain.vo.FeedbackUserReplyCountVO">
+        SELECT f.user_id AS userId, COUNT(*) AS cnt, MAX(r.create_time) AS lastTime
+        FROM tbl_feedback_reply r
+        INNER JOIN tbl_feedback f ON f.id = r.feedback_id
+        WHERE f.user_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND r.sender_type IN ('USER', 'ADMIN')
+        GROUP BY f.user_id
+    </select>
+
+    <!--
+      回复流水筛选：JOIN 场景列名显式加表别名，避免 feedback/reply 两表同名字段歧义。
+      维度与反馈列表保持一致（共用同一份 cond / times 入参）。
+    -->
+    <sql id="replyFlowFilter">
+        1 = 1
+        <if test="c.senderType != null and c.senderType != ''">
+            AND r.sender_type = #{c.senderType}
+        </if>
+        <if test="c.userId != null and c.userId != ''">
+            AND f.user_id = #{c.userId}
+        </if>
+        <if test="c.userName != null and c.userName != ''">
+            AND f.user_name LIKE CONCAT('%', #{c.userName}, '%')
+        </if>
+        <if test="c.department != null and c.department != ''">
+            AND f.department LIKE CONCAT('%', #{c.department}, '%')
+        </if>
+        <if test="c.tenantId != null and c.tenantId != ''">
+            AND f.tenant_id = #{c.tenantId}
+        </if>
+        <if test="c.clientVersion != null and c.clientVersion != ''">
+            AND f.client_version = #{c.clientVersion}
+        </if>
+        <if test="c.rating != null">
+            AND f.rating = #{c.rating}
+        </if>
+        <if test="c.rating == null and c.minRating != null">
+            AND f.rating &gt;= #{c.minRating}
+        </if>
+        <if test="c.rating == null and c.maxRating != null">
+            AND f.rating &lt;= #{c.maxRating}
+        </if>
+        <if test="c.status != null and c.status != ''">
+            AND f.dsh_status = #{c.status}
+        </if>
+        <if test="c.statuses != null and c.statuses.size() > 0">
+            AND f.dsh_status IN
+            <foreach collection="c.statuses" item="s" open="(" separator="," close=")">
+                #{s}
+            </foreach>
+        </if>
+        <if test="c.source != null and c.source != ''">
+            AND f.dsh_source = #{c.source}
+        </if>
+        <if test="c.issueType != null and c.issueType != ''">
+            AND FIND_IN_SET(#{c.issueType}, f.issue_types)
+        </if>
+        <if test="c.ip != null and c.ip != ''">
+            AND f.dsh_ip LIKE CONCAT('%', #{c.ip}, '%')
+        </if>
+        <if test="c.replyUserId != null and c.replyUserId != ''">
+            AND r.sender_id = #{c.replyUserId}
+        </if>
+        <if test="c.replyKeyword != null and c.replyKeyword != ''">
+            AND r.dsh_content LIKE CONCAT('%', #{c.replyKeyword}, '%')
+        </if>
+        <if test="c.keyword != null and c.keyword != ''">
+            AND (
+                f.dsh_content LIKE CONCAT('%', #{c.keyword}, '%')
+                OR f.dsh_contact LIKE CONCAT('%', #{c.keyword}, '%')
+                OR f.user_name LIKE CONCAT('%', #{c.keyword}, '%')
+                OR r.dsh_content LIKE CONCAT('%', #{c.keyword}, '%')
+            )
+        </if>
+        <if test="t.start != null">
+            AND f.create_time &gt;= #{t.start}
+        </if>
+        <if test="t.end != null">
+            AND f.create_time &lt;= #{t.end}
+        </if>
+        <if test="t.updateStart != null">
+            AND f.update_time &gt;= #{t.updateStart}
+        </if>
+        <if test="t.updateEnd != null">
+            AND f.update_time &lt;= #{t.updateEnd}
+        </if>
+        <if test="t.replyStart != null">
+            AND r.create_time &gt;= #{t.replyStart}
+        </if>
+        <if test="t.replyEnd != null">
+            AND r.create_time &lt;= #{t.replyEnd}
+        </if>
+    </sql>
+
+    <!-- 回复流水分页：消息 + 所属反馈摘要，按消息时间倒序 -->
+    <select id="selectReplyFlow" resultType="com.dsh.manager.domain.vo.FeedbackReplyRowVO">
+        SELECT r.id, r.feedback_id AS feedbackId, r.sender_type AS senderType,
+               r.sender_id AS senderId, r.sender_name AS senderName,
+               r.dsh_content AS content, r.create_time AS createTime,
+               f.rating, f.dsh_status AS status, f.user_id AS userId, f.user_name AS userName,
+               f.dsh_content AS feedbackContent, f.dsh_source AS source
+        FROM tbl_feedback_reply r
+        INNER JOIN tbl_feedback f ON f.id = r.feedback_id
+        WHERE <include refid="replyFlowFilter"/>
+        ORDER BY r.create_time DESC, r.id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 回复流水计数（与分页同口径） -->
+    <select id="countReplyFlow" resultType="long">
+        SELECT COUNT(*)
+        FROM tbl_feedback_reply r
+        INNER JOIN tbl_feedback f ON f.id = r.feedback_id
+        WHERE <include refid="replyFlowFilter"/>
+    </select>
+</mapper>

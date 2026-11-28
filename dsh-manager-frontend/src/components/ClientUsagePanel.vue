@@ -76,6 +76,11 @@ function userTooltip(row: UserLike | null) {
   return name && id && name !== id ? `${name}（${id}）` : ''
 }
 
+/** 详情信息条里的用户文案：与表格列一致（用户名优先，回退用户 ID）。 */
+function userLabel(row: UserLike | null) {
+  return userDisplayName(row)
+}
+
 /**
  * 能力清单逐行显示环境 / 用户：优先用后端返回的行级字段，
  * 旧版 jar 未返回时回退到当前选中的客户端行（清单本就按该 clientId + profile 查询）。
@@ -239,6 +244,30 @@ onMounted(async () => {
       </section>
 
       <section v-if="selectedClient" class="client-detail">
+        <!-- 详情信息条：当前选中客户端的身份与环境（客户端 ID / IP / 环境 / 用户）。
+             下方能力清单是「按 clientId + profile」查出来的，缺少这条信息时
+             用户无法确认自己正在看哪个环境、哪个用户的清单。 -->
+        <div class="client-detail-info">
+          <div class="client-detail-info-item">
+            <span class="client-detail-info-label">客户端 ID</span>
+            <span class="client-detail-info-value">{{ selectedClient.clientId }}</span>
+          </div>
+          <div class="client-detail-info-item">
+            <span class="client-detail-info-label">IP</span>
+            <span class="client-detail-info-value">{{ selectedClient.clientIp || '—' }}</span>
+          </div>
+          <div class="client-detail-info-item">
+            <span class="client-detail-info-label">环境</span>
+            <span class="client-detail-info-value">{{ profileLabel(selectedClient) }}</span>
+          </div>
+          <div class="client-detail-info-item">
+            <span class="client-detail-info-label">用户</span>
+            <el-tooltip :content="userTooltip(selectedClient)" placement="top" :disabled="!userTooltip(selectedClient)">
+              <span class="client-detail-info-value">{{ userLabel(selectedClient) }}</span>
+            </el-tooltip>
+          </div>
+        </div>
+
         <div class="client-detail-actions">
           <span class="client-detail-actions-label">能力清单（{{ filteredItems.length }}）</span>
           <div class="client-detail-actions-right">
@@ -372,6 +401,33 @@ onMounted(async () => {
   display: flex;
   justify-content: center;
   padding: 8px 0 24px;
+}
+/* 详情信息条：当前选中客户端的身份与环境，横向排列、窄屏可换行 */
+.client-detail-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #f7f8fa;
+  border: 1px solid #ebeef5;
+  border-radius: 4px;
+}
+.client-detail-info-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.client-detail-info-label {
+  color: #909399;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.client-detail-info-value {
+  color: #303133;
+  font-size: 13px;
+  word-break: break-all;
 }
 /* 操作条单独一行；窄屏时允许换行不重叠 */
 .client-detail-actions {

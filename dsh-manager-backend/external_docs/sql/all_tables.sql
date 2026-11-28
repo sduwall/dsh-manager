@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS `tbl_feedback` (
   `rating_label` varchar(16) DEFAULT NULL COMMENT '评分文案快照',
   `dsh_content` varchar(1000) DEFAULT NULL COMMENT '意见建议(选填, ≤500 字)(规避保留字 content)',
   `issue_types` varchar(128) DEFAULT NULL COMMENT '问题类型(逗号分隔枚举, 低分场景归类)',
+  `dsh_feedback_type` varchar(24) DEFAULT NULL COMMENT '反馈类型: ISSUE问题/SUGGESTION建议/EXPERIENCE体验/OTHER其他',
+  `dsh_severity` varchar(16) DEFAULT NULL COMMENT '严重程度: MINOR轻微/NORMAL一般/MAJOR严重/BLOCKER阻塞',
+  `module_path` varchar(128) DEFAULT NULL COMMENT '模块/页面定位(用户填写发生问题的功能页面)',
   `dsh_contact` varchar(64) DEFAULT NULL COMMENT '联系方式(选填, 便于回访)(规避保留字 contact)',
   `client_version` varchar(64) DEFAULT NULL COMMENT '提交方版本号',
   `dsh_source` varchar(16) NOT NULL DEFAULT 'WEB' COMMENT '来源: WEB管控台/CLIENT客户端(规避保留字 source)',
@@ -180,6 +183,38 @@ CREATE TABLE IF NOT EXISTS `tbl_feedback` (
   KEY `idx_user_id` (`user_id`),
   KEY `idx_tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='意见反馈表(设置-意见反馈)';
+
+-- ---------------------------------------------------------------------
+-- tbl_feedback_reply（反馈对话流：回复/追评/状态轨迹）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_feedback_reply` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `feedback_id` bigint(20) NOT NULL COMMENT '反馈ID(tbl_feedback.id)',
+  `sender_type` varchar(16) NOT NULL COMMENT '发送方: USER用户追评/ADMIN管理员回复/SYSTEM状态轨迹',
+  `sender_id` varchar(64) DEFAULT NULL COMMENT '发送方OIDC sub(SYSTEM为操作人)',
+  `sender_name` varchar(128) DEFAULT NULL COMMENT '发送方展示名',
+  `dsh_content` varchar(1000) NOT NULL COMMENT '消息内容(规避保留字content)',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '消息时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_feedback_time` (`feedback_id`,`create_time`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='反馈对话流(回复/追评/状态轨迹)';
+
+-- ---------------------------------------------------------------------
+-- tbl_feedback_attachment（反馈截图附件：文件落磁盘，DB 存元信息）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_feedback_attachment` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `feedback_id` bigint(20) NOT NULL COMMENT '所属反馈ID',
+  `user_id` varchar(64) DEFAULT NULL COMMENT '上传者OIDC sub',
+  `file_name` varchar(255) NOT NULL COMMENT '原始文件名(展示用)',
+  `storage_path` varchar(512) NOT NULL COMMENT '磁盘相对路径(相对附件根目录)',
+  `content_type` varchar(64) DEFAULT NULL COMMENT 'MIME类型',
+  `file_size` bigint(20) NOT NULL DEFAULT 0 COMMENT '文件字节数',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '上传时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_feedback_id` (`feedback_id`),
+  KEY `idx_user_id` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='意见反馈截图附件(文件落磁盘, DB存元信息)';
 
 -- ---------------------------------------------------------------------
 -- tbl_api_rate_limit
@@ -823,6 +858,13 @@ WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='界面外观'
 INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
 SELECT 'authPermitAllPaths','/api/v1/auth/register','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='authPermitAllPaths' AND `deleted`=0);
+
+-- 意见反馈：截图附件存储根目录（见 FeedbackAttachmentSettings）。
+-- 相对路径以进程工作目录为基准（单实例适用）；多集群请改为共享存储绝对路径。
+-- 在管控端「通用配置 → 意见反馈」改本行值即实时生效、无需重启。
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'feedbackAttachmentDir','./data/feedback-attachments','意见反馈','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='意见反馈' AND `dict_type_code`='feedbackAttachmentDir' AND `deleted`=0);
 
 -- ---------------------------------------------------------------------
 -- C5 通用配置规模化：外置版本号 + 行级变更历史（V17）

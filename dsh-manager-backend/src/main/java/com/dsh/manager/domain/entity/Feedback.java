@@ -35,6 +35,17 @@ public class Feedback {
     /** 问题类型（逗号分隔 code，低分场景归类） */
     private String issueTypes;
 
+    /** 反馈类型：ISSUE问题/SUGGESTION建议/EXPERIENCE体验/OTHER其他 */
+    @TableField("dsh_feedback_type")
+    private String feedbackType;
+
+    /** 严重程度：MINOR轻微/NORMAL一般/MAJOR严重/BLOCKER阻塞 */
+    @TableField("dsh_severity")
+    private String severity;
+
+    /** 模块/页面定位（用户填写发生问题的功能页面） */
+    private String modulePath;
+
     /** 联系方式（选填） */
     @TableField("dsh_contact")
     private String contact;

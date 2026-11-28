@@ -54,9 +54,26 @@ const ISSUE_OPTIONS: { value: FeedbackIssueType; label: string }[] = [
 
 const CONTENT_PLACEHOLDER = '错过您的建议，我们可能失去优化机会！'
 
+/** 反馈类型 / 严重程度选项（与后端枚举一致） */
+const FEEDBACK_TYPES = [
+  { value: 'ISSUE', label: '问题反馈' },
+  { value: 'SUGGESTION', label: '功能建议' },
+  { value: 'EXPERIENCE', label: '体验优化' },
+  { value: 'OTHER', label: '其他' },
+]
+const SEVERITIES = [
+  { value: 'MINOR', label: '轻微' },
+  { value: 'NORMAL', label: '一般' },
+  { value: 'MAJOR', label: '严重' },
+  { value: 'BLOCKER', label: '阻塞' },
+]
+
 const rating = ref(0)
 const content = ref('')
 const contact = ref('')
+const feedbackType = ref('ISSUE')
+const severity = ref('')
+const modulePath = ref('')
 const issueTypes = ref<FeedbackIssueType[]>([])
 const withEnvInfo = ref(true)
 const submitting = ref(false)
@@ -76,6 +93,9 @@ function reset(): void {
   rating.value = 0
   content.value = ''
   contact.value = ''
+  feedbackType.value = 'ISSUE'
+  severity.value = ''
+  modulePath.value = ''
   issueTypes.value = []
   withEnvInfo.value = true
   fingerprint.value = generateFingerprint()
@@ -115,6 +135,9 @@ async function onSubmit(): Promise<void> {
       rating: rating.value,
       content: content.value.trim() || undefined,
       issueTypes: issueTypes.value.length > 0 ? issueTypes.value : undefined,
+      feedbackType: feedbackType.value,
+      severity: severity.value || undefined,
+      modulePath: modulePath.value.trim() || undefined,
       contact: contact.value.trim() || undefined,
       clientVersion: props.appVersion,
       source: 'WEB',
@@ -150,6 +173,29 @@ async function onSubmit(): Promise<void> {
             {{ option.label }}
           </el-checkbox>
         </el-checkbox-group>
+      </div>
+
+      <div class="feedback-field">
+        <div class="feedback-label">反馈类型<span class="required">*</span></div>
+        <el-radio-group v-model="feedbackType">
+          <el-radio v-for="option in FEEDBACK_TYPES" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </el-radio>
+        </el-radio-group>
+      </div>
+
+      <div class="feedback-field">
+        <div class="feedback-label">严重程度<span class="optional">（选填）</span></div>
+        <el-radio-group v-model="severity">
+          <el-radio v-for="option in SEVERITIES" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </el-radio>
+        </el-radio-group>
+      </div>
+
+      <div class="feedback-field">
+        <div class="feedback-label">模块 / 页面定位<span class="optional">（选填）</span></div>
+        <el-input v-model="modulePath" placeholder="例如：工作台 / 会话页" maxlength="128" clearable />
       </div>
 
       <div class="feedback-field">

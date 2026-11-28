@@ -30,6 +30,18 @@ public class FeedbackSubmitRequest {
     /** 问题类型 code 列表（选填，低分场景归类） */
     private List<@Size(max = 32, message = "类型长度超限") String> issueTypes;
 
+    /** 反馈类型（选填，单值：ISSUE/SUGGESTION/EXPERIENCE/OTHER） */
+    @Size(max = 24, message = "长度不能超过 24")
+    private String feedbackType;
+
+    /** 严重程度（选填，单值：MINOR/NORMAL/MAJOR/BLOCKER） */
+    @Size(max = 16, message = "长度不能超过 16")
+    private String severity;
+
+    /** 模块/页面定位（选填，发生问题的功能页面） */
+    @Size(max = 128, message = "长度不能超过 128")
+    private String modulePath;
+
     /** 联系方式（选填） */
     @Size(max = 64, message = "长度不能超过 64")
     private String contact;

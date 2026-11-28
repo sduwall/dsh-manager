@@ -3,7 +3,9 @@
 <mapper namespace="com.dsh.manager.repository.FeedbackMapper">
 
     <sql id="baseColumns">
-        id, rating, rating_label, dsh_content AS content, issue_types, dsh_contact AS contact,
+        id, rating, rating_label, dsh_content AS content, issue_types,
+        dsh_feedback_type AS feedback_type, dsh_severity AS severity, module_path,
+        dsh_contact AS contact,
         client_version, dsh_source AS source, env_info, dsh_ip AS ip, dsh_status AS status,
         fingerprint, user_id, user_name, department, tenant_id,
         create_by, update_by, create_time, update_time
@@ -12,11 +14,13 @@
     <!-- 新增反馈，回填自增主键 -->
     <insert id="insertFeedback" useGeneratedKeys="true" keyProperty="e.id">
         INSERT INTO tbl_feedback
-            (rating, rating_label, dsh_content, issue_types, dsh_contact, client_version, dsh_source,
+            (rating, rating_label, dsh_content, issue_types, dsh_feedback_type, dsh_severity, module_path,
+             dsh_contact, client_version, dsh_source,
              env_info, dsh_ip, dsh_status, fingerprint, user_id, user_name, department, tenant_id,
              create_by, update_by, create_time, update_time)
         VALUES
-            (#{e.rating}, #{e.ratingLabel}, #{e.content}, #{e.issueTypes}, #{e.contact},
+            (#{e.rating}, #{e.ratingLabel}, #{e.content}, #{e.issueTypes}, #{e.feedbackType}, #{e.severity}, #{e.modulePath},
+             #{e.contact},
              #{e.clientVersion}, #{e.source}, #{e.envInfo}, #{e.ip}, #{e.status},
              #{e.fingerprint}, #{e.userId}, #{e.userName}, #{e.department}, #{e.tenantId},
              #{e.createBy}, #{e.updateBy}, NOW(), NOW())
@@ -25,11 +29,13 @@
     <!-- 幂等新增反馈（埋点消费链路）：fingerprint 唯一，埋点重放时静默跳过 -->
     <insert id="insertFeedbackIgnore">
         INSERT IGNORE INTO tbl_feedback
-            (rating, rating_label, dsh_content, issue_types, dsh_contact, client_version, dsh_source,
+            (rating, rating_label, dsh_content, issue_types, dsh_feedback_type, dsh_severity, module_path,
+             dsh_contact, client_version, dsh_source,
              env_info, dsh_ip, dsh_status, fingerprint, user_id, user_name, department, tenant_id,
              create_by, update_by, create_time, update_time)
         VALUES
-            (#{e.rating}, #{e.ratingLabel}, #{e.content}, #{e.issueTypes}, #{e.contact},
+            (#{e.rating}, #{e.ratingLabel}, #{e.content}, #{e.issueTypes}, #{e.feedbackType}, #{e.severity}, #{e.modulePath},
+             #{e.contact},
              #{e.clientVersion}, #{e.source}, #{e.envInfo}, #{e.ip}, #{e.status},
              #{e.fingerprint}, #{e.userId}, #{e.userName}, #{e.department}, #{e.tenantId},
              #{e.createBy}, #{e.updateBy}, NOW(), NOW())
@@ -59,45 +65,175 @@
         WHERE id = #{id}
     </update>
 
+    <!--
+      统一筛选条件：列表 / 计数 / 统计三处复用，保证「概览与列表口径一致」。
+      所有条件 AND；statuses 列表内部 OR；LIKE 使用 CONCAT 且由服务端过滤通配符。
+      回复相关用 EXISTS 子查询（idx_feedback_time 兜底），避免 JOIN 造成主表行膨胀。
+    -->
     <sql id="feedbackFilter">
         1 = 1
-        <!-- 服务端注入的按用户隔离：普通用户只看自己提交的反馈（user_id = OIDC sub）；
-             管理员该字段为 null，不过滤。Controller 强制覆盖，前端无法伪造。 -->
+        <!-- 服务端注入的按用户隔离：普通用户只看自己提交的反馈（user_id = OIDC sub） -->
         <if test="c.ownerSub != null and c.ownerSub != ''">
             AND user_id = #{c.ownerSub}
         </if>
+
+        <!-- 评分：精确值优先，其次区间 -->
         <if test="c.rating != null">
             AND rating = #{c.rating}
         </if>
+        <if test="c.rating == null and c.minRating != null">
+            AND rating &gt;= #{c.minRating}
+        </if>
+        <if test="c.rating == null and c.maxRating != null">
+            AND rating &lt;= #{c.maxRating}
+        </if>
+
+        <!-- 状态：单值 + 多值并集 -->
         <if test="c.status != null and c.status != ''">
             AND dsh_status = #{c.status}
         </if>
+        <if test="c.statuses != null and c.statuses.size() > 0">
+            AND dsh_status IN
+            <foreach collection="c.statuses" item="s" open="(" separator="," close=")">
+                #{s}
+            </foreach>
+        </if>
+
         <if test="c.source != null and c.source != ''">
             AND dsh_source = #{c.source}
         </if>
         <if test="c.issueType != null and c.issueType != ''">
             AND FIND_IN_SET(#{c.issueType}, issue_types)
         </if>
+        <if test="c.feedbackType != null and c.feedbackType != ''">
+            AND dsh_feedback_type = #{c.feedbackType}
+        </if>
+        <if test="c.severity != null and c.severity != ''">
+            AND dsh_severity = #{c.severity}
+        </if>
+        <if test="c.modulePath != null and c.modulePath != ''">
+            AND module_path LIKE CONCAT('%', #{c.modulePath}, '%')
+        </if>
+
+        <!-- 提交人 / 客户端维度 -->
+        <if test="c.userId != null and c.userId != ''">
+            AND user_id = #{c.userId}
+        </if>
+        <if test="c.userName != null and c.userName != ''">
+            AND user_name LIKE CONCAT('%', #{c.userName}, '%')
+        </if>
+        <if test="c.department != null and c.department != ''">
+            AND department LIKE CONCAT('%', #{c.department}, '%')
+        </if>
+        <if test="c.tenantId != null and c.tenantId != ''">
+            AND tenant_id = #{c.tenantId}
+        </if>
+        <if test="c.clientVersion != null and c.clientVersion != ''">
+            AND client_version = #{c.clientVersion}
+        </if>
+        <if test="c.ip != null and c.ip != ''">
+            AND dsh_ip LIKE CONCAT('%', #{c.ip}, '%')
+        </if>
+
+        <!-- 关键词：正文 / 联系方式 / 用户名 / 回复内容 -->
         <if test="c.keyword != null and c.keyword != ''">
-            AND (dsh_content LIKE CONCAT('%', #{c.keyword}, '%')
-                 OR dsh_contact LIKE CONCAT('%', #{c.keyword}, '%')
-                 OR user_name LIKE CONCAT('%', #{c.keyword}, '%'))
+            AND (
+                dsh_content LIKE CONCAT('%', #{c.keyword}, '%')
+                OR dsh_contact LIKE CONCAT('%', #{c.keyword}, '%')
+                OR user_name LIKE CONCAT('%', #{c.keyword}, '%')
+                OR EXISTS (
+                    SELECT 1 FROM tbl_feedback_reply kr
+                    WHERE kr.feedback_id = tbl_feedback.id
+                      AND kr.dsh_content LIKE CONCAT('%', #{c.keyword}, '%')
+                )
+            )
         </if>
-        <if test="startTime != null">
-            AND create_time &gt;= #{startTime}
+
+        <!-- 提交时间（服务端已解析为 LocalDateTime） -->
+        <if test="t.start != null">
+            AND create_time &gt;= #{t.start}
         </if>
-        <if test="endTime != null">
-            AND create_time &lt;= #{endTime}
+        <if test="t.end != null">
+            AND create_time &lt;= #{t.end}
+        </if>
+        <!-- 更新时间 -->
+        <if test="t.updateStart != null">
+            AND update_time &gt;= #{t.updateStart}
+        </if>
+        <if test="t.updateEnd != null">
+            AND update_time &lt;= #{t.updateEnd}
+        </if>
+
+        <!-- 回复情况：hasReply / 回复人 / 回复关键词 / 回复时间 -->
+        <if test="c.hasReply != null">
+            <choose>
+                <when test="c.hasReply">
+                    AND EXISTS (
+                        SELECT 1 FROM tbl_feedback_reply hr
+                        WHERE hr.feedback_id = tbl_feedback.id
+                          AND hr.sender_type IN ('USER', 'ADMIN')
+                    )
+                </when>
+                <otherwise>
+                    AND NOT EXISTS (
+                        SELECT 1 FROM tbl_feedback_reply hr
+                        WHERE hr.feedback_id = tbl_feedback.id
+                          AND hr.sender_type IN ('USER', 'ADMIN')
+                    )
+                </otherwise>
+            </choose>
+        </if>
+        <if test="c.replyUserId != null and c.replyUserId != ''">
+            AND EXISTS (
+                SELECT 1 FROM tbl_feedback_reply ur
+                WHERE ur.feedback_id = tbl_feedback.id
+                  AND ur.sender_id = #{c.replyUserId}
+            )
+        </if>
+        <if test="c.replyKeyword != null and c.replyKeyword != ''">
+            AND EXISTS (
+                SELECT 1 FROM tbl_feedback_reply krr
+                WHERE krr.feedback_id = tbl_feedback.id
+                  AND krr.dsh_content LIKE CONCAT('%', #{c.replyKeyword}, '%')
+            )
+        </if>
+        <if test="t.replyStart != null">
+            AND EXISTS (
+                SELECT 1 FROM tbl_feedback_reply tr
+                WHERE tr.feedback_id = tbl_feedback.id
+                  AND tr.create_time &gt;= #{t.replyStart}
+            )
+        </if>
+        <if test="t.replyEnd != null">
+            AND EXISTS (
+                SELECT 1 FROM tbl_feedback_reply tre
+                WHERE tre.feedback_id = tbl_feedback.id
+                  AND tre.create_time &lt;= #{t.replyEnd}
+            )
         </if>
     </sql>
 
+    <!-- 排序白名单：仅允许三个已知列 + 两个方向，杜绝 SQL 注入 -->
+    <sql id="feedbackOrder">
+        ORDER BY
+        <choose>
+            <when test="c.orderBy == 'updateTime'">update_time</when>
+            <when test="c.orderBy == 'rating'">rating</when>
+            <otherwise>create_time</otherwise>
+        </choose>
+        <choose>
+            <when test="c.orderDirection == 'asc'">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>,
+        id DESC
+    </sql>
 
     <!-- 反馈列表分页 -->
     <select id="selectFeedbackPage" resultType="com.dsh.manager.domain.entity.Feedback">
         SELECT <include refid="baseColumns"/>
         FROM tbl_feedback
         WHERE <include refid="feedbackFilter"/>
-        ORDER BY create_time DESC, id DESC
+        <include refid="feedbackOrder"/>
         LIMIT #{offset}, #{size}
     </select>
 
@@ -118,5 +254,40 @@
             SUM(CASE WHEN rating &lt;= 2            THEN 1 ELSE 0 END)  AS low_rating_count
         FROM tbl_feedback
         WHERE <include refid="feedbackFilter"/>
+    </select>
+
+    <!--
+      用户聚合列表（用户会话页左侧）：按 user_id 分组。
+      筛选口径复用 feedbackFilter，保证与反馈列表/统计一致。
+      only_full_group_by 兼容：非分组列全部用 MAX() 聚合；回复数与最近互动时间 Service 层批量补齐。
+    -->
+    <select id="selectFeedbackUsers" resultType="com.dsh.manager.domain.vo.FeedbackUserVO">
+        SELECT user_id                  AS userId,
+               MAX(user_name)           AS userName,
+               MAX(department)          AS department,
+               MAX(tenant_id)           AS tenantId,
+               COUNT(*)                 AS feedbackCount,
+               MAX(create_time)         AS lastTime
+        FROM tbl_feedback
+        WHERE <include refid="feedbackFilter"/>
+        GROUP BY user_id
+        ORDER BY lastTime DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 用户聚合列表计数（去重 user_id） -->
+    <select id="countFeedbackUsers" resultType="long">
+        SELECT COUNT(DISTINCT user_id)
+        FROM tbl_feedback
+        WHERE <include refid="feedbackFilter"/>
+    </select>
+
+    <!-- 某用户的全部反馈（会话时间线用，按时间正序，带上限防止超大结果集） -->
+    <select id="selectFeedbackByUser" resultType="com.dsh.manager.domain.entity.Feedback">
+        SELECT <include refid="baseColumns"/>
+        FROM tbl_feedback
+        WHERE user_id = #{userId}
+        ORDER BY create_time ASC, id ASC
+        LIMIT #{limit}
     </select>
 </mapper>

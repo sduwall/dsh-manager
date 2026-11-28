@@ -6,5 +6,6 @@ package-lock.json
 dist/
 # 验证用临时构建产物（vite build --outDir dist-verify-*，不入库）
 dist-verify*/
+dist_verify*/
 # Vite/Vitest 加载 TS 配置时的临时编译产物（异常退出会残留）
 *.timestamp-*.mjs

@@ -78,7 +78,9 @@ describe('实时通道运维面板', () => {
   })
 
   it('在线连接上下文上报与详情：客户端 → token info claim → conn_info → 全部字段', () => {
-    const clientApi = read('../../../deepseek-harness-desk/src/lib/marketApi.ts')
+    // 桌面端在同级工作区目录下（dsh-manager-infos/deepseek-harness-desk），
+    // 从 dsh-manager-frontend 上溯两级即到工作区根；用相对层级解析，避免写死绝对路径。
+    const clientApi = read('../../deepseek-harness-desk/src/lib/marketApi.ts')
     const issue = read('../dsh-manager-backend/src/main/java/com/dsh/manager/service/push/CentrifugoService.java')
     const push = read('../dsh-manager-backend/src/main/java/com/dsh/manager/controller/capability/CapabilityPushController.java')
     const be = read('../dsh-manager-backend/src/main/java/com/dsh/manager/controller/monitor/CentrifugoController.java')

@@ -7,6 +7,7 @@ import com.dsh.manager.repository.DictHisMapper;
 import com.dsh.manager.repository.DictMapper;
 import com.dsh.manager.repository.DictVersionMapper;
 import com.dsh.manager.service.auth.AuthPermitPaths;
+import com.dsh.manager.service.feedback.FeedbackAttachmentSettings;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -72,10 +73,12 @@ class GeneralSettingEnsurePermitTest {
 
         verify(dictMapper).insertIfAbsent(AuthPermitPaths.SETTING_KEY,
                 AuthPermitPaths.DEFAULT_VALUE, AuthPermitPaths.SETTING_BLOCK);
-        // 启动自愈还会补齐 4 个 Centrifugo 轮换配置项（共 5 次 insertIfAbsent）。
+        // 启动自愈还会补齐 4 个 Centrifugo 轮换配置项 + 1 个反馈附件存储路径（共 6 次 insertIfAbsent）。
         verify(dictMapper, times(4)).insertIfAbsent(startsWith("centrifugo"), anyString(), anyString());
-        verify(versionMapper, times(5)).incrementVersion();
-        verify(hisMapper, times(5)).insert(any(DictHis.class));
+        verify(dictMapper).insertIfAbsent(FeedbackAttachmentSettings.SETTING_KEY,
+                FeedbackAttachmentSettings.DEFAULT_VALUE, FeedbackAttachmentSettings.BLOCK);
+        verify(versionMapper, times(6)).incrementVersion();
+        verify(hisMapper, times(6)).insert(any(DictHis.class));
         assertEquals(AuthPermitPaths.DEFAULT_VALUE, service.getValue(AuthPermitPaths.SETTING_KEY));
         service.shutdown();
     }
@@ -96,9 +99,10 @@ class GeneralSettingEnsurePermitTest {
                 dictMapper, versionMapper, hisMapper, props, redis, txManager());
         service.init();
 
-        // 鉴权放行配置行已存在，不能被覆盖；但 Centrifugo 轮换配置项是新增必需项，会尝试补种 4 行。
+        // 鉴权放行配置行已存在，不能被覆盖；但 Centrifugo 轮换配置项与反馈附件路径是新增必需项，会尝试补种。
         verify(dictMapper, never()).insertIfAbsent(eq(AuthPermitPaths.SETTING_KEY), anyString(), anyString());
         verify(dictMapper, times(4)).insertIfAbsent(startsWith("centrifugo"), anyString(), anyString());
+        verify(dictMapper).insertIfAbsent(eq(FeedbackAttachmentSettings.SETTING_KEY), anyString(), anyString());
         // insertIfAbsent 未 stub，默认返回 0（视为已由其它节点补种），因此不会新增版本号。
         verify(versionMapper, never()).incrementVersion();
         assertEquals(customized, service.getValue(AuthPermitPaths.SETTING_KEY));
