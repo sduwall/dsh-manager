@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,6 +44,10 @@ class FeedbackConversationIT {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    /** 直连数据库造残留行（模拟主表重建后 ID 复用），验证查询侧的不变式过滤。 */
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private JsonNode postJson(String path, String body) throws Exception {
         MvcResult result = mockMvc.perform(post(path)
@@ -165,6 +170,41 @@ class FeedbackConversationIT {
             if (row.get("id").asLong() == id) found = true;
         }
         assertThat(found).as("按 feedbackType+severity 筛选应命中刚提交的反馈").isTrue();
+    }
+
+    /**
+     * 回归：残留回复行不得错挂到新反馈上。
+     *
+     * <p>背景：反馈主表被删除重建后自增归 1，而对话流表 tbl_feedback_reply 用
+     * {@code CREATE TABLE IF NOT EXISTS} 不重建、旧行留存。新反馈复用旧 ID 时，
+     * 历史回复行会被当成它的回复 —— 曾在管控端表现为「集成测试管理员自动回复了
+     * 真实用户反馈」。查询侧以「回复时间不早于所属反馈创建时间」的不变式挡住该情况，
+     * 本用例锁定该行为，防止将来被改回去。
+     */
+    @Test
+    void staleReplyRowNotAttachedToNewFeedback() throws Exception {
+        long id = submit("stale-guard", "fp-stale-guard");
+        // 造一条「早于该反馈」的残留行：模拟主表重建后 ID 复用留下的旧行
+        jdbc.update("INSERT INTO tbl_feedback_reply "
+                        + "(feedback_id, sender_type, sender_id, sender_name, dsh_content, create_time) "
+                        + "VALUES (?, 'ADMIN', 'it-admin-sub', '集成测试管理员', 'stale-row', "
+                        + "DATE_SUB(NOW(), INTERVAL 1 DAY))",
+                id);
+
+        // 详情与回复流都不应出现这条早于反馈的残留行
+        JsonNode detail = postJson("/api/v1/client/feedback/detail/" + id, null);
+        assertThat(detail.get("replies").isArray()).isTrue();
+        for (JsonNode row : detail.get("replies")) {
+            assertThat(row.get("content").asText())
+                    .as("早于反馈创建时间的残留行不得出现在对话流中")
+                    .isNotEqualTo("stale-row");
+        }
+
+        JsonNode flow = postJson("/api/v1/client/feedback/reply-flow",
+                "{\"page\":1,\"size\":50,\"replyKeyword\":\"stale-row\"}");
+        assertThat(flow.get("total").asInt())
+                .as("回复流水不得命中早于反馈创建时间的残留行")
+                .isZero();
     }
 
     private long submit(String content, String fingerprint) throws Exception {

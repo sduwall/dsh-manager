@@ -10,38 +10,47 @@
             (#{e.feedbackId}, #{e.senderType}, #{e.senderId}, #{e.senderName}, #{e.content}, NOW())
     </insert>
 
-    <!-- 拉取对话流：时间正序 + id 兜底，保证同一秒内的消息顺序稳定 -->
+    <!-- 拉取对话流：时间正序 + id 兜底，保证同一秒内的消息顺序稳定。
+         关联主表并要求「回复时间 >= 反馈创建时间」：反馈被删除重建后自增会归 1，
+         而本表旧行可能残留（V25 是 CREATE TABLE IF NOT EXISTS，不重建），
+         新反馈复用旧 ID 时会把历史回复错挂过来；该不变式可挡住此类串号。 -->
     <select id="selectByFeedbackId" resultType="com.dsh.manager.domain.entity.FeedbackReply">
-        SELECT id, feedback_id AS feedbackId, sender_type AS senderType,
-               sender_id AS senderId, sender_name AS senderName,
-               dsh_content AS content, create_time AS createTime
-        FROM tbl_feedback_reply
-        WHERE feedback_id = #{feedbackId}
-        ORDER BY create_time ASC, id ASC
+        SELECT r.id, r.feedback_id AS feedbackId, r.sender_type AS senderType,
+               r.sender_id AS senderId, r.sender_name AS senderName,
+               r.dsh_content AS content, r.create_time AS createTime
+        FROM tbl_feedback_reply r
+        JOIN tbl_feedback f ON f.id = r.feedback_id
+        WHERE r.feedback_id = #{feedbackId}
+          AND r.create_time >= f.create_time
+        ORDER BY r.create_time ASC, r.id ASC
     </select>
 
-    <!-- 批量拉取对话流（会话时间线用，一次查询避免 N+1） -->
+    <!-- 批量拉取对话流（会话时间线用，一次查询避免 N+1）；同样过滤早于反馈的残留行 -->
     <select id="selectByFeedbackIds" resultType="com.dsh.manager.domain.entity.FeedbackReply">
-        SELECT id, feedback_id AS feedbackId, sender_type AS senderType,
-               sender_id AS senderId, sender_name AS senderName,
-               dsh_content AS content, create_time AS createTime
-        FROM tbl_feedback_reply
-        WHERE feedback_id IN
+        SELECT r.id, r.feedback_id AS feedbackId, r.sender_type AS senderType,
+               r.sender_id AS senderId, r.sender_name AS senderName,
+               r.dsh_content AS content, r.create_time AS createTime
+        FROM tbl_feedback_reply r
+        JOIN tbl_feedback f ON f.id = r.feedback_id
+        WHERE r.feedback_id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
-        ORDER BY feedback_id ASC, create_time ASC, id ASC
+          AND r.create_time >= f.create_time
+        ORDER BY r.feedback_id ASC, r.create_time ASC, r.id ASC
     </select>
 
     <!-- 批量统计回复数（列表页一次查询，避免逐行 N+1） -->
     <select id="countByFeedbackIds" resultType="com.dsh.manager.domain.vo.FeedbackReplyCountVO">
-        SELECT feedback_id AS feedbackId, COUNT(*) AS cnt
-        FROM tbl_feedback_reply
-        WHERE feedback_id IN
+        SELECT r.feedback_id AS feedbackId, COUNT(*) AS cnt
+        FROM tbl_feedback_reply r
+        JOIN tbl_feedback f ON f.id = r.feedback_id
+        WHERE r.feedback_id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
-        GROUP BY feedback_id
+          AND r.create_time >= f.create_time
+        GROUP BY r.feedback_id
     </select>
 
     <!-- 批量统计用户回复数（用户会话页左侧列表，一条 SQL 覆盖整页用户） -->
@@ -54,15 +63,20 @@
             #{id}
         </foreach>
           AND r.sender_type IN ('USER', 'ADMIN')
+          AND r.create_time >= f.create_time
         GROUP BY f.user_id
     </select>
 
     <!--
       回复流水筛选：JOIN 场景列名显式加表别名，避免 feedback/reply 两表同名字段歧义。
       维度与反馈列表保持一致（共用同一份 cond / times 入参）。
+      不变式：回复时间不早于所属反馈的创建时间。反馈被删除重建后自增归 1，
+      而本表旧行可能残留（V25 是 CREATE TABLE IF NOT EXISTS，不重建），
+      新反馈复用旧 ID 时历史回复会错挂过来；该条件可挡住此类串号。
     -->
     <sql id="replyFlowFilter">
         1 = 1
+          AND r.create_time &gt;= f.create_time
         <if test="c.senderType != null and c.senderType != ''">
             AND r.sender_type = #{c.senderType}
         </if>

@@ -1,5 +1,19 @@
-# 集成测试环境配置（本机 Docker：MySQL 8 + Redis 7，见项目根 docker-compose）
+# 集成测试环境配置（本机 Docker：MySQL 5.7 + Redis 7，见项目根 docker-compose）
 # 运行：mvn -Pit test
+#
+# 【重要】IT 连独立库 testdb_it，与开发库 testdb 物理隔离。
+# 原因：各 *IT 的 @Sql 脚本直接引用 db/V*.sql，其中 V5/V9 等带 DROP TABLE 语义
+# （重建表并让自增归 1）。若与开发库共库，跑一次 IT 会：
+#   1) 清空开发库的真实用户数据（feedback 表被 DROP，真实反馈与附件一并丢失）；
+#   2) 主表自增归 1 而从表 tbl_feedback_reply 用 CREATE TABLE IF NOT EXISTS 不重建、
+#      旧行留存，新反馈复用旧 ID 后历史回复会错挂到新反馈上（曾出现管控端
+#      「集成测试管理员」自动回复了真实用户反馈）。
+# 隔离后两类问题同时消失，且测试数据不再出现在开发库的管控端列表里。
+#
+# 首次使用需一次性建库（表结构与开发库零差异，取自 mysqldump --no-data 导出）：
+#   docker exec -i mysql5 mysql -uroot -p"$DSH_DB_PASSWORD" \
+#     < dsh-manager-backend/external_docs/sql/it_bootstrap.sql
+# 脚本可重复执行（内部先 DROP 重建库）。
 spring:
   # it profile 不加载 application-local.yml，凭据需直接从项目根 .env 读取（mvn -Pit test 同样零环境变量）。
   config:
@@ -7,7 +21,7 @@ spring:
       - optional:file:./.env[.properties]
       - optional:file:../.env[.properties]
   datasource:
-    url: jdbc:mysql://127.0.0.1:3306/testdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&allowMultiQueries=true
+    url: jdbc:mysql://127.0.0.1:3306/testdb_it?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&allowMultiQueries=true
     username: root
     password: ${DSH_DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -16,7 +30,8 @@ spring:
       host: 127.0.0.1
       port: 6379
       password: ${DSH_REDIS_PASSWORD}
-      database: 0
+      # 与开发库(local 用 0)错开，避免 IT 的缓存/计数键污染开发环境
+      database: 1
       timeout: 3s
 
 # Redis 加速层开启（验证缓存/ZSet 链路）

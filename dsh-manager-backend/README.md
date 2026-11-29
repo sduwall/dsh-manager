@@ -43,7 +43,7 @@ docker exec -e MYSQL_PWD="$DSH_DB_PASSWORD" mysql8 sh -c "mysql -uroot --default
 mvn spring-boot:run   # 默认 spring.profiles.active=local，连本机 MySQL(testdb) + Redis
 ```
 
-> 配置拆分：`application.yml` 仅公共配置；数据源/Redis/业务参数/鉴权统一放已入库的 `application-local.yml`（凭据由项目根 `.env` 或环境变量注入）。集成测试用 `src/test/resources/application-it.yml`，本地联调自动建表用 `application-verify.yml`，三者都连本机库；仓库不再提供 dev / prod 环境配置。
+> 配置拆分：`application.yml` 仅公共配置；数据源/Redis/业务参数/鉴权统一放已入库的 `application-local.yml`（凭据由项目根 `.env` 或环境变量注入）。集成测试用 `src/test/resources/application-it.yml`（连独立库 `testdb_it`），本地联调自动建表用 `application-verify.yml`，三者都连本机 MySQL 实例；仓库不再提供 dev / prod 环境配置。
 
 ### 4. 测试
 
@@ -51,6 +51,19 @@ mvn spring-boot:run   # 默认 spring.profiles.active=local，连本机 MySQL(te
 mvn test          # 单元测试（无需外部依赖）
 mvn -Pit test     # 集成测试（需 MySQL + Redis，配置见 src/test/resources/application-it.yml）
 ```
+
+> **集成测试连独立库 `testdb_it`，与开发库 `testdb` 物理隔离。**
+> 各 `*IT` 的 `@Sql` 直接引用 `db/V*.sql`，其中 `V5`/`V9` 等带 `DROP TABLE` 语义
+> （重建表并让自增归 1）。若与开发库共库，跑一次 IT 会清空开发库的真实用户数据，
+> 且主表自增归 1 而从表 `tbl_feedback_reply` 不重建、旧行留存，新反馈复用旧 ID 后
+> 历史回复会错挂（曾表现为管控端「集成测试管理员」自动回复了真实用户反馈）。
+>
+> 首次使用需一次性建库（表结构与开发库零差异，取自 `mysqldump --no-data` 导出；脚本可重复执行）：
+>
+> ```bash
+> docker exec -i mysql5 mysql -uroot -p"$DSH_DB_PASSWORD" \
+>   < external_docs/sql/it_bootstrap.sql
+> ```
 
 ## 鉴权（OIDC 单点登录）
 

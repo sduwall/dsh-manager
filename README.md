@@ -68,6 +68,8 @@ docker compose up -d
 
 随后按 [后端 README](dsh-manager-backend/README.md) 初始化数据库并启动后端，按 [前端 README](dsh-manager-frontend/README.md) 启动管控台，另需启动 [`dsh-oidc-sso`](dsh-oidc-sso/) 提供单点登录。
 
+> 集成测试（`mvn -Pit test`）使用独立库 `testdb_it`，不碰开发库 `testdb` —— 避免测试脚本重建表时清掉本地真实数据。建库方式见 [后端 README](dsh-manager-backend/README.md#4-测试)。
+
 ## 本地配置与凭据（换环境必读）
 
 **仓库零明文凭据**：`application-local.yml`、`application-it.yml`、`application-verify.yml`、`docker-compose.yml` 以及全部文档中的口令/密钥都改为环境变量占位符。配置本体（数据源地址、Redis、上报参数、OIDC、限流、埋点等）全部入库，换环境 clone 后不会丢；凭据放本机 `.env`（不入库）或系统环境变量，按新环境重设一次即可。
