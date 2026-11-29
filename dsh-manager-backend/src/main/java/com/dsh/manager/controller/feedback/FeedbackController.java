@@ -1,6 +1,7 @@
 package com.dsh.manager.controller.feedback;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.common.ContentDispositionUtils;
 import com.dsh.manager.common.IpUtils;
 import com.dsh.manager.domain.dto.FeedbackQueryCondition;
 import com.dsh.manager.domain.dto.FeedbackReplyRequest;
@@ -197,10 +198,11 @@ public class FeedbackController {
             Path file = feedbackAttachmentService.requireFile(id, manager ? null : principal.stableId());
             String fileName = meta.getFileName();
             MediaType mediaType = safeMediaType(meta.getContentType());
-            String encoded = fileName.replace("\"", "");
             return ResponseEntity.ok()
                     .contentType(mediaType)
-                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + encoded + "\"")
+                    // 文件名可能是中文（用户上传的原始名），必须走 RFC 5987 编码，
+                    // 否则 Tomcat 按 ISO-8859-1 写头会抛异常并丢弃整个 Content-Disposition
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDispositionUtils.inline(fileName))
                     .contentLength(Files.size(file))
                     .body(new FileSystemResource(file));
         } catch (RuntimeException e) {

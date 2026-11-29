@@ -34,6 +34,18 @@ function canRetry(config?: RetryConfig): config is RetryConfig {
   return !!config && !config._retry && !isAuthPage()
 }
 
+/**
+ * 二进制 / 文本响应类型：这些响应体不是 ApiResult 结构，
+ * 没有 code / message 字段，不能按业务码判定成功与否。
+ */
+const RAW_RESPONSE_TYPES = ['blob', 'arraybuffer', 'text', 'stream']
+
+/** 该响应是否为「原始响应」（二进制下载等），需要绕过 ApiResult 业务码判定。 */
+function isRawResponse(response: AxiosResponse): boolean {
+  const type = response.config?.responseType
+  return !!type && RAW_RESPONSE_TYPES.includes(type)
+}
+
 // 请求拦截：异步拿有效 access_token 后注入 Bearer；登录/回调页无 token 时静默跳过
 instance.interceptors.request.use(async (config) => {
   const auth = useAuthStore()
@@ -56,6 +68,12 @@ instance.interceptors.request.use(async (config) => {
 // 响应拦截：code===0 返回；40101 / HTTP 401 刷新后重发一次；失败则登出跳登录
 instance.interceptors.response.use(
   async (response: AxiosResponse<ApiResult<unknown>>) => {
+    // 二进制响应（反馈截图、插件包下载等）不是 ApiResult 结构：body.code 为 undefined。
+    // 若继续按业务码判定，会被当成「失败且无错误码」而 reject，导致下载必然失败
+    // （反馈详情里的截图一直显示「图片加载失败」）。此类响应直接放行。
+    if (isRawResponse(response)) {
+      return response
+    }
     const body = response.data
     if (body == null) {
       return response

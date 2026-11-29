@@ -397,18 +397,26 @@ function onSubmitted(): void {
         </el-table-column>
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
-            <el-dropdown v-if="canManage" trigger="click" @command="(cmd: FeedbackStatus) => onStatusChange(row, cmd)">
-              <el-button link type="primary" @click.stop>流转状态</el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-for="item in STATUS_OPTIONS" :key="item.value" :command="item.value"
-                                    :disabled="row.status === item.value">
-                    {{ item.label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-            <el-button link type="primary" @click.stop="goDetail(row)">详情</el-button>
+            <!--
+              操作区用统一 flex 容器：el-dropdown 自身是 inline-flex 的 div，
+              会打断 Element Plus 的 `.el-button + .el-button { margin-left: 12px }`
+              相邻选择器 —— 按钮会贴在一起，且两者 vertical-align 基准不同（inline-flex vs middle）
+              导致基线错位。放进 flex 容器后由 gap 控距、align-items 统一对齐。
+            -->
+            <div class="feedback-row-actions">
+              <el-dropdown v-if="canManage" trigger="click" @command="(cmd: FeedbackStatus) => onStatusChange(row, cmd)">
+                <el-button link type="primary" @click.stop>流转状态</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-for="item in STATUS_OPTIONS" :key="item.value" :command="item.value"
+                                      :disabled="row.status === item.value">
+                      {{ item.label }}
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+              <el-button link type="primary" @click.stop="goDetail(row)">详情</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -430,6 +438,17 @@ function onSubmitted(): void {
 </template>
 
 <style scoped>
+/*
+ * 操作列：两个操作统一放进 flex 容器。
+ * el-dropdown 打断了 `.el-button + .el-button` 的 12px 间距规则，
+ * 且它与 el-button 的 vertical-align 基准不同（inline-flex vs middle），
+ * 直接并列会让「流转状态」与「详情」贴在一起且基线错位。
+ */
+.feedback-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .summary-bar {
   display: flex;
   align-items: center;

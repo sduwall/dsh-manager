@@ -1,6 +1,7 @@
 package com.dsh.manager.controller.release;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.common.ContentDispositionUtils;
 import com.dsh.manager.domain.entity.AppPackage;
 import com.dsh.manager.domain.entity.AppPackageDownloadLog;
 import com.dsh.manager.domain.vo.AppPackageVO;
@@ -111,7 +112,7 @@ public class AppPackageController {
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_OCTET_STREAM)
                     .header(HttpHeaders.CONTENT_DISPOSITION,
-                            "attachment; filename=\"" + file.getFileName() + "\"")
+                            ContentDispositionUtils.attachment(file.getFileName().toString()))
                     .contentLength(Files.size(file))
                     .body(new FileSystemResource(file));
         } catch (Exception e) {

@@ -129,6 +129,25 @@ describe('反馈增强字段契约（类型 / 严重程度 / 模块定位 / 截�
     expect(feedbackVo).toContain('List<FeedbackAttachmentVO> attachments')
   })
 
+  it('列表操作列的两个操作按钮对齐（统一 flex 容器控距与对齐）', () => {
+    // el-dropdown 自身是 inline-flex 的 div，会打断 Element Plus 的
+    // `.el-button + .el-button { margin-left: 12px }` 相邻选择器，
+    // 且它与 el-button 的 vertical-align 基准不同（inline-flex vs middle），
+    // 直接并列会导致「流转状态」与「详情」贴在一起、基线错位。
+    expect(list).toContain('class="feedback-row-actions"')
+    expect(list).toContain('.feedback-row-actions {')
+    // 两个操作必须同在这个容器内
+    const actions = list.slice(list.indexOf('feedback-row-actions'),
+      list.indexOf('feedback-row-actions') + 1200)
+    expect(actions).toContain('流转状态')
+    expect(actions).toContain('详情')
+    // flex 容器：gap 控距 + align-items 统一垂直对齐
+    const style = list.slice(list.indexOf('.feedback-row-actions {'))
+    expect(style.slice(0, 200)).toContain('display: flex')
+    expect(style.slice(0, 200)).toContain('align-items: center')
+    expect(style.slice(0, 200)).toContain('gap: 12px')
+  })
+
   it('附件上传/下载接口前后端对齐', () => {
     expect(controller).toContain('@PostMapping(FeedbackApiPaths.ATTACHMENT_UPLOAD_PATH)')
     expect(controller).toContain('@GetMapping(FeedbackApiPaths.ATTACHMENT_DOWNLOAD_PATH)')

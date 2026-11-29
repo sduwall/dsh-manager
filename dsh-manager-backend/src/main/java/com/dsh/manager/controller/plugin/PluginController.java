@@ -1,6 +1,7 @@
 package com.dsh.manager.controller.plugin;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.common.ContentDispositionUtils;
 import com.dsh.manager.domain.dto.ClientAccessContext;
 import com.dsh.manager.domain.dto.ClientAccessContextResolver;
 import com.dsh.manager.domain.dto.PluginInfoRequest;
@@ -136,7 +137,7 @@ public class PluginController {
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_OCTET_STREAM)
                     .header(HttpHeaders.CONTENT_DISPOSITION,
-                            "attachment; filename=\"" + file.getFileName().toString() + "\"")
+                            ContentDispositionUtils.attachment(file.getFileName().toString()))
                     .contentLength(Files.size(file))
                     .body(resource);
         } catch (Exception e) {
