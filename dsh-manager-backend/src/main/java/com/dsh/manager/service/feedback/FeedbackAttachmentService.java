@@ -161,7 +161,14 @@ public class FeedbackAttachmentService {
                 throw new BizException(ErrorCode.FEEDBACK_ATTACHMENT_NOT_FOUND, "附件不存在: id=" + id);
             }
         }
-        Path file = storageRoot().resolve(attachment.getStoragePath()).normalize();
+        Path root = storageRoot();
+        Path file = root.resolve(attachment.getStoragePath()).normalize();
+        // DB 里的 storagePath 正常由服务端生成，但仍要防越界：配置根目录变更、
+        // 历史脏数据或手工改库都可能让相对路径逃出根目录，进而读到任意本地文件。
+        if (!file.startsWith(root)) {
+            log.warn("[FeedbackAttachment] 附件路径越界拒绝 id={} path={}", id, attachment.getStoragePath());
+            throw new BizException(ErrorCode.FEEDBACK_ATTACHMENT_NOT_FOUND, "附件不存在: id=" + id);
+        }
         if (!Files.isRegularFile(file)) {
             throw new BizException(ErrorCode.FEEDBACK_ATTACHMENT_NOT_FOUND, "附件文件已丢失: id=" + id);
         }

@@ -60,7 +60,10 @@ describe('反馈附件存储路径配置契约', () => {
     // 每次读写都重新解析路径，改配置后下一次即生效
     expect(serviceJava).toContain('private Path storageRoot()')
     expect(serviceJava).toContain('storageRoot().resolve(relative)')
-    expect(serviceJava).toContain('storageRoot().resolve(attachment.getStoragePath())')
+    // 下载侧先取一次 root，再用 root.resolve 做越界校验；仍保证每次读都重新解析
+    expect(serviceJava).toContain('Path root = storageRoot()')
+    expect(serviceJava).toContain('root.resolve(attachment.getStoragePath())')
+    expect(serviceJava).toContain('file.startsWith(root)')
     // yml 仅作降级兜底
     expect(serviceJava).toContain('fallbackStorageRoot')
   })

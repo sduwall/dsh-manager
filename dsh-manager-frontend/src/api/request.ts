@@ -46,6 +46,49 @@ function isRawResponse(response: AxiosResponse): boolean {
   return !!type && RAW_RESPONSE_TYPES.includes(type)
 }
 
+/**
+ * 从错误响应体里提取后端业务消息。
+ *
+ * <p>二进制请求（responseType=blob）失败时，axios 的 error.response.data 是 Blob，
+ * 直接读 `.message` 必然为空，只能按 HTTP 状态兜底成「网络错误」，
+ * 用户看不到「附件不存在 / 无权访问」这类真实原因。这里兼容三种形态：
+ * ApiResult 对象、JSON 字符串、Blob（先 text() 再按字符串解析）。
+ */
+export async function extractBackendMessage(data: unknown): Promise<string | undefined> {
+  if (data == null) return undefined
+  if (typeof data === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(data)
+      const message = (parsed as { message?: unknown } | null)?.message
+      return typeof message === 'string' ? message : undefined
+    } catch {
+      return undefined
+    }
+  }
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    try {
+      // 浏览器原生 Blob 有 text()；jsdom 的 Blob 可能只有 FileReader，二者都要兼容。
+      if (typeof data.text === 'function') {
+        return await extractBackendMessage(await data.text())
+      }
+      const text = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result ?? ''))
+        reader.onerror = () => reject(reader.error)
+        reader.readAsText(data)
+      })
+      return await extractBackendMessage(text)
+    } catch {
+      return undefined
+    }
+  }
+  if (typeof data === 'object' && 'message' in data) {
+    const message = (data as { message?: unknown }).message
+    return typeof message === 'string' ? message : undefined
+  }
+  return undefined
+}
+
 // 请求拦截：异步拿有效 access_token 后注入 Bearer；登录/回调页无 token 时静默跳过
 instance.interceptors.request.use(async (config) => {
   const auth = useAuthStore()
@@ -103,7 +146,8 @@ instance.interceptors.response.use(
     return Promise.reject(new Error(body.message || errorMessage(body.code)))
   },
   async (error) => {
-    const backendMsg = error.response?.data?.message
+    // blob/arraybuffer 请求的失败响应体也是二进制，需解码后才能拿到后端 message
+    const backendMsg = await extractBackendMessage(error.response?.data)
     if (error.response?.status === 401) {
       const auth = useAuthStore()
       const config = error.config as RetryConfig | undefined

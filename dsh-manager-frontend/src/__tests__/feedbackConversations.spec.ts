@@ -179,6 +179,13 @@ describe('反馈增强字段契约（类型 / 严重程度 / 模块定位 / 截�
     expect(dialog).toContain('modulePath')
   })
 
+  it('详情页刷新与卸载时回收附件 Object URL', () => {
+    expect(detail).toContain('releaseAttachmentUrls')
+    expect(detail).toContain('onBeforeUnmount(releaseAttachmentUrls)')
+    expect(detail).toContain('URL.revokeObjectURL')
+    expect(detail).toContain('attachmentObjectUrls.push(url)')
+  })
+
   it('会话页时间线带出反馈类型/严重程度/模块', () => {
     expect(conv).toContain('msg.feedbackTypeLabel')
     expect(conv).toContain('msg.severityLabel')

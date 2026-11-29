@@ -191,6 +191,25 @@ class FeedbackAttachmentServiceTest {
         assertThat(countFiles(tempDir)).isEqualTo(1);
     }
 
+    /** 存储路径被篡改（../）时不得越过配置根目录读文件。 */
+    @Test
+    void requireFile_路径越界_拒绝读取根目录外文件() throws Exception {
+        Path outside = Files.createTempFile(tempDir.getParent(), "fb-outside-", ".txt");
+        try {
+            FeedbackAttachment attachment = new FeedbackAttachment();
+            attachment.setId(200L);
+            attachment.setFeedbackId(7L);
+            attachment.setStoragePath("../" + outside.getFileName());
+            when(attachmentMapper.selectById(200L)).thenReturn(attachment);
+
+            assertThatThrownBy(() -> service.requireFile(200L, null))
+                    .isInstanceOf(BizException.class);
+            assertThat(outside).exists();
+        } finally {
+            Files.deleteIfExists(outside);
+        }
+    }
+
     private long countFiles(Path dir) throws Exception {
         try (var walk = Files.walk(dir)) {
             return walk.filter(Files::isRegularFile).count();

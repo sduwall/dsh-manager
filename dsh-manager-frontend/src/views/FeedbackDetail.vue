@@ -7,7 +7,7 @@
  * - 管理员可在详情页直接流转状态、发送回复；回复时若仍为待处理会自动接单
  * - 非管理员只读，不能回复也不能流转（后端同样校验）
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { fetchFeedbackAttachmentUrl, getFeedback, replyFeedback, updateFeedbackStatus } from '@/api/feedback'
@@ -46,6 +46,16 @@ const replyContent = ref('')
 const sending = ref(false)
 /** 附件下载后的 object URL（key=附件ID），<img> 直接展示，避免 Bearer 头缺失 */
 const attachmentUrls = ref<Record<number, string>>({})
+/** 已创建的 object URL 句柄：每次刷新详情/卸载页面都要释放，否则回复一次泄漏一批 */
+let attachmentObjectUrls: string[] = []
+
+function releaseAttachmentUrls(): void {
+  attachmentObjectUrls.forEach((url) => URL.revokeObjectURL(url))
+  attachmentObjectUrls = []
+  attachmentUrls.value = {}
+}
+
+onBeforeUnmount(releaseAttachmentUrls)
 
 const statusType = computed<'danger' | 'warning' | 'success' | 'info'>(
   () => STATUS_OPTIONS.find((item) => item.value === detail.value?.status)?.type ?? 'info',
@@ -87,16 +97,20 @@ onMounted(() => void loadDetail())
 async function loadDetail(): Promise<void> {
   loading.value = true
   try {
-    detail.value = await getFeedback(id)
-    // 逐张下载截图（单张失败不阻断详情）
+    const next = await getFeedback(id)
+    // 逐张下载截图（单张失败不阻断详情）。刷新前先释放上一批，避免内存泄漏。
+    releaseAttachmentUrls()
     const urls: Record<number, string> = {}
-    for (const att of detail.value?.attachments || []) {
+    for (const att of next?.attachments || []) {
       try {
-        urls[att.id] = await fetchFeedbackAttachmentUrl(att.id)
+        const url = await fetchFeedbackAttachmentUrl(att.id)
+        urls[att.id] = url
+        attachmentObjectUrls.push(url)
       } catch {
         // 单张图片加载失败不阻断
       }
     }
+    detail.value = next
     attachmentUrls.value = urls
   } catch {
     ElMessage.warning('反馈详情加载失败，请确认记录是否存在')

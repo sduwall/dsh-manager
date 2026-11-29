@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { AxiosResponse } from 'axios'
-import instance from '@/api/request'
+import instance, { extractBackendMessage } from '@/api/request'
 
 /** 取出 axios 实例上注册的响应拦截器「成功分支」处理函数。 */
 function responseHandler(): (r: AxiosResponse) => Promise<AxiosResponse> {
@@ -64,5 +64,32 @@ describe('响应拦截器 · 二进制响应放行', () => {
     const response = fakeResponse({ code: 50001, message: '服务内部错误' }, 'json')
 
     await expect(responseHandler()(response)).rejects.toThrow('服务内部错误')
+  })
+})
+
+describe('响应拦截器 · 二进制失败响应仍显示后端原因', () => {
+  it('blob 错误体中的 JSON message 可被还原', async () => {
+    const blob = new Blob(
+      [JSON.stringify({ code: 404, message: '附件不存在' })],
+      { type: 'application/json' },
+    )
+
+    await expect(extractBackendMessage(blob)).resolves.toBe('附件不存在')
+  })
+
+  it('普通 ApiResult 对象的 message 不受影响', async () => {
+    await expect(extractBackendMessage({ code: 50001, message: '服务内部错误' }))
+      .resolves.toBe('服务内部错误')
+  })
+
+  it('JSON 字符串形态的错误体也能解析', async () => {
+    await expect(extractBackendMessage('{"code":42901,"message":"提交过于频繁"}'))
+      .resolves.toBe('提交过于频繁')
+  })
+
+  it('非 JSON 或空错误体回退给调用方通用提示', async () => {
+    await expect(extractBackendMessage(new Blob(['<html>502</html>']))).resolves.toBeUndefined()
+    await expect(extractBackendMessage(null)).resolves.toBeUndefined()
+    await expect(extractBackendMessage({ code: 50001 })).resolves.toBeUndefined()
   })
 })
