@@ -40,6 +40,13 @@ describe('工作台目录契约', () => {
     for (const field of [
       'workspaceCode',
       'profileCode',
+      'iconBase64',
+      'manageRoles',
+      'useRoles',
+      'manageUsers',
+      'useUsers',
+      'canManage',
+      'canUse',
       'pluginIds',
       'skills',
       'sortOrder',
@@ -64,11 +71,43 @@ describe('工作台目录契约', () => {
     expect(beService).not.toContain('requireConsole(Permission.RECIPE_MANAGE)')
   })
 
-  it('菜单与路由都按 workspace:manage 过滤', () => {
+  it('工作台页面对使用授权用户开放，菜单/路由不再设 workspace:manage 门槛', () => {
     expect(router).toContain("path: 'workspaces'")
-    expect(router).toContain("permission: 'workspace:manage'")
+    expect(router).not.toMatch(/path: 'workspaces'[\s\S]{0,200}permission: 'workspace:manage'/)
     expect(layout).toContain("path: '/workspaces'")
-    expect(layout).toContain("permission: 'workspace:manage'")
+    expect(page).toContain('只读（有使用权限）')
+  })
+
+  it('工作台授权：管理隐含使用，后端按 sub/roles 过滤且默认拒绝', () => {
+    const beAcl = read(
+      `${backendRoot}/src/main/java/com/dsh/manager/service/workspace/WorkspaceAcl.java`
+    )
+    expect(beAcl).toContain('boolean canManage(OidcPrincipal principal, Collection<WorkspaceGrant> grants)')
+    expect(beAcl).toContain('boolean canUse(OidcPrincipal principal, Collection<WorkspaceGrant> grants)')
+    // 授权存关系表，不再塞进工作台表 JSON 列
+    expect(beService).toContain('loadGrantsForIdentity')
+    expect(beService).toContain('workspaceGrantMapper')
+    expect(beService).not.toContain('setManageRolesJson')
+    expect(page).toContain('管理角色')
+    expect(page).toContain('使用用户')
+  })
+
+  it('工作台授权存关系表：一条授权一行，带唯一索引与主体查询索引', () => {
+    const migration = read(
+      `${backendRoot}/src/main/resources/db/V29__workspace_icon_and_acl.sql`
+    )
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS `tbl_workspace_grant`')
+    expect(migration).toContain('UNIQUE KEY `uk_grant`')
+    expect(migration).toContain('KEY `idx_lookup`')
+    expect(migration).toContain('DROP COLUMN manage_users_json')
+    expect(migration).not.toContain('ADD COLUMN manage_users_json')
+  })
+
+  it('图标上传走独立接口，后端归一化为 64x64 PNG', () => {
+    expect(api).toContain('/v1/workspace/icon')
+    expect(page).toContain('上传图片')
+    expect(read(`${backendRoot}/src/main/java/com/dsh/manager/service/workspace/WorkspaceIconService.java`))
+      .toContain('ICON_SIZE = 64')
   })
 
   it('插件白名单为空表示不裁剪，前后端都落成空数组而非 null', () => {

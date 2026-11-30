@@ -3,9 +3,12 @@ package com.dsh.manager.service.workspace;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.dsh.manager.domain.dto.WorkspaceRequest;
 import com.dsh.manager.domain.entity.Workspace;
+import com.dsh.manager.domain.entity.WorkspaceGrant;
 import com.dsh.manager.domain.vo.WorkspaceVO;
+import com.dsh.manager.repository.WorkspaceGrantMapper;
 import com.dsh.manager.repository.WorkspaceMapper;
 import com.dsh.manager.service.auth.AccessGuard;
+import com.dsh.manager.service.auth.OidcPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,14 +28,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * 工作台目录服务单测：客户端只读上架、管理列表权限、插件白名单/技能集序列化、
- * 唯一码校验、以及「空白名单 = 不裁剪插件」这一隔离语义的关键口径。
+ * 工作台目录服务单测：客户端只读上架、按 grant 过滤、授权行重建、
+ * 插件白名单/技能集序列化、唯一码校验，以及「空白名单 = 不裁剪插件」关键口径。
  */
 @ExtendWith(MockitoExtension.class)
 class WorkspaceServiceTest {
 
     @Mock
     private WorkspaceMapper workspaceMapper;
+    @Mock
+    private WorkspaceGrantMapper workspaceGrantMapper;
     @Mock
     private AccessGuard accessGuard;
     @Spy
@@ -52,8 +57,73 @@ class WorkspaceServiceTest {
         assertEquals(2, list.size());
         assertEquals("wall-web", list.get(0).getWorkspaceCode());
         assertEquals("wall-web", list.get(0).getProfileCode());
-        // 客户端只读路径不需要管理权限
         verify(accessGuard, never()).requireConsole(anyString());
+    }
+
+    @Test
+    void listPublishedFiltersByWorkspaceUseGrant() {
+        Workspace granted = workspace("granted", "wall-web", 1, 10);
+        granted.setId(1L);
+        Workspace hidden = workspace("hidden", "wall-web", 1, 20);
+        hidden.setId(2L);
+        when(workspaceMapper.selectList(any(QueryWrapper.class))).thenReturn(Arrays.asList(granted, hidden));
+        // 只有工作台 1 给 u1 授权
+        when(workspaceGrantMapper.selectList(any(QueryWrapper.class)))
+                .thenReturn(List.of(grant(1L, WorkspaceGrant.TYPE_USER, "u1", WorkspaceGrant.PERM_USE)));
+
+        OidcPrincipal user = new OidcPrincipal("u1", "u1", "u1", "", "desktop", "", 0L,
+                List.of("USER"), List.of());
+        List<WorkspaceVO> list = workspaceService.listPublished(user);
+
+        assertEquals(1, list.size());
+        assertEquals("granted", list.get(0).getWorkspaceCode());
+    }
+
+    @Test
+    void listPublishedLetsSuperAdminSeeAllPublished() {
+        Workspace a = workspace("a", "wall-web", 1, 10);
+        a.setId(1L);
+        when(workspaceMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of(a));
+
+        OidcPrincipal admin = new OidcPrincipal("admin", "admin", "admin", "", "desktop", "", 0L,
+                List.of(), List.of("workspace:manage"));
+        List<WorkspaceVO> list = workspaceService.listPublished(admin);
+
+        assertEquals(1, list.size());
+    }
+
+    @Test
+    void saveRebuildsGrantRowsAndKeepsIcon() {
+        WorkspaceRequest req = new WorkspaceRequest();
+        req.setWorkspaceCode("wall-acl");
+        req.setProfileCode("wall-profile");
+        req.setTitleZh("授权工作台");
+        req.setTitleEn("Acl Workspace");
+        req.setIconBase64("iVBORw0KGgo=");
+        req.setManageRoles(List.of("WORKSPACE_MANAGER"));
+        req.setUseRoles(List.of("USER"));
+        req.setManageUsers(List.of("admin-sub"));
+        req.setUseUsers(List.of("u1", "u2"));
+        when(workspaceMapper.selectCount(any(QueryWrapper.class))).thenReturn(0L);
+        when(workspaceMapper.insert(any(Workspace.class))).thenReturn(1);
+
+        workspaceService.save(req);
+
+        ArgumentCaptor<Workspace> captor = ArgumentCaptor.forClass(Workspace.class);
+        verify(workspaceMapper).insert(captor.capture());
+        assertEquals("iVBORw0KGgo=", captor.getValue().getIconBase64());
+
+        // 先删旧授权行，再按 4 组重建：1 + 1 + 1 + 2 = 5 行
+        verify(workspaceGrantMapper).delete(any(QueryWrapper.class));
+        ArgumentCaptor<WorkspaceGrant> gc = ArgumentCaptor.forClass(WorkspaceGrant.class);
+        verify(workspaceGrantMapper, times(5)).insert(gc.capture());
+        List<WorkspaceGrant> rows = gc.getAllValues();
+        assertTrue(rows.stream().anyMatch(r -> WorkspaceGrant.TYPE_ROLE.equals(r.getPrincipalType())
+                && WorkspaceGrant.PERM_MANAGE.equals(r.getPermission())
+                && "WORKSPACE_MANAGER".equals(r.getPrincipalId())));
+        assertTrue(rows.stream().anyMatch(r -> WorkspaceGrant.TYPE_USER.equals(r.getPrincipalType())
+                && WorkspaceGrant.PERM_USE.equals(r.getPermission())
+                && "u2".equals(r.getPrincipalId())));
     }
 
     @Test
@@ -76,23 +146,19 @@ class WorkspaceServiceTest {
         req.setSkills(Arrays.asList(" review "));
         when(workspaceMapper.selectCount(any(QueryWrapper.class))).thenReturn(0L);
         when(workspaceMapper.insert(any(Workspace.class))).thenReturn(1);
-        when(workspaceMapper.selectById(any())).thenAnswer(inv -> inv.getArgument(0));
 
         workspaceService.save(req);
 
         ArgumentCaptor<Workspace> captor = ArgumentCaptor.forClass(Workspace.class);
         verify(workspaceMapper).insert(captor.capture());
-        Workspace inserted = captor.getValue();
-        // 空白剔除 + 去重，插件白名单顺序保留
-        assertEquals("[\"web-app\",\"tool-bash\"]", inserted.getPluginIdsJson());
-        assertEquals("[\"review\"]", inserted.getSkillsJson());
-        assertEquals("wall-profile", inserted.getProfileCode());
+        assertEquals("[\"web-app\",\"tool-bash\"]", captor.getValue().getPluginIdsJson());
+        assertEquals("[\"review\"]", captor.getValue().getSkillsJson());
+        assertEquals("wall-profile", captor.getValue().getProfileCode());
         verify(accessGuard).requireConsole("workspace:manage");
     }
 
     @Test
     void emptyPluginIdsMeansNoTrim() {
-        // 空白名单 = 不裁剪插件（全量启用父 profile 插件），落库应为 "[]" 而非 null
         WorkspaceRequest req = new WorkspaceRequest();
         req.setWorkspaceCode("wall-plain");
         req.setProfileCode("wall-profile");
@@ -102,7 +168,6 @@ class WorkspaceServiceTest {
         req.setSkills(null);
         when(workspaceMapper.selectCount(any(QueryWrapper.class))).thenReturn(0L);
         when(workspaceMapper.insert(any(Workspace.class))).thenReturn(1);
-        when(workspaceMapper.selectById(any())).thenAnswer(inv -> inv.getArgument(0));
 
         workspaceService.save(req);
 
@@ -123,6 +188,7 @@ class WorkspaceServiceTest {
 
         assertThrows(com.dsh.manager.exception.BizException.class, () -> workspaceService.save(req));
         verify(workspaceMapper, never()).insert(any(Workspace.class));
+        verify(workspaceGrantMapper, never()).insert(any(WorkspaceGrant.class));
     }
 
     @Test
@@ -148,6 +214,16 @@ class WorkspaceServiceTest {
         bad.setSkillsJson("{oops");
         assertTrue(WorkspaceVO.from(bad).getPluginIds().isEmpty());
         assertTrue(WorkspaceVO.from(bad).getSkills().isEmpty());
+    }
+
+    private WorkspaceGrant grant(Long workspaceId, String type, String principalId, String permission) {
+        WorkspaceGrant g = new WorkspaceGrant();
+        g.setWorkspaceId(workspaceId);
+        g.setPrincipalType(type);
+        g.setPrincipalId(principalId);
+        g.setPermission(permission);
+        g.setCreateTime(LocalDateTime.now());
+        return g;
     }
 
     private Workspace workspace(String code, String profile, int status, int sortOrder) {

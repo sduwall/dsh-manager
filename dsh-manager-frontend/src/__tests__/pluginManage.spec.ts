@@ -114,7 +114,7 @@ describe('能力管理：插件 / 技能拆分与目录引用标识', () => {
     expect(workspacePage).toContain('allow-create')
     expect(workspacePage).toContain('displayCapability')
     // 编辑回显：已配置 id 原样带入
-    expect(workspacePage).toContain('form.pluginIds = row.pluginIds?.length')
+    expect(workspacePage).toContain('pluginIds: [...(row.pluginIds ?? [])]')
   })
 })
 

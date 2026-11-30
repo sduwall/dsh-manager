@@ -758,6 +758,7 @@ CREATE TABLE `tbl_workspace` (
   `title_en` varchar(128) NOT NULL COMMENT '英文标题',
   `desc_zh` varchar(512) DEFAULT '' COMMENT '中文描述',
   `desc_en` varchar(512) DEFAULT '' COMMENT '英文描述',
+  `icon_base64` text NOT NULL COMMENT '64x64 PNG base64；空=无图标',
   `plugin_ids_json` text NOT NULL COMMENT '启用的 cordis 插件 id 白名单 JSON 数组；空数组表示不裁剪（全量启用）',
   `skills_json` text NOT NULL COMMENT '该工作台可见的技能目录名 JSON 数组；空数组表示使用默认技能根',
   `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
@@ -768,6 +769,18 @@ CREATE TABLE `tbl_workspace` (
   UNIQUE KEY `uk_workspace_code` (`workspace_code`),
   KEY `idx_profile_code` (`profile_code`)
 ) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COMMENT='客户端工作台目录（管控端维护，客户端只读上架项）';
+
+CREATE TABLE `tbl_workspace_grant` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `workspace_id` bigint(20) NOT NULL COMMENT '工作台 id',
+  `principal_type` varchar(16) NOT NULL COMMENT '主体类型：ROLE=角色编码 / USER=用户 stable sub',
+  `principal_id` varchar(128) NOT NULL COMMENT '角色编码或用户 stable sub',
+  `permission` varchar(16) NOT NULL COMMENT '权限：MANAGE=可管理（隐含使用） / USE=仅可使用',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_grant` (`workspace_id`, `principal_type`, `principal_id`, `permission`),
+  KEY `idx_lookup` (`principal_type`, `principal_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作台授权：角色/用户 × 管理/使用';
 
 -- ---------------------------------------------------------------------
 -- 种子数据：启动期 GeneralSettingService / RateLimitSettingCache 会读这两张表，

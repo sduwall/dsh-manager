@@ -2,6 +2,7 @@ package com.dsh.manager.controller.capability;
 
 import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.vo.WorkspaceVO;
+import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.service.workspace.WorkspaceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +30,6 @@ public class WorkspaceCatalogController {
 
     @GetMapping("/list")
     public ApiResult<List<WorkspaceVO>> list() {
-        return ApiResult.success(workspaceService.listPublished());
+        return ApiResult.success(workspaceService.listPublished(AuthContext.require()));
     }
 }

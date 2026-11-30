@@ -120,10 +120,11 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '配方管理', permission: 'recipe:manage' },
       },
       {
+        // 工作台按单个工作台授权过滤：使用授权用户也要能进入页面查看，故不设菜单级权限。
         path: 'workspaces',
         name: 'workspace-manage',
         component: lazy(() => import('@/views/WorkspaceManage.vue')),
-        meta: { title: '工作台管理', permission: 'workspace:manage' },
+        meta: { title: '工作台管理' },
       },
       {
         path: 'feedback',

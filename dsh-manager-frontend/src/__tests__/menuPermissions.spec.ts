@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * 菜单/路由权限守卫：8 个管理页必须有对应权限点才能进入。
+ * 菜单/路由权限守卫：7 个管理页必须有对应权限点才能进入；工作台按单工作台授权另行过滤。
  *
  * <p>两道防线：
  * 1. MainLayout 按 auth.can() 过滤菜单项（无权限连入口都不展示）；
@@ -43,12 +43,11 @@ vi.mock('@/views/CentrifugoMonitor.vue', () => ({ default: EmptyPage }))
 
 const { default: router } = await import('@/router')
 
-/** 8 个受限路径 → 应有权限点；只读页面不在此列，对所有登录用户开放。 */
+/** 7 个受限路径 → 应有权限点；只读页面不在此列，对所有登录用户开放。 */
 const RESTRICTED: Record<string, string> = {
   '/models': 'model:manage',
   '/plugins': 'plugin:manage',
   '/recipes': 'recipe:manage',
-  '/workspaces': 'workspace:manage',
   '/general-config': 'general-config:manage',
   '/rate-limit-config': 'rate-limit:manage',
   '/track-config': 'track-config:manage',
@@ -60,14 +59,15 @@ describe('管理菜单权限与路由守卫', () => {
     granted.clear()
   })
 
-  it('8 个管理页都配置了正确的 permission meta', () => {
+  it('7 个管理页都配置了正确的 permission meta', () => {
     for (const [path, permission] of Object.entries(RESTRICTED)) {
       expect(router.resolve(path).meta.permission, path).toBe(permission)
     }
   })
 
   it('只读页面对所有登录用户开放（无 permission meta）', () => {
-    for (const path of ['/online', '/releases', '/users', '/capability', '/feedback']) {
+    // /workspaces 允许「只有使用授权」的用户进入查看，列表由后端按工作台授权过滤。
+    for (const path of ['/online', '/releases', '/users', '/capability', '/feedback', '/workspaces']) {
       expect(router.resolve(path).meta.permission, path).toBeUndefined()
     }
   })

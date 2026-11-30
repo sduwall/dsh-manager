@@ -1,12 +1,11 @@
 /**
  * 工作台目录（管控端）· 后端接口契约
  * ------------------------------------------------------------------
- * 路径前缀：/api/v1/workspace（管理端，需 workspace:manage 权限且仅管控端 client）
- * 客户端只读上架项走 /api/v1/capability/workspace/list（见桌面端 workspaceApi.ts）。
+ * 路径前缀：/api/v1/workspace（管理端，仅管控端 client）
+ * 客户端只读上架且当前用户有使用权限的项走 /api/v1/capability/workspace/list。
  *
- * 工作台与配方并存且职责不同：
- *   配方（recipe）  → 装哪些包（bundles）
- *   工作台（workspace）→ 以什么身份运行（归属 profile + 启用插件白名单 + 技能集）
+ * 权限口径：管理授权隐含使用；全局 workspace:manage 可见可管全部；
+ * 四组授权全空的普通用户客户端与管控端均看不到该工作台。
  */
 import instance, { get, post, put } from './request'
 
@@ -20,6 +19,16 @@ export interface WorkspaceItem {
   titleEn: string
   descZh: string
   descEn: string
+  /** 64x64 PNG base64；展示时拼 data:image/png;base64, 前缀。 */
+  iconBase64: string
+  /** 授权：角色编码 / 用户 sub；管理授权隐含使用。 */
+  manageRoles: string[]
+  useRoles: string[]
+  manageUsers: string[]
+  useUsers: string[]
+  /** 当前用户对该工作台的有效权限，由后端计算，前端不能自行推断。 */
+  canManage: boolean
+  canUse: boolean
   /** 启用的 cordis 插件 id 白名单；空数组表示不裁剪（全量启用父 profile 插件）。 */
   pluginIds: string[]
   /** 该工作台可见的技能目录名；空数组表示沿用默认技能根。 */
@@ -29,15 +38,31 @@ export interface WorkspaceItem {
   updateTime?: string
 }
 
-/** 管理列表（全状态）。 */
+export type WorkspacePayload = Omit<WorkspaceItem, 'id' | 'updateTime' | 'canManage' | 'canUse'>
+
+/** 管理列表：当前用户可见的全部状态工作台。 */
 export function listWorkspaces(): Promise<WorkspaceItem[]> {
   return get<WorkspaceItem[]>('/v1/workspace/list')
 }
 
+/** 授权编辑器候选。 */
+export interface WorkspaceOptions {
+  roles: string[]
+  users: Array<{ sub: string; username: string; displayName: string }>
+}
+export function getWorkspaceOptions(): Promise<WorkspaceOptions> {
+  return get<WorkspaceOptions>('/v1/workspace/options')
+}
+
+/** 上传图标：后端归一化为 64x64 PNG，返回 base64（不含前缀）。 */
+export function uploadWorkspaceIcon(file: File): Promise<string> {
+  const form = new FormData()
+  form.append('file', file)
+  return post<string>('/v1/workspace/icon', form)
+}
+
 /** 新增。 */
-export function createWorkspace(
-  payload: Omit<WorkspaceItem, 'id' | 'updateTime'>
-): Promise<WorkspaceItem> {
+export function createWorkspace(payload: WorkspacePayload): Promise<WorkspaceItem> {
   return post<WorkspaceItem>('/v1/workspace', payload)
 }
 

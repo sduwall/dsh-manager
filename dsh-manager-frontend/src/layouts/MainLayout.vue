@@ -65,7 +65,8 @@ const allGroups: MenuGroup[] = [
       { path: '/models', label: '模型管理', icon: markRaw(Cpu), permission: 'model:manage' },
       { path: '/plugins', label: '插件市场管理', icon: markRaw(Box), permission: 'plugin:manage' },
       { path: '/recipes', label: '配方管理', icon: markRaw(Box), permission: 'recipe:manage' },
-      { path: '/workspaces', label: '工作台管理', icon: markRaw(Box), permission: 'workspace:manage' },
+      // 工作台按单个工作台授权：使用授权用户也要能进入页面查看，故这里不设菜单级权限。
+      { path: '/workspaces', label: '工作台管理', icon: markRaw(Box) },
       { path: '/releases', label: '发版轨迹', icon: markRaw(Promotion), dot: true },
     ],
   },

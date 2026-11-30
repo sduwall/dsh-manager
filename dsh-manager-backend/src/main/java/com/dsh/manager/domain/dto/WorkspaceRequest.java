@@ -28,6 +28,18 @@ public class WorkspaceRequest {
     private String descZh;
     private String descEn;
 
+    /** 64x64 PNG base64；由 /icon 上传接口生成，留空表示清除图标。 */
+    private String iconBase64;
+
+    /** 可管理该工作台的角色编码。 */
+    private List<String> manageRoles;
+    /** 可使用该工作台的角色编码。 */
+    private List<String> useRoles;
+    /** 可管理该工作台的用户 sub。 */
+    private List<String> manageUsers;
+    /** 可使用该工作台的用户 sub。 */
+    private List<String> useUsers;
+
     /** 启用的 cordis 插件 id 白名单。 */
     private List<String> pluginIds;
 

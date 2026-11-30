@@ -47,6 +47,10 @@ public class Workspace {
     @TableField("desc_en")
     private String descEn;
 
+    /** 64x64 PNG 的 base64；空表示未配置图标。 */
+    @TableField("icon_base64")
+    private String iconBase64;
+
     /** 启用的 cordis 插件 id 白名单；空数组表示不裁剪（全量启用父 profile 插件）。 */
     @TableField("plugin_ids_json")
     private String pluginIdsJson;
