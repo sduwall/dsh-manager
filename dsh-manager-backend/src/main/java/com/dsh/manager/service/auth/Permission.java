@@ -90,6 +90,8 @@ public final class Permission {
 
     /** 运行状态：查看数据库/Redis/Centrifugo/JVM/磁盘等实时状态（只读）。 */
     public static final String SYSTEM_STATUS_VIEW = "system:status:view";
+    /** 运行状态：维护要逐节点探测的 MySQL/Redis 清单（写库，改完即时生效）。 */
+    public static final String SYSTEM_MONITOR_MANAGE = "system:monitor:manage";
 
     /** 内置角色编码，仅用于种子初始化与数据完整性保护，不用于鉴权。 */
     public static final String ROLE_ADMIN = "ADMIN";

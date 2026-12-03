@@ -163,17 +163,9 @@ dsh:
     # GET /v1/track/config 服务端本地缓存 TTL（支持 ms/s/m 后缀），配置低频变更
     config-cache-ttl: 5m
   monitor:
-    # 运行状态页的依赖节点清单：不配则只检查本实例连的那个入口（明细会注明「本实例入口」）。
-    # 配了就逐节点探测，MySQL 主从 / Redis Cluster 里哪个节点挂了能直接看出来。
-    # 写法：host:port 或 host:port#备注；MySQL 复用主数据源账号，Redis 走 PING（需认证的节点标 WARN）。
-    dependencies:
-      timeout-ms: 2000
-      db-nodes: []
-      #  - 10.0.0.11:3306#主库
-      #  - 10.0.0.12:3306#只读副本
-      redis-nodes: []
-      #  - 10.0.0.21:6379#node-1
-      #  - 10.0.0.22:6379#node-2
+    # 依赖节点清单不在这里配：已改为库表 tbl_monitor_node，在
+    # 「系统管理 → 运行状态 → 节点配置」维护，增删改 10s 内生效，无需重启。
+    # 未登记节点时，明细里只会有「数据库/Redis（本实例入口）」两项。
   centrifugo:
     # 插件 / 技能下线的实时通道（开源 Centrifugo，见根目录 docker-compose.yml）。
     # api-key / hmac-secret 由环境变量注入；任一缺失时通道自动 no-op，客户端靠启动+定时拉取兜底。

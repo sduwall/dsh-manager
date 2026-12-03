@@ -351,3 +351,13 @@ INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
 ('ADMIN', 'notices'),
 ('ADMIN', 'system-status'),
 ('SYSTEM_CONFIG', 'system-status');
+
+-- ===== 依赖节点维护（V47）=====
+-- 节点清单入库后由管控端维护，写接口单独收口；读接口复用 system:status:view。
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('system:monitor:manage', '运行状态-依赖节点维护', '维护 MySQL / Redis 节点清单，供运行状态逐节点探测');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('ADMIN', 'system:monitor:manage'),
+('SYSTEM_CONFIG', 'system:monitor:manage');
+

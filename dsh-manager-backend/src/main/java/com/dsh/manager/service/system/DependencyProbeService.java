@@ -1,8 +1,9 @@
 package com.dsh.manager.service.system;
 
-import com.dsh.manager.config.DependencyMonitorProperties;
+import com.dsh.manager.domain.entity.MonitorNode;
 import com.dsh.manager.domain.vo.SystemStatusVO;
 import com.zaxxer.hikari.HikariDataSource;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -19,12 +20,16 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 依赖节点探测：把 MySQL / Redis 从「一个地址通不通」升级成「每个节点各自什么状态」。
  *
- * <p>为什么需要：本实例的 Hikari 只连一个入口、Redis 只连一个地址，主从或集群里
- * 其他节点挂了，原来的状态页依然全绿，等于没监控。
+ * <p>节点清单来自 {@code tbl_monitor_node}（{@link MonitorNodeService}），管控端改完 10s 内生效，
+ * 不需要重启；本实例的 Hikari 只连一个入口、Redis 只连一个地址，主从或集群里其他节点挂了
+ * 原来的状态页依然全绿，等于没监控。
  *
  * <p>探测策略按「能不能拿到凭证」分层：
  * <ul>
@@ -40,46 +45,67 @@ import java.util.List;
 @Service
 public class DependencyProbeService {
 
-    private final DependencyMonitorProperties props;
-    private final DataSource dataSource;
+    /** 单节点探测超时（毫秒）。节点多了也不会把状态页拖住：每个节点最多等这么久。 */
+    private static final int PROBE_TIMEOUT_MS = 2000;
 
-    public DependencyProbeService(DependencyMonitorProperties props, DataSource dataSource) {
-        this.props = props;
+    private final MonitorNodeService nodeService;
+    private final DataSource dataSource;
+    /** 节点之间并行探测：10 台节点串行最坏要 20s，并行后一轮最多一个超时周期。 */
+    private final ExecutorService probePool = Executors.newFixedThreadPool(6, r -> {
+        Thread t = new Thread(r, "monitor-probe");
+        t.setDaemon(true);
+        return t;
+    });
+
+    public DependencyProbeService(MonitorNodeService nodeService, DataSource dataSource) {
+        this.nodeService = nodeService;
         this.dataSource = dataSource;
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        probePool.shutdownNow();
     }
 
     /** 逐节点探测 MySQL；返回可直接拼进体检明细的检查项。 */
     public List<SystemStatusVO.Check> probeDatabaseNodes() {
-        List<SystemStatusVO.Check> checks = new ArrayList<>();
-        for (String raw : safe(props.getDbNodes())) {
-            NodeSpec spec = NodeSpec.parse(raw);
-            if (spec == null) {
-                checks.add(new SystemStatusVO.Check("MySQL 节点（配置错误）", "WARN",
-                        "无法解析节点配置：" + raw + "，应为 host:port#备注", null));
-                continue;
-            }
-            checks.add(probeMySql(spec));
-        }
-        return checks;
+        return probe("MYSQL");
     }
 
     /** 逐节点探测 Redis。 */
     public List<SystemStatusVO.Check> probeRedisNodes() {
-        List<SystemStatusVO.Check> checks = new ArrayList<>();
-        for (String raw : safe(props.getRedisNodes())) {
-            NodeSpec spec = NodeSpec.parse(raw);
-            if (spec == null) {
-                checks.add(new SystemStatusVO.Check("Redis 节点（配置错误）", "WARN",
-                        "无法解析节点配置：" + raw + "，应为 host:port#备注", null));
+        return probe("REDIS");
+    }
+
+    private List<SystemStatusVO.Check> probe(String nodeType) {
+        List<MonitorNode> nodes = nodeService.listEnabled();
+        if (nodes == null || nodes.isEmpty()) {
+            return List.of();
+        }
+        List<CompletableFuture<SystemStatusVO.Check>> futures = new ArrayList<>();
+        for (MonitorNode node : nodes) {
+            if (!nodeType.equalsIgnoreCase(node.getNodeType())) {
                 continue;
             }
-            checks.add(probeRedis(spec));
+            futures.add(CompletableFuture.supplyAsync(() -> probeOne(node), probePool));
+        }
+        List<SystemStatusVO.Check> checks = new ArrayList<>(futures.size());
+        for (CompletableFuture<SystemStatusVO.Check> future : futures) {
+            try {
+                checks.add(future.join());
+            } catch (Exception e) {
+                checks.add(new SystemStatusVO.Check(nodeType + " 节点", "WARN", "探测任务异常：" + brief(e), null));
+            }
         }
         return checks;
     }
 
-    private SystemStatusVO.Check probeMySql(NodeSpec spec) {
-        String name = "MySQL 节点 " + spec.display();
+    private SystemStatusVO.Check probeOne(MonitorNode node) {
+        return "MYSQL".equalsIgnoreCase(node.getNodeType()) ? probeMySql(node) : probeRedis(node);
+    }
+
+    private SystemStatusVO.Check probeMySql(MonitorNode node) {
+        String name = name("MySQL", node);
         HikariDataSource hikari = dataSource instanceof HikariDataSource h ? h : null;
         String user = hikari == null ? null : hikari.getUsername();
         String password = hikari == null ? null : hikari.getPassword();
@@ -87,12 +113,12 @@ public class DependencyProbeService {
         long start = System.currentTimeMillis();
         if (!StringUtils.hasText(user)) {
             // 拿不到凭证：只验端口，别假装验过鉴权和库
-            return tcpProbe(name, spec, start, "未取到主数据源凭证，仅探测端口连通性");
+            return tcpProbe(name, node, start, "未取到主数据源凭证，仅探测端口连通性");
         }
-        String url = buildJdbcUrl(jdbcUrl, spec);
+        String url = buildJdbcUrl(jdbcUrl, node.getHost(), node.getPort());
         try (Connection conn = DriverManager.getConnection(url, user, password);
              Statement st = conn.createStatement()) {
-            st.setQueryTimeout(Math.max(1, props.getTimeoutMs() / 1000));
+            st.setQueryTimeout(Math.max(1, PROBE_TIMEOUT_MS / 1000));
             st.execute("SELECT 1");
             long cost = System.currentTimeMillis() - start;
             return new SystemStatusVO.Check(name, "OK", "SELECT 1 正常", cost);
@@ -102,12 +128,12 @@ public class DependencyProbeService {
         }
     }
 
-    private SystemStatusVO.Check probeRedis(NodeSpec spec) {
-        String name = "Redis 节点 " + spec.display();
+    private SystemStatusVO.Check probeRedis(MonitorNode node) {
+        String name = name("Redis", node);
         long start = System.currentTimeMillis();
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(spec.host, spec.port), props.getTimeoutMs());
-            socket.setSoTimeout(props.getTimeoutMs());
+            socket.connect(new InetSocketAddress(node.getHost(), node.getPort()), PROBE_TIMEOUT_MS);
+            socket.setSoTimeout(PROBE_TIMEOUT_MS);
             OutputStream out = socket.getOutputStream();
             out.write("PING\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
@@ -132,9 +158,9 @@ public class DependencyProbeService {
         }
     }
 
-    private SystemStatusVO.Check tcpProbe(String name, NodeSpec spec, long start, String note) {
+    private SystemStatusVO.Check tcpProbe(String name, MonitorNode node, long start, String note) {
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(spec.host, spec.port), props.getTimeoutMs());
+            socket.connect(new InetSocketAddress(node.getHost(), node.getPort()), PROBE_TIMEOUT_MS);
             long cost = System.currentTimeMillis() - start;
             return new SystemStatusVO.Check(name, "WARN", note + "（端口可达）", cost);
         } catch (Exception e) {
@@ -143,11 +169,19 @@ public class DependencyProbeService {
         }
     }
 
+    /** 检查项名字带备注，故障时一眼知道是哪台节点。 */
+    private static String name(String prefix, MonitorNode node) {
+        String address = node.getHost() + ":" + node.getPort();
+        return StringUtils.hasText(node.getLabel())
+                ? prefix + " 节点 " + address + "（" + node.getLabel() + "）"
+                : prefix + " 节点 " + address;
+    }
+
     /**
      * 用主数据源的 JDBC 前缀与库名拼出目标节点的连接串：
      * 集群里各节点库名一致，账号也一致，只有 host:port 不同。
      */
-    static String buildJdbcUrl(String primaryUrl, NodeSpec spec) {
+    static String buildJdbcUrl(String primaryUrl, String host, int port) {
         String prefix = "jdbc:mysql://";
         String database = "";
         if (StringUtils.hasText(primaryUrl)) {
@@ -163,8 +197,9 @@ public class DependencyProbeService {
                 database = query >= 0 ? tail.substring(0, query) : tail;
             }
         }
-        return prefix + spec.host + ":" + spec.port + "/" + database
-                + "?connectTimeout=2000&socketTimeout=2000&useSSL=false&allowPublicKeyRetrieval=true";
+        return prefix + host + ":" + port + "/" + database
+                + "?connectTimeout=" + PROBE_TIMEOUT_MS + "&socketTimeout=" + PROBE_TIMEOUT_MS
+                + "&useSSL=false&allowPublicKeyRetrieval=true";
     }
 
     private static String brief(Exception e) {
@@ -178,56 +213,5 @@ public class DependencyProbeService {
     private static String trim(String text) {
         String s = text.replace('\r', ' ').replace('\n', ' ').trim();
         return s.length() > 180 ? s.substring(0, 180) + "…" : s;
-    }
-
-    private static List<String> safe(List<String> list) {
-        return list == null ? List.of() : list;
-    }
-
-    /** 节点配置：{@code host:port} 或 {@code host:port#备注}。 */
-    static final class NodeSpec {
-        final String host;
-        final int port;
-        final String label;
-
-        private NodeSpec(String host, int port, String label) {
-            this.host = host;
-            this.port = port;
-            this.label = label;
-        }
-
-        static NodeSpec parse(String raw) {
-            if (!StringUtils.hasText(raw)) {
-                return null;
-            }
-            String value = raw.trim();
-            String label = "";
-            int hash = value.indexOf('#');
-            if (hash >= 0) {
-                label = value.substring(hash + 1).trim();
-                value = value.substring(0, hash).trim();
-            }
-            int colon = value.lastIndexOf(':');
-            if (colon <= 0 || colon == value.length() - 1) {
-                return null;
-            }
-            String host = value.substring(0, colon).trim();
-            String portText = value.substring(colon + 1).trim();
-            int port;
-            try {
-                port = Integer.parseInt(portText);
-            } catch (NumberFormatException e) {
-                return null;
-            }
-            if (!StringUtils.hasText(host) || port <= 0 || port > 65535) {
-                return null;
-            }
-            return new NodeSpec(host, port, label);
-        }
-
-        String display() {
-            String base = host + ":" + port;
-            return StringUtils.hasText(label) ? base + "（" + label + "）" : base;
-        }
     }
 }

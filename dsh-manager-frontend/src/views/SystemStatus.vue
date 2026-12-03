@@ -6,14 +6,26 @@
  * 所以前端和后端分开部署、后端多台时也不会看错：首屏给整体结论，点某一行看那台的明细。
  * 心跳超过 60s 的实例标为离线，仍可查看它最后一帧快照，便于事后定位。
  */
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  createMonitorNode,
+  deleteMonitorNode,
   getInstanceStatus,
   listInstances,
+  listMonitorNodes,
+  updateMonitorNode,
   type InstanceOverview,
   type InstanceStatusRow,
+  type MonitorNode,
+  type MonitorNodePayload,
   type SystemStatus,
 } from '@/api/system'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+/** 节点清单写入需要单独权限：读页面给 system:status:view，改清单给 system:monitor:manage。 */
+const canManageNodes = auth.can('system:monitor:manage')
 
 const loading = ref(false)
 const overview = ref<InstanceOverview | null>(null)
@@ -66,6 +78,111 @@ async function openDetail(row: InstanceStatusRow) {
   }
 }
 
+/* ---------- 依赖节点清单（库表维护，改完 10s 内所有实例生效，无需重启） ---------- */
+
+const nodeVisible = ref(false)
+const nodeLoading = ref(false)
+const nodeSaving = ref(false)
+const nodes = ref<MonitorNode[]>([])
+/** 正在编辑的节点 id；null 表示新增。 */
+const editingId = ref<number | null>(null)
+
+const nodeForm = reactive<MonitorNodePayload>({
+  nodeType: 'MYSQL',
+  host: '',
+  port: 3306,
+  label: '',
+  enabled: 1,
+})
+
+function resetNodeForm(type: string = 'MYSQL') {
+  editingId.value = null
+  nodeForm.nodeType = type
+  nodeForm.host = ''
+  nodeForm.port = type === 'REDIS' ? 6379 : 3306
+  nodeForm.label = ''
+  nodeForm.enabled = 1
+}
+
+async function openNodeDialog() {
+  nodeVisible.value = true
+  resetNodeForm()
+  await loadNodes()
+}
+
+async function loadNodes() {
+  nodeLoading.value = true
+  try {
+    nodes.value = await listMonitorNodes()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    nodeLoading.value = false
+  }
+}
+
+function editNode(row: MonitorNode) {
+  editingId.value = row.id
+  nodeForm.nodeType = row.nodeType
+  nodeForm.host = row.host
+  nodeForm.port = row.port
+  nodeForm.label = row.label || ''
+  nodeForm.enabled = row.enabled
+}
+
+async function submitNode() {
+  if (!nodeForm.host.trim()) {
+    ElMessage.warning('请填写主机名或 IP')
+    return
+  }
+  nodeSaving.value = true
+  try {
+    const payload: MonitorNodePayload = {
+      nodeType: nodeForm.nodeType,
+      host: nodeForm.host.trim(),
+      port: nodeForm.port,
+      label: nodeForm.label?.trim() || '',
+      enabled: nodeForm.enabled ? 1 : 0,
+    }
+    if (editingId.value == null) {
+      await createMonitorNode(payload)
+      ElMessage.success('已添加，下一次体检就会带上该节点')
+    } else {
+      await updateMonitorNode(editingId.value, payload)
+      ElMessage.success('已更新')
+    }
+    resetNodeForm(nodeForm.nodeType)
+    await loadNodes()
+    // 清单变了，立刻重拉聚合视图，不用等 30s 轮询
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    nodeSaving.value = false
+  }
+}
+
+async function removeNode(row: MonitorNode) {
+  try {
+    await ElMessageBox.confirm(
+      `确认移除节点 ${row.host}:${row.port}？移除后不再探测它，已产生的心跳快照不受影响。`,
+      '移除节点',
+      { type: 'warning', confirmButtonText: '移除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await deleteMonitorNode(row.id)
+    ElMessage.success('已移除')
+    if (editingId.value === row.id) resetNodeForm()
+    await loadNodes()
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
 function formatUptime(seconds: number): string {
   const d = Math.floor(seconds / 86400)
   const h = Math.floor((seconds % 86400) / 3600)
@@ -109,7 +226,10 @@ onUnmounted(() => {
         各实例每 15 秒上报一次心跳，超过 60 秒未心跳标为离线
         <template v-if="overview">，最近汇总：{{ overview.generatedAt }}</template>
       </span>
-      <el-button size="small" @click="load">立即刷新</el-button>
+      <div class="head-actions">
+        <el-button v-if="canManageNodes" size="small" @click="openNodeDialog">节点配置</el-button>
+        <el-button size="small" @click="load">立即刷新</el-button>
+      </div>
     </div>
 
     <div class="grid">
@@ -228,7 +348,7 @@ onUnmounted(() => {
                 <strong>{{ detail.dbPoolActive }} 活跃 / {{ detail.dbPoolIdle }} 空闲 / {{ detail.dbPoolMax }} 上限</strong>
               </div>
               <div class="hint small">
-                仅代表该实例连的库入口；按节点看依赖需在后端配置 dsh.monitor.dependencies.db-nodes / redis-nodes
+                仅代表该实例连的库入口；其它 MySQL / Redis 节点在右上角「节点配置」里登记后逐节点探测
               </div>
             </el-card>
 
@@ -262,6 +382,80 @@ onUnmounted(() => {
         </template>
       </div>
     </el-dialog>
+
+    <!-- 节点配置：清单存库，改完 10s 内所有实例生效，不需要重启；写接口需 system:monitor:manage -->
+    <el-dialog
+      v-model="nodeVisible"
+      title="依赖节点配置"
+      width="820px"
+      top="8vh"
+      append-to-body
+    >
+      <div class="hint" style="margin-bottom: 12px">
+        体检会逐台探测这里登记的 MySQL / Redis。清单在库里维护，保存后本实例立即生效、其它实例 10 秒内同步，无需重启服务。
+      </div>
+
+      <el-form :inline="true" :model="nodeForm" size="small" class="node-form">
+        <el-form-item label="类型">
+          <el-select v-model="nodeForm.nodeType" style="width: 110px" @change="resetNodeForm(nodeForm.nodeType)">
+            <el-option label="MySQL" value="MYSQL" />
+            <el-option label="Redis" value="REDIS" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="主机">
+          <el-input v-model="nodeForm.host" placeholder="10.0.0.12 或 db-replica" style="width: 180px" />
+        </el-form-item>
+        <el-form-item label="端口">
+          <el-input-number v-model="nodeForm.port" :min="1" :max="65535" :controls="false" style="width: 90px" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="nodeForm.label" placeholder="只读副本 / node-1" style="width: 160px" />
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="nodeForm.enabled" :active-value="1" :inactive-value="0" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="nodeSaving" @click="submitNode">
+            {{ editingId == null ? '添加节点' : '保存修改' }}
+          </el-button>
+          <el-button v-if="editingId != null" @click="resetNodeForm(nodeForm.nodeType)">取消编辑</el-button>
+        </el-form-item>
+      </el-form>
+
+      <el-table v-loading="nodeLoading" :data="nodes" border stripe size="small" max-height="380">
+        <el-table-column label="类型" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.nodeType === 'MYSQL' ? 'primary' : 'warning'">
+              {{ row.nodeType }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="地址" min-width="180">
+          <template #default="{ row }">
+            <span class="mono">{{ row.address || `${row.host}:${row.port}` }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="label" label="备注" min-width="140">
+          <template #default="{ row }">{{ row.label || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.enabled ? 'success' : 'info'">
+              {{ row.enabled ? '启用' : '停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="130" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="editNode(row)">编辑</el-button>
+            <el-button link type="danger" @click="removeNode(row)">移除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="hint small" style="margin-top: 8px">
+        MySQL 复用主数据源账号逐节点执行 SELECT 1；Redis 走 PING，需要认证的节点标「告警」而不是「异常」。
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -274,6 +468,13 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 12px;
+}
+.head-actions {
+  display: flex;
+  gap: 8px;
+}
+.node-form {
+  padding: 8px 0 0;
 }
 .hint {
   color: #909399;

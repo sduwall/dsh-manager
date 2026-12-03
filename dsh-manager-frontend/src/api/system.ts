@@ -6,7 +6,7 @@
  * - getInstanceStatus(id)：某台实例的体检明细（离线实例给最后一帧快照）；
  * - getSystemStatus()：当前处理请求的那台实例的实时快照，排障时用。
  */
-import { get } from './request'
+import request, { get, post, put } from './request'
 
 export interface SystemCheck {
   name: string
@@ -88,3 +88,51 @@ export function listInstances(): Promise<InstanceOverview> {
 export function getInstanceStatus(instanceId: string): Promise<SystemStatus> {
   return get<SystemStatus>(`/v1/system/instances/${encodeURIComponent(instanceId)}`)
 }
+
+/**
+ * 依赖节点清单：体检要逐节点探测的 MySQL / Redis。
+ *
+ * 清单存在后端库里（tbl_monitor_node），不写配置文件——改完 10s 内所有实例自动生效，
+ * 多实例部署下也不用逐台重启。
+ */
+export interface MonitorNode {
+  id: number
+  /** MYSQL / REDIS */
+  nodeType: string
+  host: string
+  port: number
+  label?: string
+  /** 1 启用 / 0 停用 */
+  enabled: number
+  sortOrder?: number
+  createTime?: string
+  updateTime?: string
+  /** host:port，后端算好，前端直接显示 */
+  address?: string
+}
+
+export interface MonitorNodePayload {
+  nodeType: string
+  host: string
+  port: number
+  label?: string
+  enabled?: number
+  sortOrder?: number
+}
+
+export function listMonitorNodes(): Promise<MonitorNode[]> {
+  return get<MonitorNode[]>('/v1/system/monitor-nodes')
+}
+
+export function createMonitorNode(payload: MonitorNodePayload): Promise<MonitorNode> {
+  return post<MonitorNode>('/v1/system/monitor-nodes', payload)
+}
+
+export function updateMonitorNode(id: number, payload: MonitorNodePayload): Promise<MonitorNode> {
+  return put<MonitorNode>(`/v1/system/monitor-nodes/${id}`, payload)
+}
+
+export function deleteMonitorNode(id: number): Promise<void> {
+  return request.delete(`/v1/system/monitor-nodes/${id}`).then((r) => r.data?.data as void)
+}
+

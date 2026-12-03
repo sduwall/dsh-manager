@@ -1,6 +1,6 @@
 package com.dsh.manager.service.system;
 
-import com.dsh.manager.config.DependencyMonitorProperties;
+import com.dsh.manager.domain.entity.MonitorNode;
 import com.dsh.manager.domain.vo.SystemStatusVO;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -10,62 +10,60 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
- * 依赖节点探测：配置解析、JDBC 连接串拼接、探测失败时的状态口径。
+ * 依赖节点探测：JDBC 连接串拼接、按类型分流、探测失败时的状态口径。
  *
- * <p>网络类断言只用「必然拒绝连接」的本地端口，避免依赖外部环境导致 CI 抖动。
+ * <p>清单已从配置挪到库里，这里用 mock 的 {@link MonitorNodeService} 提供节点；
+ * 网络类断言只用「必然拒绝连接」的本地端口，避免依赖外部环境导致 CI 抖动。
  */
 class DependencyProbeServiceTest {
 
-    private DependencyProbeService service(List<String> dbNodes, List<String> redisNodes, DataSource ds) {
-        DependencyMonitorProperties props = new DependencyMonitorProperties();
-        props.setDbNodes(dbNodes);
-        props.setRedisNodes(redisNodes);
-        props.setTimeoutMs(300);
-        return new DependencyProbeService(props, ds);
+    private MonitorNode node(String type, String host, int port, String label) {
+        MonitorNode n = new MonitorNode();
+        n.setNodeType(type);
+        n.setHost(host);
+        n.setPort(port);
+        n.setLabel(label);
+        n.setEnabled(1);
+        return n;
     }
 
-    @Test
-    void parsesNodeSpecWithOptionalLabel() {
-        DependencyProbeService.NodeSpec plain = DependencyProbeService.NodeSpec.parse("10.0.0.11:3306");
-        assertNotNull(plain);
-        assertEquals("10.0.0.11", plain.host);
-        assertEquals(3306, plain.port);
-        assertEquals("", plain.label);
-
-        DependencyProbeService.NodeSpec labeled = DependencyProbeService.NodeSpec.parse("10.0.0.12:3306#只读副本");
-        assertNotNull(labeled);
-        assertEquals("只读副本", labeled.label);
-        assertTrue(labeled.display().contains("只读副本"));
-    }
-
-    @Test
-    void rejectsMalformedNodeSpec() {
-        assertNull(DependencyProbeService.NodeSpec.parse("10.0.0.11"));
-        assertNull(DependencyProbeService.NodeSpec.parse(":3306"));
-        assertNull(DependencyProbeService.NodeSpec.parse("10.0.0.11:abc"));
-        assertNull(DependencyProbeService.NodeSpec.parse("10.0.0.11:70000"));
+    private DependencyProbeService service(List<MonitorNode> nodes, DataSource ds) {
+        MonitorNodeService nodeService = mock(MonitorNodeService.class);
+        when(nodeService.listEnabled()).thenReturn(nodes);
+        return new DependencyProbeService(nodeService, ds);
     }
 
     @Test
     void buildsJdbcUrlKeepingPrefixAndDatabase() {
         String url = DependencyProbeService.buildJdbcUrl(
-                "jdbc:mysql://db-primary:3306/dsh_manager?useSSL=false", 
-                DependencyProbeService.NodeSpec.parse("10.0.0.12:3306#replica"));
-        assertTrue(url.startsWith("jdbc:mysql://10.0.0.12:3306/dsh_manager?"), url);
+                "jdbc:mysql://db-primary:3306/dsh_manager?useSSL=false", "10.0.0.12", 3307);
+        assertTrue(url.startsWith("jdbc:mysql://10.0.0.12:3307/dsh_manager?"), url);
         assertTrue(url.contains("connectTimeout=2000"));
     }
 
     @Test
-    void emptyListsProduceNoChecks() {
-        assertTrue(service(List.of(), List.of(), mock(DataSource.class)).probeDatabaseNodes().isEmpty());
-        assertTrue(service(List.of(), List.of(), mock(DataSource.class)).probeRedisNodes().isEmpty());
+    void emptyListProducesNoChecks() {
+        assertTrue(service(List.of(), mock(DataSource.class)).probeDatabaseNodes().isEmpty());
+        assertTrue(service(List.of(), mock(DataSource.class)).probeRedisNodes().isEmpty());
+    }
+
+    @Test
+    void nodesAreSplitByType() {
+        List<MonitorNode> nodes = List.of(
+                node("MYSQL", "127.0.0.1", 1, "db"),
+                node("REDIS", "127.0.0.1", 1, "cache"));
+        DataSource ds = mock(DataSource.class);
+        assertEquals(1, service(nodes, ds).probeDatabaseNodes().size());
+        assertEquals(1, service(nodes, ds).probeRedisNodes().size());
     }
 
     @Test
     void unreachableRedisNodeIsDown() {
-        List<SystemStatusVO.Check> checks = service(List.of(), List.of("127.0.0.1:1#dead"), mock(DataSource.class))
+        List<SystemStatusVO.Check> checks = service(
+                List.of(node("REDIS", "127.0.0.1", 1, "dead")), mock(DataSource.class))
                 .probeRedisNodes();
         assertEquals(1, checks.size());
         assertEquals("DOWN", checks.get(0).getStatus());
@@ -75,7 +73,8 @@ class DependencyProbeServiceTest {
     @Test
     void databaseNodeWithoutCredentialsOnlyChecksPort() {
         // 非 Hikari 数据源拿不到账号密码：不可连通的节点直接判 DOWN，可连通的只会标 WARN（仅验端口）
-        List<SystemStatusVO.Check> checks = service(List.of("127.0.0.1:1#db"), List.of(), mock(DataSource.class))
+        List<SystemStatusVO.Check> checks = service(
+                List.of(node("MYSQL", "127.0.0.1", 1, "db")), mock(DataSource.class))
                 .probeDatabaseNodes();
         assertEquals(1, checks.size());
         assertEquals("DOWN", checks.get(0).getStatus());
@@ -89,7 +88,8 @@ class DependencyProbeServiceTest {
         ds.setUrl("jdbc:mysql://127.0.0.1:1/dsh?useSSL=false");
         ds.setUsername("u");
         ds.setPassword("p");
-        List<SystemStatusVO.Check> checks = service(List.of("127.0.0.1:1"), List.of(), ds).probeDatabaseNodes();
+        List<SystemStatusVO.Check> checks = service(List.of(node("MYSQL", "127.0.0.1", 1, "")), ds)
+                .probeDatabaseNodes();
         assertEquals(1, checks.size());
         assertTrue(List.of("OK", "DOWN", "WARN").contains(checks.get(0).getStatus()));
     }
