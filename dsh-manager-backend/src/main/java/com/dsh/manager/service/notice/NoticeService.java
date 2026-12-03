@@ -116,10 +116,10 @@ public class NoticeService {
         qw.last("LIMIT " + (c.page() - 1) * size + "," + size);
         List<Notice> rows = noticeMapper.selectList(qw);
 
-        Map<Long, Long> readCounts = loadReadCounts(rows);
+        Map<Long, ReadCounts> readCounts = loadReadCounts(rows);
         List<NoticeVO> out = new ArrayList<>(rows.size());
         for (Notice n : rows) {
-            out.add(toVO(n, null, readCounts.getOrDefault(n.getId(), 0L)));
+            out.add(toVO(n, null, readCounts.getOrDefault(n.getId(), ReadCounts.EMPTY)));
         }
         return new PageResult<>(out, total, c.page(), size);
     }
@@ -191,15 +191,15 @@ public class NoticeService {
         return readMapper.countUnread(reader, sub, clientId);
     }
 
-    public void markRead(String reader, Long noticeId) {
+    public void markRead(String reader, Long noticeId, String readerType) {
         if (noticeId == null) {
             return;
         }
-        readMapper.markRead(noticeId, reader);
+        readMapper.markRead(noticeId, reader, readerType);
     }
 
-    public int markAllRead(String reader, String sub, String clientId) {
-        return readMapper.markAllRead(reader, sub, clientId);
+    public int markAllRead(String reader, String readerType, String sub, String clientId) {
+        return readMapper.markAllRead(reader, readerType, sub, clientId);
     }
 
     // ===== 业务侧调用的通知方法（失败只告警） =====
@@ -272,20 +272,32 @@ public class NoticeService {
         return qw;
     }
 
-    private Map<Long, Long> loadReadCounts(List<Notice> rows) {
+    /** 一条通知的已读构成：管控端账号数（人）+ 客户端台数（设备）。 */
+    private record ReadCounts(long console, long client) {
+        static final ReadCounts EMPTY = new ReadCounts(0, 0);
+
+        long total() {
+            return console + client;
+        }
+    }
+
+    private Map<Long, ReadCounts> loadReadCounts(List<Notice> rows) {
         if (rows.isEmpty()) {
             return Map.of();
         }
         List<Long> ids = rows.stream().map(Notice::getId).toList();
-        Map<Long, Long> out = new HashMap<>();
+        Map<Long, ReadCounts> out = new HashMap<>();
         for (Map<String, Object> row : noticeMapper.countReads(ids)) {
             Object id = row.get("noticeId");
-            Object cnt = row.get("cnt");
-            if (id instanceof Number n && cnt instanceof Number c) {
-                out.put(n.longValue(), c.longValue());
+            if (id instanceof Number n) {
+                out.put(n.longValue(), new ReadCounts(toLong(row.get("consoleCnt")), toLong(row.get("clientCnt"))));
             }
         }
         return out;
+    }
+
+    private static long toLong(Object value) {
+        return value instanceof Number n ? n.longValue() : 0L;
     }
 
     /**
@@ -319,7 +331,7 @@ public class NoticeService {
         }
     }
 
-    private NoticeVO toVO(Notice n, Boolean read, Long readCount) {
+    private NoticeVO toVO(Notice n, Boolean read, ReadCounts counts) {
         NoticeVO vo = new NoticeVO();
         vo.setId(n.getId());
         vo.setTitle(n.getTitle());
@@ -337,7 +349,11 @@ public class NoticeService {
         vo.setCreateTime(n.getCreateTime());
         vo.setExpireTime(n.getExpireTime());
         vo.setRead(read);
-        vo.setReadCount(readCount);
+        if (counts != null) {
+            vo.setReadCount(counts.total());
+            vo.setReadCountConsole(counts.console());
+            vo.setReadCountClient(counts.client());
+        }
         return vo;
     }
 

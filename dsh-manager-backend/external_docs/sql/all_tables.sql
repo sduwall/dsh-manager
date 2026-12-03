@@ -1585,9 +1585,10 @@ CREATE TABLE IF NOT EXISTS `tbl_notice` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '站内通知（公告/定向通知）';
 
 CREATE TABLE IF NOT EXISTS `tbl_notice_read` (
-  `notice_id` bigint(20)   NOT NULL COMMENT '通知 id',
-  `reader`    varchar(128) NOT NULL COMMENT '读者标识：OIDC sub 或 clientId',
-  `read_time` datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '已读时间',
+  `notice_id`   bigint(20)   NOT NULL COMMENT '通知 id',
+  `reader`      varchar(128) NOT NULL COMMENT '读者标识：OIDC sub 或 clientId',
+  `reader_type` varchar(16)  NOT NULL DEFAULT 'CONSOLE' COMMENT 'V49：CONSOLE 管控端账号 / CLIENT 桌面客户端',
+  `read_time`   datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '已读时间',
   PRIMARY KEY (`notice_id`, `reader`),
   KEY `idx_reader` (`reader`, `notice_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '通知已读状态';

@@ -25,6 +25,10 @@ export interface NoticeItem {
   expireTime?: string
   read?: boolean
   readCount?: number
+  /** 已读的管控端账号数（人） */
+  readCountConsole?: number
+  /** 已读的桌面客户端台数（设备） */
+  readCountClient?: number
 }
 
 export interface NoticeCreatePayload {

@@ -27,6 +27,12 @@ public class NoticeVO {
     private LocalDateTime expireTime;
     /** 当前读者是否已读（个人流有效；管理列表为 null）。 */
     private Boolean read;
-    /** 已读人数（管理列表用）。 */
+    /** 已读总数（管理列表用）：管控端人数 + 客户端台数。 */
     private Long readCount;
+
+    /** 已读的管控端账号数（按 OIDC sub 去重）。 */
+    private Long readCountConsole;
+
+    /** 已读的桌面客户端台数（按 clientId 去重；同一人两台机器算两台）。 */
+    private Long readCountClient;
 }

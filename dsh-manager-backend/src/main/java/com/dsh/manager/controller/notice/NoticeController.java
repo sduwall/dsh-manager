@@ -67,7 +67,7 @@ public class NoticeController {
                                     @RequestParam(required = false) String clientId) {
         OidcPrincipal principal = AuthContext.require();
         String reader = clientId == null || clientId.isBlank() ? principal.sub() : clientId;
-        noticeService.markRead(reader, id);
+        noticeService.markRead(reader, id, readerType(clientId));
         return ApiResult.success();
     }
 
@@ -76,7 +76,12 @@ public class NoticeController {
     public ApiResult<Integer> markAllRead(@RequestParam(required = false) String clientId) {
         OidcPrincipal principal = AuthContext.require();
         String reader = clientId == null || clientId.isBlank() ? principal.sub() : clientId;
-        return ApiResult.success(noticeService.markAllRead(reader, principal.sub(), clientId));
+        return ApiResult.success(noticeService.markAllRead(reader, readerType(clientId), principal.sub(), clientId));
+    }
+
+    /** 已读记到哪个端：带 clientId 就是客户端（按设备去重），否则是管控端（按账号去重）。 */
+    private static String readerType(String clientId) {
+        return clientId == null || clientId.isBlank() ? "CONSOLE" : "CLIENT";
     }
 
     /**

@@ -32,12 +32,16 @@ public interface NoticeReadMapper {
             + "</script>")
     List<Long> listReadIds(@Param("reader") String reader, @Param("ids") List<Long> ids);
 
-    @Insert("INSERT IGNORE INTO tbl_notice_read (notice_id, reader) VALUES (#{noticeId}, #{reader})")
-    int markRead(@Param("noticeId") Long noticeId, @Param("reader") String reader);
+    @Insert("INSERT IGNORE INTO tbl_notice_read (notice_id, reader, reader_type) "
+            + "VALUES (#{noticeId}, #{reader}, #{readerType})")
+    int markRead(@Param("noticeId") Long noticeId,
+                 @Param("reader") String reader,
+                 @Param("readerType") String readerType);
 
-    @Insert("<script>INSERT IGNORE INTO tbl_notice_read (notice_id, reader) "
-            + "SELECT n.id, #{reader} FROM tbl_notice n WHERE " + VISIBLE + "</script>")
+    @Insert("<script>INSERT IGNORE INTO tbl_notice_read (notice_id, reader, reader_type) "
+            + "SELECT n.id, #{reader}, #{readerType} FROM tbl_notice n WHERE " + VISIBLE + "</script>")
     int markAllRead(@Param("reader") String reader,
+                    @Param("readerType") String readerType,
                     @Param("sub") String sub,
                     @Param("clientId") String clientId);
 }

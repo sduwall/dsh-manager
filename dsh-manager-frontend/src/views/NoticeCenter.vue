@@ -168,8 +168,16 @@ onMounted(load)
             <span v-else>客户端 {{ row.targetKey }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="已读" width="80">
-          <template #default="{ row }">{{ row.readCount ?? 0 }}</template>
+        <el-table-column label="已读" width="110">
+          <template #default="{ row }">
+            <el-tooltip content="管控端按账号去重（人），客户端按 clientId 去重（台）" placement="top">
+              <span>
+                <span class="read-console">{{ row.readCountConsole ?? 0 }} 人</span>
+                <span class="hint"> / </span>
+                <span class="read-client">{{ row.readCountClient ?? 0 }} 台</span>
+              </span>
+            </el-tooltip>
+          </template>
         </el-table-column>
         <el-table-column prop="publisherName" label="发布人" width="110" />
         <el-table-column label="操作" width="80" fixed="right">
@@ -286,5 +294,12 @@ onMounted(load)
   margin-left: 8px;
   color: #909399;
   font-size: 12px;
+}
+/* 「已读」列：人与台分开显示，避免 0 后面看不出是哪个端 */
+.read-console {
+  color: #303133;
+}
+.read-client {
+  color: #606266;
 }
 </style>
