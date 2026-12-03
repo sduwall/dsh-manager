@@ -191,7 +191,14 @@ onMounted(load)
       />
     </el-card>
 
-    <el-dialog v-model="dialogVisible" title="发布通知" width="620px">
+    <el-dialog
+      v-model="dialogVisible"
+      title="发布通知"
+      width="620px"
+      top="6vh"
+      append-to-body
+      :close-on-click-modal="false"
+    >
       <el-form label-width="96px">
         <el-form-item label="标题" required>
           <el-input v-model="form.title" maxlength="200" show-word-limit />
