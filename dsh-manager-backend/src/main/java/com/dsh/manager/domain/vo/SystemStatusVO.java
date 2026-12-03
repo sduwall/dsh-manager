@@ -10,6 +10,16 @@ import java.util.List;
 @Data
 public class SystemStatusVO {
 
+    /**
+     * 采集方身份。多实例部署时必须带上，否则页面无法说明这些数字来自哪台机器；
+     * 从心跳行还原历史快照时这几个字段同样用于标注。
+     */
+    private String instanceId;
+    private String hostname;
+    private Integer port;
+    private String version;
+    private LocalDateTime startTime;
+
     private LocalDateTime generatedAt;
 
     /** 进程运行时长（秒）。 */
