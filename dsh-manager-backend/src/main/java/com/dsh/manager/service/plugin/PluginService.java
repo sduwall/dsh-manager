@@ -1,6 +1,8 @@
 package com.dsh.manager.service.plugin;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.dsh.manager.common.DshVersionRange;
+import com.dsh.manager.common.NpmPackageInspector;
 import com.dsh.manager.domain.dto.AccessRule;
 import com.dsh.manager.domain.dto.CatalogChangeEvent;
 import com.dsh.manager.domain.dto.ClientAccessContext;
@@ -226,6 +228,58 @@ public class PluginService {
         publish(CatalogChangeEvent.UPDATED, e.getCapCode(), e.getCapType(), e.getVersion(), e.getStatus());
     }
 
+    // ===================== dsh 版本区间自动解析 =====================
+
+    /**
+     * 按本地已落盘的 tarball 解析该插件/技能要求的 dsh 运行时区间，并回写目录。
+     *
+     * <p>只解析已缓存/已上传的包，不回源：管理端「拉取」「上传」都在本地留了 tgz，
+     * 此时解析零网络成本；目录里人工填过非 `*` 的值时不覆盖。
+     *
+     * @return 解析出的区间；本地无包或 package.json 读不出时返回 {@code null}
+     */
+    public String deriveRangeFromLocal(String capType, String capCode, String version) {
+        String type = normalizeCapType(capType);
+        PluginPackage p = findPackage(type, capCode, version);
+        if (p == null || p.getStoragePath() == null) {
+            return null;
+        }
+        Path path = Paths.get(p.getStoragePath());
+        if (!Files.exists(path)) {
+            return null;
+        }
+        String range;
+        try {
+            range = NpmPackageInspector.deriveDshRange(Files.readAllBytes(path));
+        } catch (IOException e) {
+            log.warn("[Plugin] 解析 dsh 版本区间失败 capType={} capCode={} version={}: {}", type, capCode, version, e.getMessage());
+            return null;
+        }
+        if (range == null) {
+            return null;
+        }
+        fillCatalogRange(type, capCode, range);
+        return range;
+    }
+
+    /** 目录里的区间还是空/`*` 时写入推导值；人工填写的保留。 */
+    private void fillCatalogRange(String type, String capCode, String range) {
+        QueryWrapper<CatalogEntity> qw = new QueryWrapper<>();
+        qw.eq("cap_code", capCode);
+        CatalogEntity e = catalogStore.selectOne(type, qw);
+        if (e == null) {
+            return;
+        }
+        String cur = e.getDshVersionRange();
+        boolean blank = cur == null || cur.trim().isEmpty() || DshVersionRange.parseLenient(cur).isAny();
+        if (!blank) {
+            return;
+        }
+        e.setDshVersionRange(range);
+        e.setUpdateTime(LocalDateTime.now());
+        catalogStore.updateById(type, e);
+    }
+
     // ===================== 回源拉取（npm registry 风格） =====================
 
     /**
@@ -304,6 +358,8 @@ public class PluginService {
                 packageStore.updateById(type, existing);
             }
             upsertCatalogForServer(capCode, version, null, null, null, type, null, null, entryId);
+            // 包已经在本地：顺手从 package.json 把它的 dsh 版本要求解析出来填进目录。
+            deriveRangeFromLocal(type, capCode, version);
             log.info("[Plugin] 回源缓存 capType={} capCode={} version={} bytes={} url={}", type, capCode, version, bytes.length, url);
             return target;
         }
@@ -387,8 +443,16 @@ public class PluginService {
         return catalogStore.selectList(type, qw).stream().map(CatalogVO::from).collect(Collectors.toList());
     }
 
-    /** 列出某能力码下所有已落盘版本（按 capType 选表）。 */
-    public List<PluginVersionVO> listVersions(String capType, String capCode) {
+    /** 按 capType 选表查询目录条目（引用关系检查 / 删除前置校验使用）；不存在返回 null。 */
+    public CatalogVO findCatalog(String capType, Long id) {
+        if (id == null) {
+            return null;
+        }
+        String type = normalizeCapType(capType);
+        return CatalogVO.from(catalogStore.selectById(type, id));
+    }
+
+    /** 列出某能力码下所有已落盘版本（按 capType 选表）。 */    public List<PluginVersionVO> listVersions(String capType, String capCode) {
         String type = normalizeCapType(capType);
         QueryWrapper<PluginPackage> qw = new QueryWrapper<>();
         qw.eq("cap_code", capCode).orderByDesc("id");
@@ -460,6 +524,16 @@ public class PluginService {
         if (req.getInstallMethod() != null) e.setInstallMethod(req.getInstallMethod());
         if (req.getStatus() != null) e.setStatus(req.getStatus());
         if (req.getVersion() != null) e.setVersion(req.getVersion());
+        // 版本区间：null=不改动，空串=清除（存 *），非法表达式按参数错误拒绝。
+        if (req.getDshVersionRange() != null) {
+            String text = req.getDshVersionRange().trim();
+            try {
+                e.setDshVersionRange(com.dsh.manager.common.DshVersionRange.parse(text).toString());
+            } catch (RuntimeException ex) {
+                throw new IllegalArgumentException(
+                        "dsh 版本区间不合法：" + text + "（" + ex.getMessage() + "）");
+            }
+        }
         e.setUpdateTime(LocalDateTime.now());
         catalogStore.updateById(type, e);
         boolean offline = Integer.valueOf(1).equals(oldStatus) && Integer.valueOf(0).equals(e.getStatus());

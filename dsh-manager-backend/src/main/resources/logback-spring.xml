@@ -48,12 +48,13 @@ scanPeriod: 监测间隔, 默认 60 秒
             <pattern>${LOG_PATTERN}</pattern>
             <charset>${log.charset.file}</charset>
         </encoder>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+        <!-- 按天 + 单文件 200MB 双触发滚动：SizeAndTimeBasedRollingPolicy 已自带
+             时间/大小两级触发，旧的 TimeBasedRollingPolicy + SizeAndTimeBasedFNATP 组合
+             在 logback 1.3+ 会打 deprecation 警告。 -->
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <cleanHistoryOnStart>true</cleanHistoryOnStart>
             <fileNamePattern>${log.path}/${application.name}-${MY_POD_NAME}.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
-            <timeBasedFileNamingAndTriggeringPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedFNATP">
-                <maxFileSize>200MB</maxFileSize>
-            </timeBasedFileNamingAndTriggeringPolicy>
+            <maxFileSize>200MB</maxFileSize>
             <maxHistory>30</maxHistory>
         </rollingPolicy>
         <filter class="ch.qos.logback.classic.filter.ThresholdFilter">

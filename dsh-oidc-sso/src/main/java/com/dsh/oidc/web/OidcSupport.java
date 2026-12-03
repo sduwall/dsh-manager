@@ -129,7 +129,7 @@ public class OidcSupport {
         // 兜底：无论 authorization_code 还是 refresh_token，管控端专属角色的账号
         // 都不能给非管控端 client 签发令牌（正常流程在 /authorize 已被拦下）。
         assertClientLoginAllowed(clientId, roles);
-        List<String> permissions = repository.listPermissionsBySub(user.sub());
+        List<String> permissions = repository.listPermissionsBySubWithMenus(user.sub());
 
         Map<String, Object> idClaims = identityClaims(user, clientId, now, authTime, roles, permissions);
         idClaims.put("exp", now + properties.getIdTokenTtl());

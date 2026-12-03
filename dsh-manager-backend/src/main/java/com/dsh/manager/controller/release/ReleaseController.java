@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 【设置 - 版本情况】版本发布说明接口。
@@ -35,18 +36,21 @@ public class ReleaseController {
     private final AccessGuard accessGuard;
 
     /** 版本列表（分页，按版本号倒序；默认仅已发布）。 */
+    @ReadOnlyApi
     @PostMapping("/list")
     public ApiResult<PageResult<ReleaseNoteVO>> list(@RequestBody(required = false) ReleaseQueryCondition cond) {
         return ApiResult.success(releaseNoteService.list(cond == null ? new ReleaseQueryCondition() : cond));
     }
 
     /** 最新版本（前端红点检测；无已发布版本时 data 为 null）。 */
+    @ReadOnlyApi
     @PostMapping("/latest")
     public ApiResult<ReleaseNoteVO> latest() {
         return ApiResult.success(releaseNoteService.latest());
     }
 
     /** 版本详情。 */
+    @ReadOnlyApi
     @PostMapping("/detail/{id}")
     public ApiResult<ReleaseNoteVO> detail(@PathVariable Long id) {
         return ApiResult.success(releaseNoteService.detail(id));

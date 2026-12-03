@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useGeneralSettingStore } from '@/stores/generalSetting'
+import { canAccessPath, loadAllowedMenuPaths } from '@/utils/menuAccess'
 
 /**
  * 路由结构：
@@ -60,6 +61,13 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/layouts/MainLayout.vue'),
     children: [
       {
+        // 无菜单权限时的落地页：仍留在主布局内，只在右侧内容区展示提示
+        path: '403',
+        name: 'forbidden',
+        component: lazy(() => import('@/views/Forbidden.vue')),
+        meta: { title: '无权访问' },
+      },
+      {
         path: 'online',
         name: 'online',
         component: lazy(() => import('@/views/OnlineMonitor.vue')),
@@ -114,10 +122,11 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '插件市场管理', permission: 'plugin:manage' },
       },
       {
+        // 配方按单条配方授权过滤：只有使用权的人也要能进入页面（只读），故不设菜单级权限。
         path: 'recipes',
         name: 'recipe-manage',
         component: lazy(() => import('@/views/RecipeManage.vue')),
-        meta: { title: '配方管理', permission: 'recipe:manage' },
+        meta: { title: '配方管理' },
       },
       {
         // 工作台按单个工作台授权过滤：使用授权用户也要能进入页面查看，故不设菜单级权限。
@@ -125,6 +134,20 @@ const routes: RouteRecordRaw[] = [
         name: 'workspace-manage',
         component: lazy(() => import('@/views/WorkspaceManage.vue')),
         meta: { title: '工作台管理' },
+      },
+      {
+        // 客户端上报的版本修正工单：批准才会改数据，所以只有审核权的人能进。
+        path: 'compat-fixes',
+        name: 'compat-fix-review',
+        component: lazy(() => import('@/views/CompatFixReview.vue')),
+        meta: { title: '版本修正审核', permission: 'compat:fix:review' },
+      },
+      {
+        // 全量变更审计：只读检索，没有删除/修改入口。
+        path: 'audit-logs',
+        name: 'audit-logs',
+        component: lazy(() => import('@/views/AuditLogs.vue')),
+        meta: { title: '审计日志', permission: 'audit:log:view' },
       },
       {
         path: 'feedback',
@@ -196,18 +219,25 @@ router.beforeEach(async (to) => {
   if (!isPublic && !auth.isAuthed) {
     return { name: 'login' }
   }
+  // 登录页/回调页不需要菜单与权限校验，否则登录页本身会被判成「无菜单权限」
+  if (isPublic) return true
   if (to.path === '/') {
     const general = useGeneralSettingStore()
     if (!general.loaded) await general.load()
     return general.defaultHome || '/online'
   }
-  // 菜单级权限：没有对应权限点时禁止直接输 URL 访问，重定向到默认首页。
-  // 默认首页本身不受此约束（/online 等只读页对所有登录用户开放），不会死循环。
+  // 错误页自身放行，否则会重定向死循环
+  if (to.path === '/403') return true
+  // 菜单级权限：没有对应权限点时也不渲染页面，提示无权访问。
   const required = to.meta.permission
   if (typeof required === 'string' && required && !auth.can(required)) {
-    const general = useGeneralSettingStore()
-    const home = general.defaultHome || '/online'
-    return to.path === home ? false : home
+    return { path: '/403', query: { from: to.fullPath } }
+  }
+  // 菜单可见性：路由必须落在当前用户可见菜单的 routePath 上（详情页按前缀归属）。
+  // 拉取失败返回 null，此时只依赖上面的 permission 校验，避免后端抖动把所有人拦在外面。
+  const allowed = await loadAllowedMenuPaths()
+  if (allowed && !canAccessPath(to.path, allowed)) {
+    return { path: '/403', query: { from: to.fullPath } }
   }
   return true
 })

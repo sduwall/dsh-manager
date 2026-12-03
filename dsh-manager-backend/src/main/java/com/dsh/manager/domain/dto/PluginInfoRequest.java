@@ -27,5 +27,7 @@ public class PluginInfoRequest {
     private String downloadUrl;
     private String installSpec;
     private String installMethod;
+    /** 该条目要求的 dsh 版本区间（{@code *}/空=不限制），如 {@code >=0.2.2-rc.5 <0.3.0}。 */
+    private String dshVersionRange;
     private Integer status;
 }

@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 客户端安装包分发接口。
@@ -91,12 +92,14 @@ public class AppPackageController {
         }
     }
 
+    @ReadOnlyApi
     @PostMapping("/list")
     public ApiResult<List<AppPackageVO>> list() {
         return ApiResult.success(appPackageService.list());
     }
 
     /** 客户端更新检查。无匹配包返回 data=null，客户端须用容忍空 data 的封装读取。 */
+    @ReadOnlyApi
     @PostMapping("/latest")
     public ApiResult<AppPackageVO> latest(@RequestBody(required = false) Map<String, String> body) {
         Map<String, String> req = body == null ? Map.of() : body;
@@ -122,6 +125,7 @@ public class AppPackageController {
     }
 
     /** 管控端下载记录：默认最近 100 条，服务端硬上限 500。 */
+    @ReadOnlyApi
     @PostMapping("/download-logs")
     public ApiResult<List<AppPackageDownloadLog>> downloadLogs(
             @RequestBody(required = false) Map<String, Object> body) {

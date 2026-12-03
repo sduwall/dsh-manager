@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 限流规则管理接口（管理端）。
@@ -28,6 +29,7 @@ public class ApiRateLimitController {
     private final ApiRateLimitRuleService service;
 
     /** 规则列表（含停用）。 */
+    @ReadOnlyApi
     @PostMapping("/list")
     public ApiResult<List<ApiRateLimitRule>> list() {
         return ApiResult.success(service.listAll());

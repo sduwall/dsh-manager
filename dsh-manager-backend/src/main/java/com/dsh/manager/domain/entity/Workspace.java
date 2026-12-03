@@ -18,8 +18,8 @@ import java.time.LocalDateTime;
  * 隔离由客户端物化时写入的 cordis patch 层兑现：按插件 id 置 {@code disabled}
  * 裁剪启用范围、把技能根与会话存储根指向工作台目录。
  *
- * <p>{@code pluginIdsJson} / {@code skillsJson} 存 JSON 数组字符串，
- * 出参由 {@code WorkspaceVO} 解析为 List。
+ * <p>插件白名单与技能集不再存在本表：改为 {@code tbl_profile_asset} 一能力一行
+ * （见 {@link ProfileAsset}），出参仍由 {@code WorkspaceVO} 组装成数组，客户端契约不变。
  */
 @Data
 @TableName("tbl_workspace")
@@ -51,16 +51,13 @@ public class Workspace {
     @TableField("icon_base64")
     private String iconBase64;
 
-    /** 启用的 cordis 插件 id 白名单；空数组表示不裁剪（全量启用父 profile 插件）。 */
-    @TableField("plugin_ids_json")
-    private String pluginIdsJson;
-
-    /** 该工作台可见的技能目录名；空数组表示沿用默认技能根。 */
-    @TableField("skills_json")
-    private String skillsJson;
-
+    /** 启用的 cordis 插件白名单与技能集见 {@code tbl_profile_asset}；此处只保留排序。 */
     @TableField("sort_order")
     private Integer sortOrder;
+
+    /** 适用 dsh 版本区间（{@code *}/空=不限制），语义见 {@code DshVersionRange}。 */
+    @TableField("dsh_version_range")
+    private String dshVersionRange;
 
     /** 1=上架 0=下架。 */
     private Integer status;

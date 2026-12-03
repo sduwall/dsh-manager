@@ -15,8 +15,9 @@ const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
 
 const api = read('src/api/workspace.ts')
 const page = read('src/views/WorkspaceManage.vue')
+const rolePanel = read('src/components/workspace/WorkspaceRolesPanel.vue')
 const router = read('src/router/index.ts')
-const layout = read('src/layouts/MainLayout.vue')
+const menuSchema = read('../dsh-oidc-sso/src/main/resources/db/schema.sql')
 
 const backendRoot = '../dsh-manager-backend'
 const beService = read(
@@ -43,6 +44,8 @@ describe('工作台目录契约', () => {
       'iconBase64',
       'manageRoles',
       'useRoles',
+      'manageWorkspaceRoles',
+      'useWorkspaceRoles',
       'manageUsers',
       'useUsers',
       'canManage',
@@ -74,11 +77,21 @@ describe('工作台目录契约', () => {
   it('工作台页面对使用授权用户开放，菜单/路由不再设 workspace:manage 门槛', () => {
     expect(router).toContain("path: 'workspaces'")
     expect(router).not.toMatch(/path: 'workspaces'[\s\S]{0,200}permission: 'workspace:manage'/)
-    expect(layout).toContain("path: '/workspaces'")
+    expect(menuSchema).toContain("'/workspaces'")
+    // 菜单行本身不挂权限点（否则只有使用权的人看不到入口）；
+    // workspace:manage 只登记为「页面内功能权限」，见 tbl_oidc_menu_permission 的 auto_grant = 0。
+    const menuRow = menuSchema.slice(
+      menuSchema.indexOf('INSERT IGNORE INTO `tbl_oidc_menu`'),
+      menuSchema.indexOf(';', menuSchema.indexOf('INSERT IGNORE INTO `tbl_oidc_menu`')),
+    )
+    expect(menuRow).not.toContain('workspace:manage')
     expect(page).toContain('只读（有使用权限）')
   })
 
   it('工作台授权：管理隐含使用，后端按 sub/roles 过滤且默认拒绝', () => {
+    // 客户端（capability 前缀）与管控端都按「使用」放行，管理不是必要条件
+    const published = beService.slice(beService.indexOf('public List<WorkspaceVO> listPublished(OidcPrincipal'))
+    expect(published.slice(0, 900)).toContain('WorkspaceAcl.canUse')
     const beAcl = read(
       `${backendRoot}/src/main/java/com/dsh/manager/service/workspace/WorkspaceAcl.java`
     )
@@ -92,6 +105,28 @@ describe('工作台目录契约', () => {
     expect(page).toContain('使用用户')
   })
 
+  it('授权清单太长时只显示数量，点开浮层看完整明细', () => {
+    // 不再把角色 / 用户全量平铺进单元格：100 个用户会把整行撑成几十行
+    expect(page).not.toContain("(row.manageUsers || []).map(userLabel).join('、')")
+    expect(page).not.toContain("(row.useUsers || []).map(userLabel).join('、')")
+    expect(page).toContain('listCount(row.manageUsers)')
+    expect(page).toContain('查看全部')
+    expect(page).toContain('grant-detail')
+  })
+
+  it('授权列可以直接授权，不用整条编辑', () => {
+    // 行上带「授权」按钮 + 四组授权弹窗，和管理/编辑弹窗共用同一套字段
+    expect(page).toContain('openGrants(row)')
+    expect(page).toContain('工作台授权')
+    expect(page).toContain('submitGrants')
+    expect(page).toContain('grantFields')
+    // 角色候选按目标工作台加载，不能退回全局角色
+    expect(page).toContain('getWorkspaceOptions(row.id)')
+    // 历史全局角色不在弹窗展示，但保存时原样回传，避免顺手清空老授权
+    expect(page).toContain('manageRoles: [...(row.manageRoles ?? [])]')
+    expect(page).toContain('useRoles: [...(row.useRoles ?? [])]')
+  })
+
   it('工作台授权存关系表：一条授权一行，带唯一索引与主体查询索引', () => {
     const migration = read(
       `${backendRoot}/src/main/resources/db/V29__workspace_icon_and_acl.sql`
@@ -103,6 +138,24 @@ describe('工作台目录契约', () => {
     expect(migration).not.toContain('ADD COLUMN manage_users_json')
   })
 
+  it('工作台本地角色只归属当前工作台，编辑弹窗不再列出全局角色', () => {
+    const migration = read(
+      `${backendRoot}/src/main/resources/db/V30__workspace_local_roles.sql`
+    )
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS `tbl_workspace_role`')
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS `tbl_workspace_role_member`')
+    expect(migration).toContain("DEFAULT 'WORKSPACE'")
+    expect(migration).toContain('WORKSPACE_ROLE=工作台角色编码')
+    expect(api).toContain('/v1/workspace/${workspaceId}/roles')
+    expect(beController).toContain('@GetMapping("/{workspaceId}/roles")')
+    expect(page).toContain('WorkspaceRolesPanel')
+    expect(rolePanel).toContain('工作台角色与成员')
+    expect(page).not.toContain('v-model="form.manageRoles"')
+    expect(page).not.toContain('v-model="form.useRoles"')
+    expect(page).toContain('v-model="form.manageWorkspaceRoles"')
+    expect(page).toContain('v-model="form.useWorkspaceRoles"')
+  })
+
   it('图标上传走独立接口，后端归一化为 64x64 PNG', () => {
     expect(api).toContain('/v1/workspace/icon')
     expect(page).toContain('上传图片')
@@ -110,9 +163,16 @@ describe('工作台目录契约', () => {
       .toContain('ICON_SIZE = 64')
   })
 
-  it('插件白名单为空表示不裁剪，前后端都落成空数组而非 null', () => {
-    // 后端：null / 空列表都序列化为 "[]"
-    expect(beService).toContain('return "[]"')
+  it('插件白名单改为引用行落库，空名单仍然表示不裁剪', () => {
+    // 后端：插件/技能改存 tbl_profile_asset，一条一行，不再序列化 JSON 文本
+    expect(beService).toContain('profileAssetService.replace')
+    expect(beService).not.toContain('setPluginIdsJson')
+    const migration = read(
+      `${backendRoot}/src/main/resources/db/V31__profile_asset.sql`
+    )
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS `tbl_profile_asset`')
+    expect(migration).toContain('UNIQUE KEY `uk_owner_asset`')
+    expect(migration).toContain('KEY `idx_entry_id`')
     // 前端：空列表时展示为「全量启用（不裁剪）」，而不是空白
     expect(page).toContain('全量启用（不裁剪）')
   })

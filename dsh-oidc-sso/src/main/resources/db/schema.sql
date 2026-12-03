@@ -124,6 +124,53 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_role_permission` (
   KEY `idx_oidc_rp_perm` (`permission_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-权限关联（多对多）';
 
+-- ===== 菜单树：角色与菜单的关联基准 =====
+-- 管控端侧栏按「分组 → 菜单项」两层组织（见前端 MainLayout.vue 的 allGroups）。
+-- 这里把同一棵树登记成数据，使「角色 ↔ 菜单」成为可配置关系而不是前端硬编码：
+--   menu_code       菜单唯一编码，前端菜单项与路由共用（如 model-manage）
+--   parent_code     所属分组编码；空表示分组本身（分组不对应页面，不做权限点）
+--   permission_code 该菜单对应的权限点；空表示仅登录即可见（如只读监控页）
+-- 树形权限继承规则（与 IdP 的 listPermissionsBySub 一致）：
+--   拥有父菜单 ⇒ 可见其全部后代菜单；
+--   只拥有子菜单 ⇒ 仅可见该子菜单，看不到同级其他菜单。
+-- 因此分组本身不需要独立权限点：绑定分组等价于绑定它下面所有叶子菜单。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_menu` (
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码，如 model-manage',
+  `menu_name` varchar(64) NOT NULL COMMENT '菜单显示名',
+  `parent_code` varchar(64) DEFAULT NULL COMMENT '所属分组编码；空=分组本身',
+  `menu_path` varchar(255) NOT NULL COMMENT '物化路径，如 resource/models；用于一次 LIKE 展开子树',
+  `route_path` varchar(128) DEFAULT NULL COMMENT '前端路由路径；分组本身无路由',
+  `permission_code` varchar(64) DEFAULT NULL COMMENT '该菜单的权限点；空=登录即可见',
+  `icon` varchar(64) NOT NULL DEFAULT '' COMMENT '前端图标组件名；空=前端用默认图标',
+  `sort_order` int NOT NULL DEFAULT 0 COMMENT '同级排序',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`menu_code`),
+  KEY `idx_oidc_menu_parent` (`parent_code`),
+  KEY `idx_oidc_menu_path` (`menu_path`),
+  KEY `idx_oidc_menu_route` (`route_path`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='管控端菜单树（角色↔菜单关联基准）';
+
+-- 角色与菜单的多对多关联。一行代表「该角色可见该菜单」。
+-- 只存直接授权的菜单，不存继承展开后的结果；继承在计算有效权限时展开，
+-- 保证「取消父菜单授权」能立刻收回子菜单的可见性。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_role_menu` (
+  `role_code` varchar(64) NOT NULL COMMENT '角色编码',
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`role_code`, `menu_code`),
+  KEY `idx_oidc_rm_menu` (`menu_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-菜单关联（多对多）';
+
+-- 菜单所需的权限点：auto_grant=1 随菜单授权自动授予（入口权限），
+-- auto_grant=0 是页面内动作权限，需单独做功能授权（只用于提示，不参与菜单可见性）。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_menu_permission` (
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码',
+  `permission_code` varchar(64) NOT NULL COMMENT '权限点编码',
+  `auto_grant` tinyint(4) NOT NULL DEFAULT 0 COMMENT '1=随菜单授权自动授予；0=需单独功能授权',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`menu_code`, `permission_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='菜单-权限点关联（区分入口权限与功能权限）';
+
 -- 角色与权限是「定义」，用 INSERT IGNORE 幂等补充（新增权限点会被自动登记，
 -- 已有行不会被覆盖）。映射数据不在这里写，避免重跑覆盖人工配置。
 INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
@@ -164,3 +211,117 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 -- 存量账号的角色兜底不放 SQL：只对「完全没有角色」的账号补 USER，
 -- 由 BootstrapRunner.backfillUserRole() 在启动时执行，避免每次重跑把管理员
 -- 手工调整过的角色配置覆盖回去。全新账号由注册/创建接口显式授予 USER。
+
+-- ===== 菜单树种子（与管控端前端 MainLayout.vue 的分组/菜单项一一对应）=====
+-- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
+-- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
+-- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+-- 老库补列：icon 是菜单动态化后新增的字段，用 information_schema 条件式 ALTER 保证幂等。
+SET @has_menu_icon = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_oidc_menu' AND COLUMN_NAME = 'icon');
+SET @menu_icon_ddl = IF(@has_menu_icon = 0,
+  'ALTER TABLE `tbl_oidc_menu` ADD COLUMN `icon` varchar(64) NOT NULL DEFAULT '''' AFTER `permission_code`',
+  'SELECT 1');
+PREPARE stmt FROM @menu_icon_ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('monitor', '运行监控', NULL, 'monitor', NULL, NULL, 'Monitor', 10),
+('online', '实时在线监控', 'monitor', 'monitor/online', '/online', NULL, 'Monitor', 11),
+('centrifugo', '实时通道运维', 'monitor', 'monitor/centrifugo', '/centrifugo', 'centrifugo:monitor', 'Connection', 12),
+('version-stats', '版本分布统计', 'monitor', 'monitor/version-stats', '/stats/version', NULL, 'PieChart', 13),
+('exceptions', '异常追踪', 'monitor', 'monitor/exceptions', '/exceptions', NULL, 'Warning', 14),
+('capability', '能力分析', NULL, 'capability', NULL, NULL, 'DataLine', 20),
+('capability-analysis', '插件与技能分析', 'capability', 'capability/capability-analysis', '/capability', NULL, 'DataLine', 21),
+('resource', '资源分发', NULL, 'resource', NULL, NULL, 'Box', 30),
+('models', '模型管理', 'resource', 'resource/models', '/models', 'model:manage', 'Cpu', 31),
+('plugins', '插件市场管理', 'resource', 'resource/plugins', '/plugins', 'plugin:manage', 'Box', 32),
+('recipes', '配方管理', 'resource', 'resource/recipes', '/recipes', 'recipe:manage', 'Box', 33),
+('workspaces', '工作台管理', 'resource', 'resource/workspaces', '/workspaces', NULL, 'Box', 34),
+('releases', '发版轨迹', 'resource', 'resource/releases', '/releases', NULL, 'Promotion', 35),
+('operation', '用户运营', NULL, 'operation', NULL, NULL, 'ChatDotRound', 40),
+('feedback', '用户反馈', 'operation', 'operation/feedback', '/feedback', NULL, 'ChatDotRound', 41),
+('feedback-conversations', '反馈会话', 'operation', 'operation/feedback-conversations', '/feedback/conversations', 'feedback:manage', 'ChatLineRound', 42),
+-- 系统管理 = 人、权限、审计与审批；系统配置 = 运行参数。两者分开，避免治理动作混进资源分发。
+('system-admin', '系统管理', NULL, 'system-admin', NULL, NULL, 'Management', 45),
+('users', '用户与权限', 'system-admin', 'system-admin/users', '/users', NULL, 'UserFilled', 46),
+('compat-fixes', '版本修正审核', 'system-admin', 'system-admin/compat-fixes', '/compat-fixes', 'compat:fix:review', 'CircleCheck', 47),
+('audit-logs', '审计日志', 'system-admin', 'system-admin/audit-logs', '/audit-logs', 'audit:log:view', 'Tickets', 48),
+('system', '系统配置', NULL, 'system', NULL, NULL, 'Setting', 50),
+('general-config', '通用配置', 'system', 'system/general-config', '/general-config', 'general-config:manage', 'Setting', 51),
+('rate-limit-config', '限流配置', 'system', 'system/rate-limit-config', '/rate-limit-config', 'rate-limit:manage', 'Timer', 52),
+('track-config', '埋点配置', 'system', 'system/track-config', '/track-config', 'track-config:manage', 'Aim', 53);
+
+-- 角色与菜单的关联：ADMIN 默认关联全部菜单（管理员默认拥有全部菜单）；
+-- 其余内置业务角色只关联自己负责的菜单；USER 不关联任何菜单（关联保持为空）。
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`)
+SELECT 'ADMIN', `menu_code` FROM `tbl_oidc_menu`;
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('RESOURCE_MANAGER', 'models'),
+('RESOURCE_MANAGER', 'plugins'),
+('RESOURCE_MANAGER', 'compat-fixes'),
+('SYSTEM_CONFIG', 'general-config'),
+('SYSTEM_CONFIG', 'rate-limit-config'),
+('SYSTEM_CONFIG', 'track-config'),
+('FEEDBACK_MANAGER', 'feedback-conversations'),
+('RECIPE_MANAGER', 'recipes'),
+('WORKSPACE_MANAGER', 'workspaces'),
+('RELEASE_TRACK', 'releases'),
+('SYSTEM_CONFIG', 'audit-logs');
+
+-- 菜单入口权限随菜单授权自动授予（auto_grant=1），来源是菜单自己声明的 permission_code。
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`)
+SELECT `menu_code`, `permission_code`, 1 FROM `tbl_oidc_menu`
+WHERE `permission_code` IS NOT NULL AND `permission_code` <> '';
+
+-- 页面内动作权限（auto_grant=0）：勾了菜单也只是能进页面，这些动作要单独功能授权。
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('users', 'user:list', 0),
+('users', 'user:read:any', 0),
+('users', 'user:update:any', 0),
+('users', 'user:delete', 0),
+('users', 'role:list', 0),
+('users', 'role:manage', 0),
+('users', 'permission:list', 0),
+('users', 'permission:manage', 0),
+('recipes', 'recipe:manage', 0),
+('recipes', 'recipe:use', 0),
+('workspaces', 'workspace:manage', 0),
+('releases', 'release:record:manage', 0),
+('releases', 'release:package:manage', 0),
+('feedback', 'feedback:manage', 0);
+
+-- 老库图标回填：只补空值，不覆盖后续人工调整。
+UPDATE `tbl_oidc_menu` SET `icon` = 'Monitor'       WHERE `menu_code` = 'monitor' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Monitor'       WHERE `menu_code` = 'online' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Connection'    WHERE `menu_code` = 'centrifugo' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'PieChart'      WHERE `menu_code` = 'version-stats' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Warning'       WHERE `menu_code` = 'exceptions' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'DataLine'      WHERE `menu_code` IN ('capability', 'capability-analysis') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Box'           WHERE `menu_code` IN ('resource', 'plugins', 'recipes', 'workspaces') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Cpu'           WHERE `menu_code` = 'models' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Promotion'     WHERE `menu_code` = 'releases' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'CircleCheck'   WHERE `menu_code` = 'compat-fixes' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'ChatDotRound'  WHERE `menu_code` IN ('operation', 'feedback') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'ChatLineRound' WHERE `menu_code` = 'feedback-conversations' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Setting'       WHERE `menu_code` IN ('system', 'general-config') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Timer'         WHERE `menu_code` = 'rate-limit-config' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Aim'           WHERE `menu_code` = 'track-config' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'UserFilled'    WHERE `menu_code` = 'users' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Tickets'       WHERE `menu_code` = 'audit-logs' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Management'    WHERE `menu_code` = 'system-admin' AND `icon` = '';
+
+-- 菜单层级纠正（老库若把审计挂在资源分发或顶级，这里统一收敛到「系统管理」）。
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/users'
+ WHERE `menu_code` = 'users';
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/compat-fixes'
+ WHERE `menu_code` = 'compat-fixes';
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/audit-logs',
+       `permission_code` = 'audit:log:view'
+ WHERE `menu_code` = 'audit-logs';

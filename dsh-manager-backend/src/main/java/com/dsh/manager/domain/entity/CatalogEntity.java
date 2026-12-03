@@ -82,6 +82,13 @@ public class CatalogEntity {
     @TableField("access_rule")
     private String accessRule;
 
+    /**
+     * 该条目要求的 dsh 运行时版本区间（{@code *}/空=不限制），如 {@code >=0.2.2-rc.5 <0.3.0}。
+     * 配置工作台 / 配方时据此预判兼容性，避免客户端 install 时才被 dsh 拒绝。
+     */
+    @TableField("dsh_version_range")
+    private String dshVersionRange;
+
     /** 1=上架 0=下架 */
     @TableField("status")
     private Integer status;

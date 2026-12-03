@@ -19,11 +19,20 @@ public final class AuthContext {
 
     private static final String ATTRIBUTE = AuthContext.class.getName() + ".principal";
 
+    /**
+     * 审计用的一份「不随请求结束清理」的副本。
+     *
+     * <p>AuthFilter 在 finally 里清理 {@link #ATTRIBUTE}，而审计过滤器在外层、要等业务
+     * 返回后才落库，那时上下文已经清空。这里单独留一份只读副本给它用。
+     */
+    private static final String AUDIT_ATTRIBUTE = AuthContext.class.getName() + ".audit-principal";
+
     private AuthContext() {
     }
 
     public static void set(HttpServletRequest request, OidcPrincipal principal) {
         request.setAttribute(ATTRIBUTE, principal);
+        request.setAttribute(AUDIT_ATTRIBUTE, principal);
     }
 
     public static void clear(HttpServletRequest request) {
@@ -36,6 +45,16 @@ public final class AuthContext {
             return null;
         }
         Object value = attributes.getAttribute(ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+        return value instanceof OidcPrincipal principal ? principal : null;
+    }
+
+    /** 审计过滤器专用：请求返回后仍能拿到本次请求的登录用户（AuthContext.current 已被清理）。 */
+    public static OidcPrincipal auditPrincipal() {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes == null) {
+            return null;
+        }
+        Object value = attributes.getAttribute(AUDIT_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
         return value instanceof OidcPrincipal principal ? principal : null;
     }
 

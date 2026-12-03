@@ -31,10 +31,14 @@ public class WorkspaceRequest {
     /** 64x64 PNG base64；由 /icon 上传接口生成，留空表示清除图标。 */
     private String iconBase64;
 
-    /** 可管理该工作台的角色编码。 */
+    /** 兼容字段：可管理该工作台的全局角色编码；管控端 UI 不再展示，避免误选。 */
     private List<String> manageRoles;
-    /** 可使用该工作台的角色编码。 */
+    /** 兼容字段：可使用该工作台的全局角色编码；管控端 UI 不再展示，避免误选。 */
     private List<String> useRoles;
+    /** 可管理该工作台的工作台本地角色编码（仅当前工作台有效）。 */
+    private List<String> manageWorkspaceRoles;
+    /** 可使用该工作台的工作台本地角色编码（仅当前工作台有效）。 */
+    private List<String> useWorkspaceRoles;
     /** 可管理该工作台的用户 sub。 */
     private List<String> manageUsers;
     /** 可使用该工作台的用户 sub。 */
@@ -45,6 +49,12 @@ public class WorkspaceRequest {
 
     /** 该工作台可见的技能目录名。 */
     private List<String> skills;
+
+    /**
+     * 适用 dsh 版本区间（{@code *}/空=不限制），如 {@code >=0.2.2-rc.5 <0.3.0}。
+     * 保存前按 {@code DshVersionRange} 解析校验，非法表达式直接拒绝。
+     */
+    private String dshVersionRange;
 
     private Integer sortOrder;
 

@@ -7,9 +7,13 @@ import com.dsh.manager.domain.dto.ClientAccessContextResolver;
 import com.dsh.manager.domain.dto.PluginInfoRequest;
 import com.dsh.manager.domain.dto.PluginPullRequest;
 import com.dsh.manager.domain.dto.PluginSettingRequest;
+import com.dsh.manager.domain.vo.CatalogDeleteResultVO;
+import com.dsh.manager.domain.vo.CatalogRefsVO;
 import com.dsh.manager.domain.vo.CatalogVO;
 import com.dsh.manager.domain.vo.PluginVersionVO;
+import com.dsh.manager.exception.BizException;
 import com.dsh.manager.service.auth.AccessGuard;
+import com.dsh.manager.service.plugin.CatalogReferenceService;
 import com.dsh.manager.service.plugin.PluginService;
 import com.dsh.manager.service.plugin.PluginSettingService;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +62,7 @@ public class PluginController {
 
     private final PluginService pluginService;
     private final PluginSettingService settingService;
+    private final CatalogReferenceService referenceService;
     private final AccessGuard accessGuard;
 
     @GetMapping("/list")
@@ -85,6 +90,8 @@ public class PluginController {
             }
             pluginService.storeUpload(capCode, version, file.getOriginalFilename(), file.getInputStream(), file.getSize(), capType);
             pluginService.upsertCatalogForServer(capCode, version, name, description, author, capType, tags, cover, entryId, accessRule);
+            // 上传的 tgz 就在本地：解析 package.json 自动填「适用 dsh 版本」，省掉人工手写。
+            pluginService.deriveRangeFromLocal(capType, capCode, version);
             return ApiResult.success(Map.of("capCode", capCode, "version", version));
         } catch (Exception e) {
             log.error("[Plugin] 上传失败 capCode={} version={}", capCode, version, e);
@@ -109,6 +116,23 @@ public class PluginController {
             log.error("[Plugin] 拉取失败 {}", req, e);
             return ApiResult.fail(1, "拉取失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 按本地已落盘的包解析其要求的 dsh 运行时区间（管理端「按包解析」按钮用）。
+     *
+     * <p>解析依据是包内 package.json 对 @deepseek-ai/dsh-shell-env、dsh-system-prompt 的声明，
+     * 与 dsh 安装时校验的那份 requirements 同源，所以能提前判断兼容性。
+     */
+    @GetMapping("/dsh-range")
+    public ApiResult<?> dshRange(@RequestParam String capCode,
+                                 @RequestParam String version,
+                                 @RequestParam(value = "capType", required = false, defaultValue = "PLUGIN") String capType) {
+        String range = pluginService.deriveRangeFromLocal(capType, capCode, version);
+        if (range == null) {
+            return ApiResult.fail(1, "本地没有该版本的包，无法解析 package.json");
+        }
+        return ApiResult.success(Map.of("dshVersionRange", range));
     }
 
     @GetMapping("/{capCode}/download")
@@ -180,14 +204,44 @@ public class PluginController {
         }
     }
 
-    @DeleteMapping("/{id}")
-    public ApiResult<?> delete(@PathVariable Long id,
-                               @RequestParam(value = "capType", required = false, defaultValue = "PLUGIN") String capType) {
+    /**
+     * 引用检查：该插件/技能当前被哪些工作台（及归属 profile）引用。
+     *
+     * <p>删除前的前置判断与「引用」按钮共用同一份数据源。
+     */
+    @GetMapping("/{id}/references")
+    public ApiResult<CatalogRefsVO> references(@PathVariable Long id,
+                                              @RequestParam(value = "capType", required = false,
+                                                      defaultValue = "PLUGIN") String capType) {
         try {
-            pluginService.deleteCatalog(capType, id);
-            return ApiResult.success();
+            return ApiResult.success(referenceService.references(capType, id));
+        } catch (BizException e) {
+            return ApiResult.fail(e.getErrorCode().getCode(), e.getMessage());
         } catch (Exception e) {
-            log.error("[Plugin] 删除失败 capType={} id={}", capType, id, e);
+            log.error("[Plugin] 查询引用失败 capType={} id={}", capType, id, e);
+            return ApiResult.fail(1, "查询引用失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 删除目录条目及其所有版本包。
+     *
+     * <p>默认受引用保护：仍被工作台引用时拒绝删除；{@code force=true} 时强制删除，
+     * 会摘掉工作台里的引用，并通知/断开正在使用这些工作台或 profile 的客户端。
+     */
+    @DeleteMapping("/{id}")
+    public ApiResult<CatalogDeleteResultVO> delete(@PathVariable Long id,
+                                                  @RequestParam(value = "capType", required = false,
+                                                          defaultValue = "PLUGIN") String capType,
+                                                  @RequestParam(value = "force", required = false,
+                                                          defaultValue = "false") boolean force,
+                                                  @RequestParam(value = "reason", required = false) String reason) {
+        try {
+            return ApiResult.success(referenceService.delete(capType, id, force, reason));
+        } catch (BizException e) {
+            return ApiResult.fail(e.getErrorCode().getCode(), e.getMessage());
+        } catch (Exception e) {
+            log.error("[Plugin] 删除失败 capType={} id={} force={}", capType, id, force, e);
             return ApiResult.fail(1, "删除失败: " + e.getMessage());
         }
     }

@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
-import { listPermissions, updatePermission, type PermissionInfo } from '@/api/rbac'
+import { Refresh, Search } from '@element-plus/icons-vue'
+import { pagePermissions, updatePermission, type PermissionInfo } from '@/api/rbac'
 import { useAuthStore } from '@/stores/auth'
+import { usePagination } from '@/composables/usePagination'
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('permission:manage'))
 
 const loading = ref(false)
 const permissions = ref<PermissionInfo[]>([])
+/** 表格筛选：keyword 同时匹配权限编码与名称 */
+const filters = reactive({ keyword: '' })
 const dialogVisible = ref(false)
 const submitting = ref(false)
 const formRef = ref<FormInstance>()
@@ -18,15 +21,34 @@ const rules: FormRules = {
   permissionName: [{ required: true, message: '请输入权限名称', trigger: 'blur' }],
 }
 
-async function load() {
-  loading.value = true
-  try {
-    permissions.value = await listPermissions()
-  } catch {
-    permissions.value = []
-  } finally {
-    loading.value = false
-  }
+const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePagination(
+  async (p, s) => {
+    loading.value = true
+    try {
+      const res = await pagePermissions({
+        page: p,
+        size: s,
+        keyword: filters.keyword.trim() || undefined,
+      })
+      permissions.value = res.list
+      total.value = res.total
+    } catch {
+      permissions.value = []
+      total.value = 0
+    } finally {
+      loading.value = false
+    }
+  },
+)
+
+function onSearch() {
+  page.value = 1
+  void load()
+}
+
+function onReset() {
+  filters.keyword = ''
+  onSearch()
 }
 
 onMounted(() => void load())
@@ -60,6 +82,21 @@ async function onSubmit() {
 
 <template>
   <div class="tab-panel">
+    <el-form :inline="true" class="tab-toolbar" @submit.prevent>
+      <el-form-item label="关键词">
+        <el-input
+          v-model="filters.keyword"
+          placeholder="权限编码 / 名称"
+          clearable
+          style="width: 200px"
+        />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" :icon="Search" @click="onSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="onReset">重置</el-button>
+      </el-form-item>
+    </el-form>
+
     <div class="tab-actions">
       <el-button :icon="Refresh" @click="load">刷新</el-button>
     </div>
@@ -91,6 +128,18 @@ async function onSubmit() {
       </el-table-column>
     </el-table>
 
+    <el-pagination
+      class="tab-pagination"
+      background
+      layout="total, sizes, prev, pager, next"
+      :current-page="page"
+      :page-size="size"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      @size-change="handleSizeChange"
+      @current-change="handleCurrentChange"
+    />
+
     <el-dialog v-model="dialogVisible" title="编辑权限点" width="480px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="权限编码">
@@ -115,6 +164,19 @@ async function onSubmit() {
 .tab-panel {
   padding: 0 4px 8px;
 }
+.tab-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 14px 16px 2px;
+  margin-bottom: 16px;
+  background: #fff;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+}
+.tab-toolbar :deep(.el-form-item) {
+  margin-bottom: 12px;
+}
 .tab-actions {
   display: flex;
   align-items: center;
@@ -126,6 +188,10 @@ async function onSubmit() {
   background: #fff;
   border-radius: 8px;
   overflow: hidden;
+}
+.tab-pagination {
+  margin-top: 16px;
+  justify-content: flex-end;
 }
 .tab-hint {
   margin-bottom: 16px;

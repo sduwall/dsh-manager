@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 埋点配置后台管理（浏览器页面可视化维护事件开关/采样率/维度白名单）。
@@ -26,6 +27,7 @@ public class TrackConfigController {
     private final TrackConfigService trackConfigService;
 
     /** 配置列表（可按 appId 过滤）。 */
+    @ReadOnlyApi
     @PostMapping("/list")
     public ApiResult<List<TrackConfig>> list(@RequestParam(value = "appId", required = false) String appId) {
         return ApiResult.success(trackConfigService.listAll(appId));

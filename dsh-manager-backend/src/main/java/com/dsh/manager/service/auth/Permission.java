@@ -48,13 +48,27 @@ public final class Permission {
     public static final String RATE_LIMIT_MANAGE = "rate-limit:manage";
     /** 埋点配置菜单：进入埋点配置页。 */
     public static final String TRACK_CONFIG_MANAGE = "track-config:manage";
-    /** 配方市场管理：进入配方管理页并维护客户端配方广场目录。 */
+    /** 配方市场管理：进入配方管理页并维护客户端配方广场目录（管理授权隐含使用）。 */
     public static final String RECIPE_MANAGE = "recipe:manage";
+    /**
+     * 配方使用（全局超权）：可看到并使用客户端「配方广场」的全部配方。
+     *
+     * <p>细粒度控制仍走 {@code tbl_recipe_grant}（逐条配方的管理 / 使用授权），
+     * 以及「profile 继承」：对某 profile 下任一工作台有权限，即默认拥有该 profile 的配方权限。
+     * 只有需要「一次性放开全部配方」时才授这个权限点。
+     */
+    public static final String RECIPE_USE = "recipe:use";
     /**
      * 工作台管理：进入工作台管理页并维护客户端工作台目录（归属 profile、启用插件白名单、技能集）。
      * 与配方管理权限相互独立：配方管「装什么包」，工作台管「以什么身份运行」。
      */
     public static final String WORKSPACE_MANAGE = "workspace:manage";
+
+    /**
+     * 版本修正工单审核：查看客户端上报的版本不兼容工单，批准后才会真正改写
+     * 配方/工作台的安装规格与适用区间（客户端只能上报，不能直接改数据）。
+     */
+    public static final String COMPAT_FIX_REVIEW = "compat:fix:review";
 
     /**
      * 用户反馈管理：管控端提交反馈、查看全部反馈、流转处理状态。
@@ -67,6 +81,9 @@ public final class Permission {
     public static final String CENTRIFUGO_MONITOR = "centrifugo:monitor";
     /** 实时通道运维：手动发布消息/断开连接（有副作用，权限独立于只读）。 */
     public static final String CENTRIFUGO_MANAGE = "centrifugo:manage";
+
+    /** 审计日志：查看所有变更操作记录（谁改了插件/配方/工作台/用户/配置，结果如何）。 */
+    public static final String AUDIT_LOG_VIEW = "audit:log:view";
 
     /** 内置角色编码，仅用于种子初始化与数据完整性保护，不用于鉴权。 */
     public static final String ROLE_ADMIN = "ADMIN";

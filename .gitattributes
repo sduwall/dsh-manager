@@ -1,0 +1,4 @@
+# 保证 MySQL 配置文件以 LF 落盘：CRLF 会被客户端当成选项值的一部分
+*.cnf text eol=lf
+# 导入脚本同样保持 LF
+*.sql text eol=lf

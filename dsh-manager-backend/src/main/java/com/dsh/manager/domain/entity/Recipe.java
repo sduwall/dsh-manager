@@ -13,7 +13,8 @@ import java.time.LocalDateTime;
  *
  * <p>一个配方 = 建议 profile 名 + N 个包 + 中英双语文案，与单包目录
  * {@code tbl_plugin_catalog} 分表。客户端只读上架项，管控端维护。
- * {@code bundlesJson} 存 JSON 数组字符串，出参由 {@code RecipeVO} 解析为 List。
+ * 包清单不再存本表：改为 {@code tbl_profile_asset}（owner_type=RECIPE）一包一行，
+ * 出参由 {@code RecipeVO} 组装成数组，客户端契约不变。
  */
 @Data
 @TableName("tbl_recipe")
@@ -40,11 +41,12 @@ public class Recipe {
     @TableField("suggested_profile")
     private String suggestedProfile;
 
-    @TableField("bundles_json")
-    private String bundlesJson;
-
     @TableField("sort_order")
     private Integer sortOrder;
+
+    /** 适用 dsh 版本区间（{@code *}/空=不限制），语义见 {@code DshVersionRange}。 */
+    @TableField("dsh_version_range")
+    private String dshVersionRange;
 
     /** 1=上架 0=下架。 */
     private Integer status;

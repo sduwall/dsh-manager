@@ -2,26 +2,37 @@ package com.dsh.manager.service.workspace;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.dsh.manager.domain.dto.WorkspaceRequest;
+import com.dsh.manager.domain.entity.ProfileAsset;
 import com.dsh.manager.domain.entity.Workspace;
 import com.dsh.manager.domain.entity.WorkspaceGrant;
+import com.dsh.manager.domain.entity.WorkspaceRole;
+import com.dsh.manager.domain.entity.WorkspaceRoleMember;
+import com.dsh.manager.domain.vo.WorkspaceOptionsVO;
 import com.dsh.manager.domain.vo.WorkspaceVO;
+import com.dsh.manager.repository.RoleMapper;
+import com.dsh.manager.repository.UserMapper;
 import com.dsh.manager.repository.WorkspaceGrantMapper;
 import com.dsh.manager.repository.WorkspaceMapper;
+import com.dsh.manager.repository.WorkspaceRoleMapper;
+import com.dsh.manager.repository.WorkspaceRoleMemberMapper;
 import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.auth.OidcPrincipal;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.dsh.manager.service.auth.Permission;
+import com.dsh.manager.service.asset.CapabilityCatalogLookup;
+import com.dsh.manager.service.asset.ProfileAssetService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,9 +50,21 @@ class WorkspaceServiceTest {
     @Mock
     private WorkspaceGrantMapper workspaceGrantMapper;
     @Mock
+    private WorkspaceRoleMapper workspaceRoleMapper;
+    @Mock
+    private WorkspaceRoleMemberMapper workspaceRoleMemberMapper;
+    @Mock
+    private RoleMapper roleMapper;
+    @Mock
+    private UserMapper userMapper;
+    @Mock
+    private WorkspaceIconService iconService;
+    @Mock
     private AccessGuard accessGuard;
-    @Spy
-    private ObjectMapper objectMapper = new ObjectMapper();
+    @Mock
+    private ProfileAssetService profileAssetService;
+    @Mock
+    private CapabilityCatalogLookup catalogLookup;
 
     @InjectMocks
     private WorkspaceService workspaceService;
@@ -127,6 +150,40 @@ class WorkspaceServiceTest {
     }
 
     @Test
+    void saveGeneratesDefaultIconWhenNotUploaded() {
+        WorkspaceRequest req = new WorkspaceRequest();
+        req.setWorkspaceCode("wall-default-icon");
+        req.setProfileCode("wall-profile");
+        req.setTitleZh("语音复盘");
+        req.setTitleEn("Voice Review");
+        when(workspaceMapper.selectCount(any(QueryWrapper.class))).thenReturn(0L);
+        when(workspaceMapper.insert(any(Workspace.class))).thenReturn(1);
+        when(iconService.defaultIcon("语音复盘")).thenReturn("GENERATED");
+
+        workspaceService.save(req);
+
+        ArgumentCaptor<Workspace> captor = ArgumentCaptor.forClass(Workspace.class);
+        verify(workspaceMapper).insert(captor.capture());
+        assertEquals("GENERATED", captor.getValue().getIconBase64());
+    }
+
+    @Test
+    void listFillsDefaultIconForRowsWithoutIcon() {
+        Workspace noIcon = workspace("no-icon", "wall-web", 1, 10);
+        noIcon.setId(1L);
+        Workspace custom = workspace("custom", "wall-web", 1, 20);
+        custom.setId(2L);
+        custom.setIconBase64("iVBORw0KGgo=");
+        when(workspaceMapper.selectList(any(QueryWrapper.class))).thenReturn(Arrays.asList(noIcon, custom));
+        when(iconService.defaultIcon("标题 no-icon")).thenReturn("GENERATED");
+
+        List<WorkspaceVO> list = workspaceService.listAll();
+
+        assertEquals("GENERATED", list.get(0).getIconBase64());
+        assertEquals("iVBORw0KGgo=", list.get(1).getIconBase64());
+    }
+
+    @Test
     void listAllRequiresConsolePermission() {
         when(workspaceMapper.selectList(any(QueryWrapper.class))).thenReturn(Collections.emptyList());
 
@@ -151,9 +208,18 @@ class WorkspaceServiceTest {
 
         ArgumentCaptor<Workspace> captor = ArgumentCaptor.forClass(Workspace.class);
         verify(workspaceMapper).insert(captor.capture());
-        assertEquals("[\"web-app\",\"tool-bash\"]", captor.getValue().getPluginIdsJson());
-        assertEquals("[\"review\"]", captor.getValue().getSkillsJson());
         assertEquals("wall-profile", captor.getValue().getProfileCode());
+        // 插件/技能改为引用行落库：去空、去重、按类型分开、带上顺序
+        ArgumentCaptor<List<ProfileAsset>> assets = ArgumentCaptor.forClass(List.class);
+        verify(profileAssetService).replace(eq(ProfileAsset.OWNER_WORKSPACE), any(), assets.capture());
+        List<ProfileAsset> rows = assets.getValue();
+        assertEquals(3, rows.size());
+        assertEquals(List.of("web-app", "tool-bash"), rows.stream()
+                .filter(a -> ProfileAsset.CAP_PLUGIN.equals(a.getCapType()))
+                .map(ProfileAsset::getSpec).toList());
+        assertEquals(List.of("review"), rows.stream()
+                .filter(a -> ProfileAsset.CAP_SKILL.equals(a.getCapType()))
+                .map(ProfileAsset::getSpec).toList());
         verify(accessGuard).requireConsole("workspace:manage");
     }
 
@@ -173,8 +239,10 @@ class WorkspaceServiceTest {
 
         ArgumentCaptor<Workspace> captor = ArgumentCaptor.forClass(Workspace.class);
         verify(workspaceMapper).insert(captor.capture());
-        assertEquals("[]", captor.getValue().getPluginIdsJson());
-        assertEquals("[]", captor.getValue().getSkillsJson());
+        // 空白名单 = 不裁剪：没有任何引用行
+        ArgumentCaptor<List<ProfileAsset>> assets = ArgumentCaptor.forClass(List.class);
+        verify(profileAssetService).replace(eq(ProfileAsset.OWNER_WORKSPACE), any(), assets.capture());
+        assertTrue(assets.getValue().isEmpty());
     }
 
     @Test
@@ -205,15 +273,82 @@ class WorkspaceServiceTest {
 
     @Test
     void parseListsToleratesBrokenJson() {
-        WorkspaceVO vo = WorkspaceVO.from(workspace("ok", "wall-web", 1, 0));
+        // 出参由引用行回填；无引用行时是空数组（= 不裁剪 / 默认技能根）
+        Workspace locale = workspace("ok", "wall-web", 1, 0);
+        assertTrue(WorkspaceVO.from(locale).getPluginIds().isEmpty());
+        assertTrue(WorkspaceVO.from(locale).getSkills().isEmpty());
+
+        WorkspaceVO vo = WorkspaceVO.from(workspace("ok2", "wall-web", 1, 0));
+        vo.applyAssets(List.of(
+                ProfileAsset.of(ProfileAsset.OWNER_WORKSPACE, 1L, ProfileAsset.CAP_PLUGIN, "web-app",
+                        "", "", ProfileAsset.SOURCE_PICKED, 0),
+                ProfileAsset.of(ProfileAsset.OWNER_WORKSPACE, 1L, ProfileAsset.CAP_PLUGIN, "tool-bash",
+                        "", "", ProfileAsset.SOURCE_PICKED, 1),
+                ProfileAsset.of(ProfileAsset.OWNER_WORKSPACE, 1L, ProfileAsset.CAP_SKILL, "review",
+                        "", "", ProfileAsset.SOURCE_PICKED, 2)));
         assertEquals(Arrays.asList("web-app", "tool-bash"), vo.getPluginIds());
         assertEquals(Arrays.asList("review"), vo.getSkills());
+    }
 
-        Workspace bad = workspace("bad", "wall-web", 1, 0);
-        bad.setPluginIdsJson("not-json");
-        bad.setSkillsJson("{oops");
-        assertTrue(WorkspaceVO.from(bad).getPluginIds().isEmpty());
-        assertTrue(WorkspaceVO.from(bad).getSkills().isEmpty());
+    @Test
+    void workspaceRoleGrantMatchesOnlyItsOwnWorkspace() {
+        Workspace a = workspace("a", "wall-web", 1, 10);
+        a.setId(1L);
+        Workspace b = workspace("b", "wall-web", 1, 20);
+        b.setId(2L);
+        when(workspaceMapper.selectList(any(QueryWrapper.class))).thenReturn(Arrays.asList(a, b));
+        when(workspaceRoleMemberMapper.selectList(any(QueryWrapper.class)))
+                .thenReturn(List.of(workspaceRoleMember(10L, "u1")));
+        when(workspaceRoleMapper.selectList(any(QueryWrapper.class)))
+                .thenReturn(List.of(workspaceRole(10L, 1L, "REVIEWER")));
+        // 两个工作台都有同名角色授权，但 u1 只属于工作台 1
+        when(workspaceGrantMapper.selectList(any(QueryWrapper.class))).thenReturn(List.of(
+                grant(1L, WorkspaceGrant.TYPE_WORKSPACE_ROLE, "REVIEWER", WorkspaceGrant.PERM_USE),
+                grant(2L, WorkspaceGrant.TYPE_WORKSPACE_ROLE, "REVIEWER", WorkspaceGrant.PERM_USE)));
+
+        OidcPrincipal user = new OidcPrincipal("u1", "u1", "u1", "", "desktop", "", 0L,
+                List.of("USER"), List.of());
+        List<WorkspaceVO> list = workspaceService.listPublished(user);
+
+        assertEquals(1, list.size());
+        assertEquals("a", list.get(0).getWorkspaceCode());
+    }
+
+    @Test
+    void optionsReturnsOnlyCurrentWorkspaceRoles() {
+        OidcPrincipal admin = new OidcPrincipal("admin", "admin", "admin", "", "console", "", 0L,
+                List.of(), List.of(Permission.WORKSPACE_MANAGE));
+        when(accessGuard.isConsoleClient(admin)).thenReturn(true);
+        when(workspaceMapper.selectById(1L)).thenReturn(workspace("a", "wall-web", 1, 0));
+        when(workspaceRoleMapper.selectList(any(QueryWrapper.class)))
+                .thenReturn(List.of(workspaceRole(10L, 1L, "REVIEWER")));
+        when(workspaceRoleMemberMapper.selectList(any(QueryWrapper.class)))
+                .thenReturn(List.of(workspaceRoleMember(10L, "u1")));
+        when(userMapper.selectPage(anyString(), anyString(), anyInt(), anyInt(), anyInt()))
+                .thenReturn(List.of());
+
+        WorkspaceOptionsVO options = workspaceService.options(admin, 1L);
+
+        assertEquals(1, options.getRoles().size());
+        assertEquals("REVIEWER", options.getRoles().get(0).getRoleCode());
+        assertEquals(List.of("u1"), options.getRoles().get(0).getMemberSubs());
+        verify(roleMapper, never()).listRoles();
+    }
+
+    @Test
+    void saveRejectsWorkspaceRoleFromAnotherWorkspace() {
+        WorkspaceRequest req = new WorkspaceRequest();
+        req.setWorkspaceCode("wall-x");
+        req.setProfileCode("wall-profile");
+        req.setTitleZh("越权角色");
+        req.setTitleEn("Foreign Role");
+        req.setManageWorkspaceRoles(List.of("FOREIGN"));
+        when(workspaceMapper.selectCount(any(QueryWrapper.class))).thenReturn(0L, 0L);
+        when(workspaceMapper.insert(any(Workspace.class))).thenReturn(1);
+        when(workspaceRoleMapper.selectCount(any(QueryWrapper.class))).thenReturn(0L);
+
+        assertThrows(com.dsh.manager.exception.BizException.class, () -> workspaceService.save(req));
+        verify(workspaceGrantMapper, never()).insert(any(WorkspaceGrant.class));
     }
 
     private WorkspaceGrant grant(Long workspaceId, String type, String principalId, String permission) {
@@ -226,6 +361,23 @@ class WorkspaceServiceTest {
         return g;
     }
 
+    private WorkspaceRole workspaceRole(Long id, Long workspaceId, String code) {
+        WorkspaceRole role = new WorkspaceRole();
+        role.setId(id);
+        role.setWorkspaceId(workspaceId);
+        role.setSceneCode(WorkspaceRole.SCENE_WORKSPACE);
+        role.setRoleCode(code);
+        role.setRoleName(code);
+        return role;
+    }
+
+    private WorkspaceRoleMember workspaceRoleMember(Long roleId, String sub) {
+        WorkspaceRoleMember member = new WorkspaceRoleMember();
+        member.setRoleId(roleId);
+        member.setUserSub(sub);
+        return member;
+    }
+
     private Workspace workspace(String code, String profile, int status, int sortOrder) {
         Workspace w = new Workspace();
         w.setId(1L);
@@ -235,8 +387,6 @@ class WorkspaceServiceTest {
         w.setTitleEn("Title " + code);
         w.setDescZh("描述");
         w.setDescEn("Desc");
-        w.setPluginIdsJson("[\"web-app\",\"tool-bash\"]");
-        w.setSkillsJson("[\"review\"]");
         w.setStatus(status);
         w.setSortOrder(sortOrder);
         w.setCreateTime(LocalDateTime.now());
@@ -244,3 +394,4 @@ class WorkspaceServiceTest {
         return w;
     }
 }
+

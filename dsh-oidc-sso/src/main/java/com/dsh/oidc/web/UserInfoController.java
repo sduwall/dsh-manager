@@ -53,7 +53,7 @@ public class UserInfoController {
         }
         // 供管控端按权限渲染菜单/按钮；服务端鉴权仍以 access_token 里的 permissions 为准。
         body.put("roles", support.repository().listRolesBySub(user.sub()));
-        body.put("permissions", support.repository().listPermissionsBySub(user.sub()));
+        body.put("permissions", support.repository().listPermissionsBySubWithMenus(user.sub()));
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(body);
     }
 }

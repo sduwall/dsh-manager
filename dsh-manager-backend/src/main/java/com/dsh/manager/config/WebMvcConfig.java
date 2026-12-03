@@ -1,5 +1,6 @@
 package com.dsh.manager.config;
 
+import com.dsh.manager.service.audit.AuditInterceptor;
 import com.dsh.manager.service.ratelimit.ApiRateLimitInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
@@ -25,6 +26,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final AccessLogInterceptor accessLogInterceptor;
     private final ApiRateLimitInterceptor apiRateLimitInterceptor;
+    private final AuditInterceptor auditInterceptor;
 
     @Override
     public void addInterceptors(@NonNull InterceptorRegistry registry) {
@@ -34,5 +36,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addInterceptor(apiRateLimitInterceptor)
                 .addPathPatterns("/api/**")
                 .order(5);
+        // 只读接口识别（@ReadOnlyApi）：必须在 Handler 层、审计过滤器之外打标记
+        registry.addInterceptor(auditInterceptor)
+                .addPathPatterns("/api/**")
+                .order(10);
     }
 }

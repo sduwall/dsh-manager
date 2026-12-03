@@ -48,6 +48,15 @@ public enum ErrorCode {
     ROLE_ALREADY_EXISTS(40905, "角色编码已存在"),
     ROLE_BUILTIN_PROTECTED(40906, "内置角色不允许删除"),
     ROLE_IN_USE(40907, "角色仍有用户关联，请先转移用户"),
+    MENU_NOT_FOUND(40409, "菜单不存在"),
+
+    // ===== 插件 / 技能目录 =====
+    CATALOG_NOT_FOUND(40410, "插件或技能不存在"),
+    CATALOG_IN_USE(40908, "插件或技能仍被工作台引用"),
+
+    // ===== 版本修正工单 =====
+    COMPAT_FIX_NOT_FOUND(40411, "版本修正工单不存在"),
+    COMPAT_FIX_STATE_INVALID(40909, "工单状态不允许该操作"),
 
     TOKEN_EXPIRE(40102, "token 过期");
 

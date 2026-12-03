@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 模型管理接口：显示模型与真实模型的映射维护（增删改查，删除为 is_enabled 逻辑删除）。
@@ -28,12 +29,14 @@ public class ModelController {
     private final ModelService modelService;
 
     /** 模型列表（默认分页 + 显示/真实模型ID 模糊筛选；传 paged=false 返回全量）。 */
+    @ReadOnlyApi
     @PostMapping("/list")
     public ApiResult<PageResult<ModelInfoVO>> list(@RequestBody(required = false) ModelQueryCondition cond) {
         return ApiResult.success(modelService.listModels(cond == null ? new ModelQueryCondition() : cond));
     }
 
     /** 模型详情。 */
+    @ReadOnlyApi
     @PostMapping("/detail/{id}")
     public ApiResult<ModelInfoVO> detail(@PathVariable Long id) {
         return ApiResult.success(modelService.getModel(id));

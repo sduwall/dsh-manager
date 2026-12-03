@@ -378,6 +378,142 @@ CREATE TABLE `tbl_oidc_role_permission` (
   KEY `idx_oidc_rp_perm` (`permission_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色-权限关联（多对多）';
 
+-- >>> MENU_TREE_BEGIN >>>
+-- 以下菜单树段落与 dsh-oidc-sso/src/main/resources/db/schema.sql 同源，
+-- 由 extract_menu_sql.py 抽取，请勿手工编辑；改动请改 IdP schema 后重新同步。
+-- ===== 菜单树：角色与菜单的关联基准 =====
+-- 管控端侧栏按「分组 → 菜单项」两层组织（见前端 MainLayout.vue 的 allGroups）。
+-- 这里把同一棵树登记成数据，使「角色 ↔ 菜单」成为可配置关系而不是前端硬编码：
+--   menu_code       菜单唯一编码，前端菜单项与路由共用（如 model-manage）
+--   parent_code     所属分组编码；空表示分组本身（分组不对应页面，不做权限点）
+--   permission_code 该菜单对应的权限点；空表示仅登录即可见（如只读监控页）
+-- 树形权限继承规则（与 IdP 的 listPermissionsBySub 一致）：
+--   拥有父菜单 ⇒ 可见其全部后代菜单；
+--   只拥有子菜单 ⇒ 仅可见该子菜单，看不到同级其他菜单。
+-- 因此分组本身不需要独立权限点：绑定分组等价于绑定它下面所有叶子菜单。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_menu` (
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码，如 model-manage',
+  `menu_name` varchar(64) NOT NULL COMMENT '菜单显示名',
+  `parent_code` varchar(64) DEFAULT NULL COMMENT '所属分组编码；空=分组本身',
+  `menu_path` varchar(255) NOT NULL COMMENT '物化路径，如 resource/models；用于一次 LIKE 展开子树',
+  `route_path` varchar(128) DEFAULT NULL COMMENT '前端路由路径；分组本身无路由',
+  `permission_code` varchar(64) DEFAULT NULL COMMENT '该菜单的权限点；空=登录即可见',
+  `icon` varchar(64) NOT NULL DEFAULT '' COMMENT '前端图标组件名；空=前端用默认图标',
+  `sort_order` int NOT NULL DEFAULT 0 COMMENT '同级排序',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`menu_code`),
+  KEY `idx_oidc_menu_parent` (`parent_code`),
+  KEY `idx_oidc_menu_path` (`menu_path`),
+  KEY `idx_oidc_menu_route` (`route_path`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='管控端菜单树（角色↔菜单关联基准）';
+
+-- 角色与菜单的多对多关联。一行代表「该角色可见该菜单」。
+-- 只存直接授权的菜单，不存继承展开后的结果；继承在计算有效权限时展开，
+-- 保证「取消父菜单授权」能立刻收回子菜单的可见性。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_role_menu` (
+  `role_code` varchar(64) NOT NULL COMMENT '角色编码',
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`role_code`, `menu_code`),
+  KEY `idx_oidc_rm_menu` (`menu_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-菜单关联（多对多）';
+
+-- 角色与权限是「定义」，用 INSERT IGNORE 幂等补充（新增权限点会被自动登记，
+-- 已有行不会被覆盖）。映射数据不在这里写，避免重跑覆盖人工配置。
+INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
+('ADMIN', '管理员', '内置管理员，默认授予全部权限', 1),
+('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1),
+('RELEASE_TRACK', '发版轨迹', '可查看并维护发版记录与客户端安装包', 1),
+('RESOURCE_MANAGER', '资源分发管理员', '可进入模型管理与插件市场管理', 1),
+('SYSTEM_CONFIG', '系统配置管理员', '可进入通用配置、限流配置与埋点配置', 1),
+('FEEDBACK_MANAGER', '反馈管理员', '可在管控端提交、查看全部反馈并流转处理状态', 1),
+('RECIPE_MANAGER', '配方管理员', '可在管控端维护客户端配方广场的配方目录', 1),
+('WORKSPACE_MANAGER', '工作台管理员', '可在管控端维护客户端工作台目录（归属 profile、插件白名单、技能集）', 1);
+
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('user:register', '用户注册', '匿名或已登录用户创建新账号'),
+('user:read:self', '查看自己', '读取本人资料'),
+('user:update:self', '更新自己', '修改本人资料，不含角色与启停状态'),
+('user:list', '查询所有用户', '分页列出全部用户'),
+('user:read:any', '查询其他用户', '读取任意指定用户资料'),
+('user:update:any', '管理其他用户', '修改任意用户资料、分配角色、启停账号'),
+('user:delete', '删除用户', '删除指定用户及其关联数据'),
+('role:list', '查看角色', '查看角色列表及角色已分配权限'),
+('role:manage', '管理角色', '新增/编辑/删除角色、调整角色权限'),
+('permission:list', '查看权限', '查看权限点及其被授予的角色'),
+('permission:manage', '管理权限', '维护权限点的显示名与说明'),
+('release:record:manage', '管理发版记录', '新增/编辑/发布/下线/删除发版记录；查看不校验'),
+('release:package:manage', '管理安装包', '上传/发布/下线/删除客户端安装包；查看与下载不校验'),
+('model:manage', '模型管理', '进入模型管理菜单并管理模型配置'),
+('plugin:manage', '插件市场管理', '进入插件市场管理菜单并维护插件'),
+('general-config:manage', '通用配置', '进入通用配置菜单并修改平台级配置'),
+('rate-limit:manage', '限流配置', '进入限流配置菜单并调整限流规则'),
+('track-config:manage', '埋点配置', '进入埋点配置菜单并维护埋点规则'),
+('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的'),
+('recipe:manage', '配方市场管理', '维护全部配方（管理隐含使用）；配方级授权见 tbl_recipe_grant'),
+('recipe:use', '配方使用', '可使用客户端配方广场全部配方；细粒度使用授权走 tbl_recipe_grant 或 profile 继承'),
+('workspace:manage', '工作台管理', '进入工作台管理菜单并维护客户端工作台目录；无此权限客户端仍可拉取上架工作台'),
+('centrifugo:monitor', '实时通道监控', '进入实时通道运维页查看节点统计、频道与在线连接（只读）'),
+('centrifugo:manage', '实时通道管理', '在实时通道运维页手动发布消息、断开客户端连接（有副作用）');
+
+-- 存量账号的角色兜底不放 SQL：只对「完全没有角色」的账号补 USER，
+-- 由 BootstrapRunner.backfillUserRole() 在启动时执行，避免每次重跑把管理员
+-- 手工调整过的角色配置覆盖回去。全新账号由注册/创建接口显式授予 USER。
+
+-- ===== 菜单树种子（与管控端前端 MainLayout.vue 的分组/菜单项一一对应）=====
+-- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
+-- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
+-- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+
+-- ===== 菜单树种子（与管控端前端 MainLayout.vue 的分组/菜单项一一对应）=====
+-- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
+-- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
+-- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `sort_order`) VALUES
+('monitor', '运行监控', NULL, 'monitor', NULL, NULL, 10),
+('online', '实时在线监控', 'monitor', 'monitor/online', '/online', NULL, 11),
+('centrifugo', '实时通道运维', 'monitor', 'monitor/centrifugo', '/centrifugo', 'centrifugo:monitor', 12),
+('version-stats', '版本分布统计', 'monitor', 'monitor/version-stats', '/stats/version', NULL, 13),
+('exceptions', '异常追踪', 'monitor', 'monitor/exceptions', '/exceptions', NULL, 14),
+('capability', '能力分析', NULL, 'capability', NULL, NULL, 20),
+('capability-analysis', '插件与技能分析', 'capability', 'capability/capability-analysis', '/capability', NULL, 21),
+('resource', '资源分发', NULL, 'resource', NULL, NULL, 30),
+('models', '模型管理', 'resource', 'resource/models', '/models', 'model:manage', 31),
+('plugins', '插件市场管理', 'resource', 'resource/plugins', '/plugins', 'plugin:manage', 32),
+('recipes', '配方管理', 'resource', 'resource/recipes', '/recipes', NULL, 33),
+('workspaces', '工作台管理', 'resource', 'resource/workspaces', '/workspaces', NULL, 34),
+('releases', '发版轨迹', 'resource', 'resource/releases', '/releases', NULL, 35),
+('operation', '用户运营', NULL, 'operation', NULL, NULL, 40),
+('feedback', '用户反馈', 'operation', 'operation/feedback', '/feedback', NULL, 41),
+('feedback-conversations', '反馈会话', 'operation', 'operation/feedback-conversations', '/feedback/conversations', 'feedback:manage', 42),
+('system', '系统配置', NULL, 'system', NULL, NULL, 50),
+('general-config', '通用配置', 'system', 'system/general-config', '/general-config', 'general-config:manage', 51),
+('rate-limit-config', '限流配置', 'system', 'system/rate-limit-config', '/rate-limit-config', 'rate-limit:manage', 52),
+('track-config', '埋点配置', 'system', 'system/track-config', '/track-config', 'track-config:manage', 53),
+('users', '用户与权限', 'system', 'system/users', '/users', NULL, 54);
+
+-- 角色与菜单的关联：ADMIN 默认关联全部菜单（管理员默认拥有全部菜单）；
+-- 其余内置业务角色只关联自己负责的菜单；USER 不关联任何菜单（关联保持为空）。
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`)
+SELECT 'ADMIN', `menu_code` FROM `tbl_oidc_menu`;
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('RESOURCE_MANAGER', 'models'),
+('RESOURCE_MANAGER', 'plugins'),
+('SYSTEM_CONFIG', 'general-config'),
+('SYSTEM_CONFIG', 'rate-limit-config'),
+('SYSTEM_CONFIG', 'track-config'),
+('FEEDBACK_MANAGER', 'feedback-conversations'),
+('RECIPE_MANAGER', 'recipes'),
+('WORKSPACE_MANAGER', 'workspaces'),
+('RELEASE_TRACK', 'releases');
+
+-- <<< MENU_TREE_END <<<
+
+
+
+
 CREATE TABLE `tbl_oidc_signing_key` (
   `kid` varchar(64) NOT NULL,
   `private_der` text NOT NULL COMMENT 'PKCS8 DER 的 Base64',
@@ -550,7 +686,6 @@ CREATE TABLE `tbl_recipe` (
   `desc_zh` varchar(512) DEFAULT '' COMMENT '中文描述',
   `desc_en` varchar(512) DEFAULT '' COMMENT '英文描述',
   `suggested_profile` varchar(64) NOT NULL COMMENT '建议的 dsh profile 名（导入时可改）',
-  `bundles_json` text NOT NULL COMMENT '包规格 JSON 数组字符串',
   `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
   `create_time` datetime NOT NULL,
@@ -558,6 +693,38 @@ CREATE TABLE `tbl_recipe` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_recipe_code` (`recipe_code`)
 ) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COMMENT='客户端配方广场目录（管控端维护，客户端只读上架项）';
+
+CREATE TABLE `tbl_recipe_grant` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `recipe_id` bigint(20) NOT NULL COMMENT 'tbl_recipe.id',
+  `principal_type` varchar(16) NOT NULL COMMENT '主体类型：ROLE=全局角色编码 / USER=用户 stable sub',
+  `principal_id` varchar(128) NOT NULL COMMENT '角色编码或用户 stable sub',
+  `permission` varchar(16) NOT NULL COMMENT '权限：MANAGE=可维护（隐含使用） / USE=仅可使用',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_recipe_grant` (`recipe_id`, `principal_type`, `principal_id`, `permission`),
+  KEY `idx_recipe_id` (`recipe_id`),
+  KEY `idx_principal` (`principal_type`, `principal_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='配方授权：全局角色/用户 × 管理/使用';
+
+CREATE TABLE `tbl_profile_asset` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `owner_type` varchar(16) NOT NULL COMMENT '归属类型：WORKSPACE=工作台 / RECIPE=profile 配方',
+  `owner_id` bigint(20) NOT NULL COMMENT '归属 id：tbl_workspace.id 或 tbl_recipe.id',
+  `cap_type` varchar(16) NOT NULL DEFAULT '' COMMENT '能力类型：PLUGIN / SKILL；手工输入未命中目录时为空串',
+  `cap_code` varchar(128) NOT NULL DEFAULT '' COMMENT '命中的目录能力码；未命中为空串',
+  `entry_id` varchar(128) NOT NULL DEFAULT '' COMMENT '命中的引用 id（插件=cordis entry id，技能=技能目录名）；未命中为空串',
+  `spec` varchar(512) NOT NULL COMMENT '下发给客户端的原始值：工作台插件=entry id，技能=目录名，配方=pnpm 包规格',
+  `source` varchar(16) NOT NULL DEFAULT 'MANUAL' COMMENT '来源：PICKED=从平台目录选中 / MANUAL=手工输入',
+  `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '同一归属内的顺序',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_owner_asset` (`owner_type`, `owner_id`, `cap_type`, `spec`),
+  KEY `idx_owner` (`owner_type`, `owner_id`, `sort_order`),
+  KEY `idx_cap_code` (`cap_type`, `cap_code`),
+  KEY `idx_entry_id` (`cap_type`, `entry_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作台/配方的插件与技能引用（一能力一行，替代 *_json 单列）';
 
 CREATE TABLE `tbl_release_note` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
@@ -759,8 +926,6 @@ CREATE TABLE `tbl_workspace` (
   `desc_zh` varchar(512) DEFAULT '' COMMENT '中文描述',
   `desc_en` varchar(512) DEFAULT '' COMMENT '英文描述',
   `icon_base64` text NOT NULL COMMENT '64x64 PNG base64；空=无图标',
-  `plugin_ids_json` text NOT NULL COMMENT '启用的 cordis 插件 id 白名单 JSON 数组；空数组表示不裁剪（全量启用）',
-  `skills_json` text NOT NULL COMMENT '该工作台可见的技能目录名 JSON 数组；空数组表示使用默认技能根',
   `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
   `create_time` datetime NOT NULL,
@@ -792,3 +957,4 @@ ON DUPLICATE KEY UPDATE `dsh_fallback` = VALUES(`dsh_fallback`), `dsh_node_count
 
 INSERT INTO `tbl_dict_version` (`id`, `version`) VALUES (1, 0)
 ON DUPLICATE KEY UPDATE `id` = `id`;
+

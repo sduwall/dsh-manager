@@ -7,11 +7,13 @@
  * 目录条目上的 entryId 是「工作台引用标识」：PLUGIN=cordis entry id，
  * SKILL=技能目录名。工作台管理页按 capType 拉本列表，勾选时写入 entryId。
  */
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type UploadFile } from 'element-plus'
 import {
   deletePlugin,
+  deriveDshRange,
   downloadPluginBlob,
+  getPluginReferences,
   listPlugins,
   listPluginVersions,
   parseAccessRule,
@@ -19,7 +21,9 @@ import {
   setActivePluginVersion,
   updatePluginInfo,
   uploadPlugin,
+  type CatalogDeleteResult,
   type CatalogItem,
+  type CatalogRefs,
   type PluginVersion,
 } from '@/api/plugin'
 import AccessRuleEditor from '@/components/AccessRuleEditor.vue'
@@ -190,6 +194,30 @@ const editForm = reactive<Partial<CatalogItem>>({})
 // 访问条件编辑态：上传 / 编辑两个弹窗共用 AccessRuleEditor，值为 AccessRule JSON。
 const editRuleJson = ref('')
 
+/** 按包解析 dsh 版本：读已落盘 tgz 里的 package.json，回填输入框。 */
+const derivingRange = ref(false)
+
+async function deriveRange() {
+  if (!editForm.capCode || !editForm.version) {
+    ElMessage.warning('缺少能力码或版本，无法解析')
+    return
+  }
+  derivingRange.value = true
+  try {
+    const r = await deriveDshRange({
+      capCode: editForm.capCode,
+      version: editForm.version,
+      capType: props.capType,
+    })
+    editForm.dshVersionRange = r.dshVersionRange
+    ElMessage.success(`已按包解析：${r.dshVersionRange}`)
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    derivingRange.value = false
+  }
+}
+
 function hasAccessRule(row: CatalogItem): boolean {
   return parseAccessRule(row.accessRule).conditions.some((c) => c.values && c.values.length > 0)
 }
@@ -218,6 +246,8 @@ async function submitEdit() {
       cover: editForm.cover,
       downloadUrl: editForm.downloadUrl,
       installMethod: editForm.installMethod,
+      // 该条目要求的 dsh 版本区间：空串=清除（存 *），后端会解析校验。
+      dshVersionRange: editForm.dshVersionRange ?? '',
       status: editForm.status,
       accessRule: editRuleJson.value,
     })
@@ -229,8 +259,55 @@ async function submitEdit() {
   }
 }
 
+// ===== 引用检查 =====
+/**
+ * 引用关系存在 tbl_profile_asset 里（一能力一行，行上带 capType + entryId）。
+ * 「引用」按钮与删除前校验共用同一个接口，保证 UI 看到的与后端判定的一致。
+ */
+const refVisible = ref(false)
+const refLoading = ref(false)
+const refs = ref<CatalogRefs | null>(null)
+const refTarget = ref<CatalogItem | null>(null)
+
+async function fetchRefs(row: CatalogItem): Promise<CatalogRefs | null> {
+  try {
+    return await getPluginReferences(row.id, props.capType)
+  } catch {
+    /* 拦截器已提示 */
+    return null
+  }
+}
+
+const refProfileSummary = computed(() => refs.value?.profileCodes?.join('、') || '-')
+
+async function openReferences(row: CatalogItem) {
+  refTarget.value = row
+  refs.value = null
+  refVisible.value = true
+  refLoading.value = true
+  try {
+    refs.value = await fetchRefs(row)
+  } finally {
+    refLoading.value = false
+  }
+}
+
 // ===== 删除 =====
 async function onDelete(row: CatalogItem) {
+  const checked = await fetchRefs(row)
+  if (checked && (checked.total > 0 || checked.recipeTotal > 0)) {
+    // 被引用时不允许直接删除：直接把引用明细摆出来，交由用户决定是否强制删除
+    refTarget.value = row
+    refs.value = checked
+    refVisible.value = true
+    const parts: string[] = []
+    if (checked.total > 0) parts.push(`${checked.total} 个工作台`)
+    if (checked.recipeTotal > 0) parts.push(`${checked.recipeTotal} 个配方`)
+    ElMessage.warning(
+      `${label}「${row.capCode}」仍被 ${parts.join('、')}引用，不能直接删除；可先解除引用，或使用强制删除`,
+    )
+    return
+  }
   try {
     await ElMessageBox.confirm(`确认删除「${row.capCode}」及其所有版本包？`, '提示', {
       type: 'warning',
@@ -241,6 +318,52 @@ async function onDelete(row: CatalogItem) {
   try {
     await deletePlugin(row.id, props.capType)
     ElMessage.success('删除成功')
+    await load()
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+/**
+ * 强制删除：摘除工作台/配置里对该条目的引用，再删目录，并把正在使用这些
+ * 工作台或 profile 的客户端强制下线（客户端会收到强制下线事件并被断开）。
+ */
+async function onForceDelete(row: CatalogItem) {
+  const checked = await fetchRefs(row)
+  if (!checked) return
+  const parts: string[] = []
+  if (checked.total > 0) {
+    parts.push(`工作台：${checked.workspaces.map((w) => w.workspaceCode).join('、')}`)
+  }
+  if (checked.recipeTotal > 0) {
+    parts.push(`配方：${checked.recipes.map((r) => r.recipeCode).join('、')}`)
+  }
+  const affected = parts.length
+    ? `\n\n将被移除引用的 ${parts.join('；')}`
+      + (checked.profileCodes.length ? `\n涉及 profile：${checked.profileCodes.join('、')}` : '')
+    : '\n\n当前没有被任何工作台或配方引用，将直接删除。'
+  try {
+    await ElMessageBox.confirm(
+      `强制删除「${row.capCode}」及其所有版本包？${affected}\n\n正在使用上述工作台/配置的在线客户端会被通知并强制下线，需要重新获取工作台配置后才能继续使用。`,
+      '强制删除确认',
+      { type: 'error', confirmButtonText: '强制删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    const result: CatalogDeleteResult | undefined = await deletePlugin(row.id, props.capType, {
+      force: true,
+      reason: `插件或技能「${row.capCode}」已被管理员强制删除`,
+    })
+    const removedWorkspace = result?.removedWorkspaceCount ?? 0
+    const removedRecipe = result?.removedRecipeCount ?? 0
+    const kicked = result?.notifiedClientCount ?? 0
+    ElMessage.success(
+      `已强制删除，清理引用工作台 ${removedWorkspace} 个、配方 ${removedRecipe} 个，下线在线客户端 ${kicked} 个`
+        + (result?.notice ? `（${result.notice}）` : ''),
+    )
+    refVisible.value = false
     await load()
   } catch {
     /* 拦截器已提示 */
@@ -365,7 +488,12 @@ defineExpose({ load })
         </template>
       </el-table-column>
       <el-table-column prop="name" label="名称" min-width="130" />
-      <el-table-column prop="version" label="版本" width="105" />
+      <el-table-column prop="version" label="版本" width="150" />
+      <el-table-column label="dsh 版本" width="150">
+        <template #default="{ row }">
+          <span class="entry-id">{{ row.dshVersionRange || '*' }}</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="author" label="作者" width="110" />
       <el-table-column prop="installMethod" label="分发方式" width="105">
         <template #default="{ row }">
@@ -388,15 +516,100 @@ defineExpose({ load })
         </template>
       </el-table-column>
       <el-table-column prop="updateTime" label="更新时间" width="165" />
-      <el-table-column label="操作" width="250" fixed="right">
+      <el-table-column label="操作" width="360" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openVersions(row)">版本</el-button>
           <el-button link type="primary" @click="onDownload(row)">下载</el-button>
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+          <el-button link type="primary" @click="openReferences(row)">引用</el-button>
           <el-button link type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button link type="danger" @click="onForceDelete(row)">强制删除</el-button>
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 引用明细对话框 -->
+    <el-dialog
+      v-model="refVisible"
+      :title="`引用明细 · ${refTarget?.capCode || ''}`"
+      width="760px"
+    >
+      <div v-loading="refLoading" class="ref-body">
+        <el-alert
+          v-if="refs && refs.total === 0 && refs.recipeTotal === 0"
+          type="success"
+          show-icon
+          :closable="false"
+          title="未被任何工作台或配方引用，可以直接删除"
+        />
+        <template v-if="refs && refs.total > 0">
+          <p class="ref-sum">
+            共被 <b>{{ refs.total }}</b> 个工作台引用，涉及 profile：<b>{{ refProfileSummary }}</b>
+          </p>
+          <el-table :data="refs.workspaces" border stripe size="small">
+            <el-table-column prop="workspaceCode" label="工作台码" min-width="140" />
+            <el-table-column prop="titleZh" label="中文名" min-width="120" />
+            <el-table-column prop="profileCode" label="归属 profile" min-width="130" />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+                  {{ row.status === 1 ? '上架' : '下架' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="引用字段" width="150">
+              <template #default="{ row }">
+                <span class="entry-id">{{ row.refField === 'SKILL' ? '技能引用' : '插件引用' }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+        <template v-if="refs && refs.recipeTotal > 0">
+          <p class="ref-sum ref-sum-recipe">
+            共被 <b>{{ refs.recipeTotal }}</b> 个配方引用（配方=profile 模板，客户端按「建议 Profile」建 profile）
+          </p>
+          <el-table :data="refs.recipes" border stripe size="small">
+            <el-table-column prop="recipeCode" label="配方码" min-width="150" />
+            <el-table-column prop="titleZh" label="标题" min-width="120" />
+            <el-table-column prop="suggestedProfile" label="建议 Profile" min-width="130" />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+                  {{ row.status === 1 ? '上架' : '下架' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="命中的包规格" min-width="220">
+              <template #default="{ row }">
+                <span class="entry-id">{{ row.bundleSpec }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+        <p v-if="refs && (refs.total > 0 || refs.recipeTotal > 0)" class="ref-tip">
+          被引用时不能直接删除。强制删除会摘掉上述工作台 / 配方里的引用，并通知、断开正在使用这些工作台或
+          profile 的在线客户端。
+        </p>
+        <el-alert
+          v-if="refs && refs.implicitTotal > 0"
+          class="ref-implicit"
+          type="warning"
+          show-icon
+          :closable="false"
+          :title="`另有 ${refs.implicitTotal} 个工作台未设置${props.capType === 'SKILL' ? '技能白名单（沿用默认技能根）' : '插件白名单'}（${refs.implicitWorkspaceCodes.join('、')}），默认可用全部能力；删除后这些工作台同样会失去该能力`"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="refVisible = false">关闭</el-button>
+        <el-button
+          v-if="refs && (refs.total > 0 || refs.recipeTotal > 0)"
+          type="danger"
+          @click="refTarget && onForceDelete(refTarget)"
+        >
+          强制删除
+        </el-button>
+      </template>
+    </el-dialog>
 
     <!-- 上传对话框 -->
     <el-dialog v-model="uploadVisible" :title="`上传${label}包`" width="460px">
@@ -523,6 +736,21 @@ defineExpose({ load })
             <el-option label="手动 manual" value="manual" />
           </el-select>
         </el-form-item>
+        <el-form-item label="适用 dsh 版本">
+          <div style="display: flex; gap: 8px; width: 100%">
+            <el-input
+              v-model="editForm.dshVersionRange"
+              placeholder="如 >=0.2.2-rc.5 <0.3.0；留空/ * 表示不限制"
+            />
+            <el-button :loading="derivingRange" @click="deriveRange">按包解析</el-button>
+          </div>
+          <div class="hint">
+            该{{ label }}要求的 dsh 运行时区间。工作台/配方配置时会与本区间求交集，
+            不兼容当场提示，不必等客户端 install 被 dsh 拒绝。
+            「按包解析」读取包内 package.json 里对 dsh-shell-env / dsh-system-prompt 的声明
+            ——和 dsh 安装校验的是同一份，可自动填。
+          </div>
+        </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="editForm.status">
             <el-option label="上架" :value="1" />
@@ -599,8 +827,29 @@ defineExpose({ load })
   font-family: monospace;
   font-size: 12px;
 }
+.ref-body {
+  min-height: 80px;
+}
+.ref-sum {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #303133;
+}
+.ref-sum-recipe {
+  margin-top: 16px;
+}
+.ref-tip {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #e6a23c;
+}
+.ref-implicit {
+  margin-top: 12px;
+}
 .sub-text {
   color: #c0c4cc;
   font-size: 12px;
 }
 </style>
+

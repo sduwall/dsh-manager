@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 限流兜底设置管理接口（管理端）。
@@ -25,6 +26,7 @@ public class ApiRateLimitSettingController {
     private final ApiRateLimitSettingService service;
 
     /** 当前兜底设置。 */
+    @ReadOnlyApi
     @PostMapping("/get")
     public ApiResult<GlobalRateLimitSetting> get() {
         return ApiResult.success(service.get());

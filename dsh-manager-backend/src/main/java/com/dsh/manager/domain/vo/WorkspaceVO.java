@@ -11,8 +11,8 @@ import java.util.List;
 /**
  * 工作台目录条目视图（客户端拉取与管理端列表共用）。
  *
- * <p>字段命名即 JSON 输出名。{@code pluginIds} / {@code skills} 由库中对应的
- * {@code *_json} 列解析而来；解析失败时降级为空列表，避免一条坏数据打挂整个列表。
+ * <p>字段命名即 JSON 输出名。{@code pluginIds} / {@code skills} 由
+ * {@code tbl_profile_asset} 的引用行回填（{@link #applyAssets(List)}）；
  */
 @Data
 public class WorkspaceVO {
@@ -27,9 +27,12 @@ public class WorkspaceVO {
     private String descEn;
     /** 64x64 PNG base64；空表示未配置图标。前端展示时自行拼 data URL 前缀。 */
     private String iconBase64;
-    /** 可管理角色 / 用户（sub）。管理授权隐含使用授权。 */
+    /** 兼容字段：全局角色授权；管控端 UI 不再展示，避免误选。 */
     private List<String> manageRoles = new ArrayList<>();
     private List<String> useRoles = new ArrayList<>();
+    /** 工作台本地角色授权（仅当前工作台有效），管控端下拉只展示这些角色。 */
+    private List<String> manageWorkspaceRoles = new ArrayList<>();
+    private List<String> useWorkspaceRoles = new ArrayList<>();
     private List<String> manageUsers = new ArrayList<>();
     private List<String> useUsers = new ArrayList<>();
     /** 当前调用方对该工作台的有效权限；客户端列表恒为 canUse=true。 */
@@ -39,6 +42,8 @@ public class WorkspaceVO {
     private List<String> pluginIds = new ArrayList<>();
     /** 该工作台可见的技能目录名；空列表表示沿用默认技能根。 */
     private List<String> skills = new ArrayList<>();
+    /** 适用 dsh 版本区间（{@code *}=不限制）；配置时用它和各插件/技能的区间做兼容预检。 */
+    private String dshVersionRange;
     private Integer sortOrder;
     private Integer status;
     private LocalDateTime updateTime;
@@ -56,8 +61,7 @@ public class WorkspaceVO {
         v.setDescZh(e.getDescZh());
         v.setDescEn(e.getDescEn());
         v.setIconBase64(e.getIconBase64());
-        v.setPluginIds(parseStringArray(e.getPluginIdsJson()));
-        v.setSkills(parseStringArray(e.getSkillsJson()));
+        v.setDshVersionRange(e.getDshVersionRange());
         v.setSortOrder(e.getSortOrder());
         v.setStatus(e.getStatus());
         v.setUpdateTime(e.getUpdateTime());
@@ -65,46 +69,65 @@ public class WorkspaceVO {
     }
 
     /**
-     * 用工作台的授权行回填 4 组主体列表（管控端编辑回显用）。
-     * 重复主体去重；角色编码与用户 sub 分开，互不串组。
+     * 用工作台的授权行回填 6 组主体列表（管控端编辑回显用）。
+     * 全局角色、工作台本地角色、用户 sub 三组分开，管理/使用也分开，互不串组。
      */
     public void applyGrants(List<WorkspaceGrant> grants) {
         manageRoles = new ArrayList<>();
         useRoles = new ArrayList<>();
+        manageWorkspaceRoles = new ArrayList<>();
+        useWorkspaceRoles = new ArrayList<>();
         manageUsers = new ArrayList<>();
         useUsers = new ArrayList<>();
         if (grants == null) {
             return;
         }
         for (WorkspaceGrant g : grants) {
-            boolean role = WorkspaceGrant.TYPE_ROLE.equals(g.getPrincipalType());
+            if (g == null || g.getPrincipalId() == null) {
+                continue;
+            }
             boolean manage = WorkspaceGrant.PERM_MANAGE.equals(g.getPermission());
-            List<String> target = role
-                    ? (manage ? manageRoles : useRoles)
-                    : (manage ? manageUsers : useUsers);
-            if (g.getPrincipalId() != null && !target.contains(g.getPrincipalId())) {
+            String type = g.getPrincipalType();
+            List<String> target;
+            if (WorkspaceGrant.TYPE_WORKSPACE_ROLE.equals(type)) {
+                target = manage ? manageWorkspaceRoles : useWorkspaceRoles;
+            } else if (WorkspaceGrant.TYPE_ROLE.equals(type)) {
+                target = manage ? manageRoles : useRoles;
+            } else {
+                target = manage ? manageUsers : useUsers;
+            }
+            if (!target.contains(g.getPrincipalId())) {
                 target.add(g.getPrincipalId());
             }
         }
     }
 
-    /** 解析 JSON 数组字符串；非数组元素转字符串，空/非法返回空列表。 */
-    public static List<String> parseStringArray(String json) {
-        List<String> result = new ArrayList<>();
-        if (json == null || json.isBlank()) {
-            return result;
+    /**
+     * 用引用行回填插件白名单与技能集。
+     *
+     * <p>按 {@code cap_type} 分流、按写入顺序（sort_order）排列，所以客户端拿到的
+     * 仍是原来的 {@code pluginIds} / {@code skills} 两个数组，契约不变。
+     * 无引用行（null）时保持空列表语义：不裁剪 / 沿用默认技能根。
+     */
+    public void applyAssets(List<com.dsh.manager.domain.entity.ProfileAsset> assets) {
+        pluginIds = new ArrayList<>();
+        skills = new ArrayList<>();
+        if (assets == null) {
+            return;
         }
-        try {
-            com.fasterxml.jackson.databind.JsonNode node =
-                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
-            if (node != null && node.isArray()) {
-                for (com.fasterxml.jackson.databind.JsonNode el : node) {
-                    result.add(el.isTextual() ? el.asText() : el.toString());
+        for (com.dsh.manager.domain.entity.ProfileAsset a : assets) {
+            if (a == null || a.getSpec() == null || a.getSpec().isBlank()) {
+                continue;
+            }
+            if (com.dsh.manager.domain.entity.ProfileAsset.CAP_SKILL.equals(a.getCapType())) {
+                if (!skills.contains(a.getSpec())) {
+                    skills.add(a.getSpec());
+                }
+            } else if (com.dsh.manager.domain.entity.ProfileAsset.CAP_PLUGIN.equals(a.getCapType())) {
+                if (!pluginIds.contains(a.getSpec())) {
+                    pluginIds.add(a.getSpec());
                 }
             }
-        } catch (Exception ignored) {
-            // 坏数据降级为空列表，由管控端重新编辑修正
         }
-        return result;
     }
 }

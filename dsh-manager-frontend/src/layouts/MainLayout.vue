@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, markRaw, type Component } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Monitor,
@@ -18,20 +18,27 @@ import {
   Box,
   Setting,
   Connection,
+  Tickets,
+  CircleCheck,
+  Management,
+  Fold,
+  Expand,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGeneralSettingStore } from '@/stores/generalSetting'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
 import { navigationPending, preloadViews } from '@/router'
+import { getMyMenus, type VisibleMenu } from '@/api/rbac'
+import { getPendingCompatFixCount } from '@/api/compatFix'
 
 interface MenuEntry {
   path: string
   label: string
   icon: Component
-  /** 详情页等无独立菜单项的路径前缀，用于把高亮归属到父菜单 */
-  alias?: string[]
   /** 是否承载「发版轨迹」新版本红点 */
   dot?: boolean
+  /** 待办数量角标（如版本修正审核待审工单数） */
+  badge?: number
   /** 可见性权限点：无此权限则菜单项不展示（路由守卫同步拦截直接输 URL） */
   permission?: string
 }
@@ -39,64 +46,98 @@ interface MenuGroup {
   key: string
   title: string
   icon: Component
+  /** 一级菜单本身带路由时直接作为菜单项渲染，不再套二级分组 */
+  standalone?: boolean
   entries: MenuEntry[]
 }
 
-/** 侧栏大类：数据驱动，新增页面只需往对应组里加一项，无需改模板。 */
-const allGroups: MenuGroup[] = [
-  {
-    key: 'monitor', title: '运行监控', icon: markRaw(Monitor),
-    entries: [
-      { path: '/online', label: '实时在线监控', icon: markRaw(Monitor), alias: ['/session/'] },
-      { path: '/centrifugo', label: '实时通道运维', icon: markRaw(Connection), permission: 'centrifugo:monitor' },
-      { path: '/stats/version', label: '版本分布统计', icon: markRaw(PieChart) },
-      { path: '/exceptions', label: '异常追踪', icon: markRaw(Warning) },
-    ],
-  },
-  {
-    key: 'capability', title: '能力分析', icon: markRaw(DataLine),
-    entries: [
-      { path: '/capability', label: '插件与技能分析', icon: markRaw(DataLine), alias: ['/capability/detail'] },
-    ],
-  },
-  {
-    key: 'resource', title: '资源分发', icon: markRaw(Box),
-    entries: [
-      { path: '/models', label: '模型管理', icon: markRaw(Cpu), permission: 'model:manage' },
-      { path: '/plugins', label: '插件市场管理', icon: markRaw(Box), permission: 'plugin:manage' },
-      { path: '/recipes', label: '配方管理', icon: markRaw(Box), permission: 'recipe:manage' },
-      // 工作台按单个工作台授权：使用授权用户也要能进入页面查看，故这里不设菜单级权限。
-      { path: '/workspaces', label: '工作台管理', icon: markRaw(Box) },
-      { path: '/releases', label: '发版轨迹', icon: markRaw(Promotion), dot: true },
-    ],
-  },
-  {
-    key: 'operation', title: '用户运营', icon: markRaw(ChatDotRound),
-    entries: [
-      { path: '/feedback', label: '用户反馈', icon: markRaw(ChatDotRound), alias: ['/feedback/'] },
-      { path: '/feedback/conversations', label: '反馈会话', icon: markRaw(ChatLineRound), permission: 'feedback:manage' },
-    ],
-  },
-  {
-    key: 'system', title: '系统配置', icon: markRaw(Setting),
-    entries: [
-      { path: '/general-config', label: '通用配置', icon: markRaw(Setting), permission: 'general-config:manage' },
-      { path: '/rate-limit-config', label: '限流配置', icon: markRaw(Timer), permission: 'rate-limit:manage' },
-      { path: '/track-config', label: '埋点配置', icon: markRaw(Aim), permission: 'track-config:manage' },
-      // 所有登录用户都能进入（普通用户可查看/修改自己的资料），页面内部按权限点分 tab
-      { path: '/users', label: '用户与权限', icon: markRaw(UserFilled) },
-    ],
-  },
+/** 后端下发的图标名 → Element Plus 图标组件；未登记的名字回退到 Box。 */
+const MENU_ICONS: Record<string, Component> = {
+  Monitor, PieChart, Warning, Cpu, DataLine, UserFilled, ChatDotRound, ChatLineRound,
+  Promotion, Timer, Aim, Box, Setting, Connection, Tickets, CircleCheck, Management,
+}
+
+function iconOf(name?: string | null): Component {
+  return (name && MENU_ICONS[name]) || Box
+}
+
+/** 「版本修正审核」待办数：菜单红色角标；无权限或查询失败时保持 0（不显示）。 */
+const pendingReview = ref(0)
+/** 角标轮询（60s）：审批是低频动作，没必要实时长连接。 */
+const REVIEW_POLL_MS = 60_000
+let reviewTimer: number | null = null
+
+async function loadPendingReview() {
+  if (!authStore.can('compat:fix:review')) {
+    pendingReview.value = 0
+    return
+  }
+  try {
+    pendingReview.value = await getPendingCompatFixCount()
+  } catch {
+    // 角标是增强信息，失败静默，不影响菜单可用性
+  }
+}
+
+/** 详情页路径归属：这些前缀没有独立菜单项，高亮回落到所属父菜单。 */
+const DETAIL_ALIASES: Array<{ prefix: string; path: string }> = [
+  { prefix: '/session/', path: '/online' },
+  { prefix: '/capability/detail', path: '/capability' },
+  { prefix: '/feedback/', path: '/feedback' },
 ]
+
+/**
+ * 菜单由后端按「当前用户角色 + 权限点」下发（/api/v1/menus/mine），前端只做渲染。
+ * 新增页面时只需在 tbl_oidc_menu 登记一行，无需改前端代码。
+ */
+const menuNodes = ref<VisibleMenu[]>([])
+const menuLoading = ref(true)
 
 const authStore = useAuthStore()
 
 /**
- * 按权限点过滤可见菜单：无权限的菜单项不展示；整组都不可见时连分组一起隐藏。
- * 这里只控制展示，真正的拦截在路由守卫（防止直接输 URL 绕过）。
+ * 后端菜单树 → 侧栏结构。
+ * - 一级菜单自身有 routePath（如审计日志）→ 直接渲染成一级菜单项；
+ * - 一级菜单只是分组 → 子菜单作为二级项；
+ * - 权限点再兜一层（后端已过滤，这里防旧缓存/手工改库造成死链）。
  */
-const groups = computed<MenuGroup[]>(() => allGroups
-  .map((g) => ({ ...g, entries: g.entries.filter((e) => !e.permission || authStore.can(e.permission)) }))
+const groups = computed<MenuGroup[]>(() => menuNodes.value
+  .map((node) => {
+    const groupIcon = iconOf(node.icon)
+    if (node.routePath) {
+      return {
+        key: node.menuCode,
+        title: node.menuName,
+        icon: groupIcon,
+        standalone: true,
+        entries: [{
+          path: node.routePath,
+          label: node.menuName,
+          icon: groupIcon,
+          permission: node.permissionCode ?? undefined,
+        }],
+      } as MenuGroup
+    }
+    return {
+      key: node.menuCode,
+      title: node.menuName,
+      icon: groupIcon,
+      entries: node.children
+        .filter((child) => Boolean(child.routePath))
+        .map((child) => ({
+          path: child.routePath as string,
+          label: child.menuName,
+          icon: iconOf(child.icon),
+          permission: child.permissionCode ?? undefined,
+          dot: child.routePath === '/releases',
+          badge: child.routePath === '/compat-fixes' ? pendingReview.value : undefined,
+        })),
+    } as MenuGroup
+  })
+  .map((g) => ({
+    ...g,
+    entries: g.entries.filter((e) => !e.permission || authStore.can(e.permission)),
+  }))
   .filter((g) => g.entries.length > 0))
 
 const allEntries = computed(() => groups.value.flatMap((g) => g.entries))
@@ -104,8 +145,9 @@ const allEntries = computed(() => groups.value.flatMap((g) => g.entries))
 /** 把详情页路径映射回它所属的菜单项，避免详情页时整栏无高亮。 */
 function menuPathFor(path: string): string {
   if (allEntries.value.some((e) => e.path === path)) return path
-  const aliased = allEntries.value.find((e) => e.alias?.some((prefix) => path.startsWith(prefix)))
-  return aliased?.path ?? path
+  const aliased = DETAIL_ALIASES.find((a) => path.startsWith(a.prefix))
+  if (aliased && allEntries.value.some((e) => e.path === aliased.path)) return aliased.path
+  return path
 }
 
 function groupKeyFor(path: string): string {
@@ -125,8 +167,20 @@ const general = useGeneralSettingStore()
  * 这里在 select 时先写入 activeMenu，点击瞬间即高亮，再由 watch(route.path) 与真实路由对齐。
  */
 const activeMenu = ref(menuPathFor(route.path))
-const initialOpeneds = [groupKeyFor(route.path)]
+const initialOpeneds = ref<string[]>([]) 
 const menuRef = ref<{ open: (index: string) => void } | null>(null)
+
+/** 侧栏折叠：收起后只留左上角的展开按钮，状态记在本机，刷新后保持。 */
+const SIDEBAR_KEY = 'dsh.sidebar.collapsed'
+const sidebarCollapsed = ref(false)
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  try {
+    localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed.value ? '1' : '0')
+  } catch {
+    // 隐私模式禁用 localStorage：仅本次会话生效
+  }
+}
 
 function onMenuSelect(index: string) {
   if (!index.startsWith('/')) return
@@ -152,10 +206,29 @@ watch(() => route.path, (path) => {
   syncOpenedGroup(path)
 })
 
+/** 拉取当前用户可见菜单；失败时留空并允许下一次挂载重试，不阻塞页面其他内容。 */
+async function loadMenus() {
+  menuLoading.value = true
+  try {
+    menuNodes.value = await getMyMenus()
+  } catch {
+    menuNodes.value = []
+  } finally {
+    menuLoading.value = false
+    // 菜单到位后重新计算高亮与默认展开组，否则首屏会停在兜底值上。
+    activeMenu.value = menuPathFor(route.path)
+    initialOpeneds.value = [groupKeyFor(route.path)]
+    window.setTimeout(() => syncOpenedGroup(route.path), 0)
+    void loadPendingReview()
+  }
+}
+
 // 新版本红点：最新版本与本地已读版本不一致时，在「发版轨迹」上显示红点
 const { hasUpdate, loadLatest } = useReleaseUpdate()
 
 const platformName = computed(() => general.platformName)
+/** 无权访问页不展示左侧菜单：没有可用入口，留白反而更清楚。 */
+const isForbidden = computed(() => route.name === 'forbidden')
 const hue = computed(() => general.effectiveHue)
 const mainBg = computed(() => `hsl(${hue.value}, 52%, 91%)`)
 const thumbLeft = computed(() => `${(hue.value / 360) * 100}%`)
@@ -217,6 +290,13 @@ watch([() => route.meta.title, platformName], ([title, name]) => {
 }, { immediate: true })
 
 onMounted(() => {
+  try {
+    sidebarCollapsed.value = localStorage.getItem(SIDEBAR_KEY) === '1'
+  } catch {
+    // localStorage 不可用时默认展开
+  }
+  void loadMenus()
+  reviewTimer = window.setInterval(() => void loadPendingReview(), REVIEW_POLL_MS)
   window.addEventListener('pointermove', onPickerMove)
   void general.load()
   void loadLatest()
@@ -232,6 +312,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (reviewTimer !== null) {
+    window.clearInterval(reviewTimer)
+    reviewTimer = null
+  }
   window.removeEventListener('pointermove', onPickerMove)
 })
 
@@ -270,29 +354,50 @@ async function switchAccount() {
 </script>
 
 <template>
-  <el-container class="app-layout">
-    <el-aside width="228px" class="app-aside">
-      <div class="app-logo" :title="platformName">{{ platformName }}</div>
+  <el-container class="app-layout" :class="{ 'is-sidebar-collapsed': sidebarCollapsed, 'is-forbidden': isForbidden }">
+    <el-aside v-if="!isForbidden" :width="sidebarCollapsed ? '0px' : '228px'" class="app-aside">
+      <div class="app-aside-head">
+        <div class="app-logo" :title="platformName">{{ platformName }}</div>
+        <button class="aside-toggle" title="收起菜单" aria-label="收起菜单" @click="toggleSidebar">
+          <el-icon><Fold /></el-icon>
+        </button>
+      </div>
       <div class="app-menu-wrap">
         <el-menu ref="menuRef" :default-active="activeMenu" :default-openeds="initialOpeneds"
                  unique-opened @select="onMenuSelect"
                  background-color="#001529"
                  text-color="rgba(255,255,255,0.68)" active-text-color="#ffffff">
-          <el-sub-menu v-for="g in groups" :key="g.key" :index="g.key">
-            <template #title>
+          <div v-if="menuLoading" class="menu-loading">菜单加载中…</div>
+          <template v-for="g in groups" :key="g.key">
+            <el-menu-item v-if="g.standalone" :index="g.entries[0].path">
               <el-icon><component :is="g.icon" /></el-icon>
               <span>{{ g.title }}</span>
-              <span v-if="g.entries.some((e) => e.dot) && showDot" class="menu-dot" aria-label="有新版本" />
-            </template>
-            <el-menu-item v-for="e in g.entries" :key="e.path" :index="e.path">
-              <el-icon><component :is="e.icon" /></el-icon>
-              <span>{{ e.label }}</span>
-              <span v-if="e.dot && showDot" class="menu-dot" aria-label="有新版本" />
+              <span v-if="g.entries[0].badge" class="menu-badge">
+                {{ g.entries[0].badge > 99 ? '99+' : g.entries[0].badge }}
+              </span>
             </el-menu-item>
-          </el-sub-menu>
+            <el-sub-menu v-else :index="g.key">
+              <template #title>
+                <el-icon><component :is="g.icon" /></el-icon>
+                <span>{{ g.title }}</span>
+                <span v-if="g.entries.some((e) => e.dot) && showDot" class="menu-dot" aria-label="有新版本" />
+              </template>
+              <el-menu-item v-for="e in g.entries" :key="e.path" :index="e.path">
+                <el-icon><component :is="e.icon" /></el-icon>
+                <span>{{ e.label }}</span>
+                <span v-if="e.badge" class="menu-badge">{{ e.badge > 99 ? '99+' : e.badge }}</span>
+                <span v-if="e.dot && showDot" class="menu-dot" aria-label="有新版本" />
+              </el-menu-item>
+            </el-sub-menu>
+          </template>
         </el-menu>
       </div>
     </el-aside>
+
+    <!-- 收起后侧栏宽度为 0，用左上角悬浮钮重新展开 -->
+    <button v-if="sidebarCollapsed && !isForbidden" class="aside-expand" title="展开菜单" aria-label="展开菜单" @click="toggleSidebar">
+      <el-icon><Expand /></el-icon>
+    </button>
 
     <el-container>
       <el-header class="app-header">
@@ -344,13 +449,60 @@ async function switchAccount() {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
+  transition: width 0.2s ease;
+}
+.app-aside-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 56px;
 }
 .app-logo {
-  height: 56px; line-height: 56px; text-align: center; flex: none;
+  flex: 1;
+  min-width: 0;
+  height: 56px; line-height: 56px; text-align: center;
   color: #fff; font-size: 16px; font-weight: 600; letter-spacing: 1px;
-  padding: 0 12px;
+  padding: 0 4px 0 12px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.aside-toggle {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-right: 6px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.aside-toggle:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
+.aside-expand {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  width: 34px;
+  height: 56px;
+  padding: 0;
+  border: none;
+  border-radius: 0 8px 8px 0;
+  background: #001529;
+  color: rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.15);
+}
+.aside-expand:hover { color: #fff; background: #0b2540; }
+.app-layout.is-sidebar-collapsed .app-header { padding-left: 46px; }
+.app-layout.is-forbidden .app-header { padding-left: 20px; }
 /* 唯一滚动容器：分组全部展开时侧栏可滚动，不会被 100vh 裁掉 */
 .app-menu-wrap {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
@@ -358,6 +510,24 @@ async function switchAccount() {
 .app-menu-wrap::-webkit-scrollbar { width: 6px; }
 .app-menu-wrap::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
 .app-menu-wrap :deep(.el-menu) { border-right: none; }
+.menu-loading {
+  padding: 12px 20px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+}
+/* 待办角标：红色小数字，靠右显示在菜单项末尾 */
+.menu-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #f56c6c;
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
 .app-menu-wrap :deep(.el-sub-menu__title) { font-weight: 600; }
 .app-header {
   display: flex; align-items: center; justify-content: space-between;

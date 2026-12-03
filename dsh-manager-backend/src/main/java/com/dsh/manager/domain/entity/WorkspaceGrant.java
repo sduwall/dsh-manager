@@ -21,6 +21,8 @@ public class WorkspaceGrant {
 
     public static final String TYPE_ROLE = "ROLE";
     public static final String TYPE_USER = "USER";
+    /** 工作台本地角色：principal_id 为 tbl_workspace_role.role_code，仅在该工作台内生效。 */
+    public static final String TYPE_WORKSPACE_ROLE = "WORKSPACE_ROLE";
     public static final String PERM_MANAGE = "MANAGE";
     public static final String PERM_USE = "USE";
 
@@ -30,7 +32,7 @@ public class WorkspaceGrant {
     @TableField("workspace_id")
     private Long workspaceId;
 
-    /** 主体类型：ROLE=角色编码 / USER=用户 stable sub。 */
+    /** 主体类型：ROLE=全局角色编码 / USER=用户 stable sub / WORKSPACE_ROLE=工作台本地角色编码。 */
     @TableField("principal_type")
     private String principalType;
 

@@ -24,6 +24,11 @@ export interface CatalogItem {
   cover?: string
   /** 访问条件 JSON（AccessRule）；空=不限制。仅管理列表下发。 */
   accessRule?: string
+  /**
+   * 该条目要求的 dsh 运行时版本区间（如 `>=0.2.2-rc.5 <0.3.0`）；`*`/空=不限制。
+   * 配置工作台 / 配方时与目标区间求交集，冲突当场提示，不必等安装失败。
+   */
+  dshVersionRange?: string
   status?: number
   updateTime?: string
 }
@@ -116,9 +121,102 @@ export function updatePluginInfo(payload: Partial<CatalogItem>): Promise<void> {
   return put<void>('/v1/plugin/info', payload)
 }
 
-/** 删除目录条目及其包（capType 决定查插件表还是技能表）。 */
-export function deletePlugin(id: number, capType = 'PLUGIN'): Promise<void> {
-  return instance.delete(`/v1/plugin/${id}`, { params: { capType } }).then(() => undefined)
+/**
+ * 按本地已落盘的包解析它要求的 dsh 版本区间（读包内 package.json 的
+ * @deepseek-ai/dsh-shell-env / dsh-system-prompt 声明，与 dsh 安装校验同源）。
+ * 解析成功时后端也会回写目录，前提是目录里还没填过（`*`）。
+ */
+export function deriveDshRange(params: {
+  capCode: string
+  version: string
+  capType?: string
+}): Promise<{ dshVersionRange: string }> {
+  return get<{ dshVersionRange: string }>('/v1/plugin/dsh-range', { params })
+}
+
+/** 引用方工作台（一条工作台 ↔ 插件/技能 的引用关系）。 */
+export interface CatalogWorkspaceRef {
+  id: number
+  workspaceCode: string
+  /** 工作台归属的 dsh profile 名 */
+  profileCode: string
+  titleZh: string
+  /** 1=上架 0=下架（下架不被客户端套用，但仍算引用） */
+  status: number
+  /** 命中的能力类型：PLUGIN / SKILL（对应 tbl_profile_asset.cap_type） */
+  refField: string
+}
+
+/** 引用方 profile 配方（tbl_profile_asset 里的一条包规格）。 */
+export interface CatalogRecipeRef {
+  id: number
+  recipeCode: string
+  titleZh: string
+  /** 配方建议的 profile 名：客户端按它建 profile，强制删除时一起下线 */
+  suggestedProfile: string
+  status: number
+  /** 命中的包规格原文 */
+  bundleSpec: string
+}
+
+/** 插件/技能的引用明细。 */
+export interface CatalogRefs {
+  id: number
+  capCode: string
+  capType: string
+  /** 工作台引用 id；为空说明该条目还没配置引用标识，任何工作台都不会引用它 */
+  entryId?: string
+  name?: string
+  total: number
+  workspaces: CatalogWorkspaceRef[]
+  /** 去重后的 profile，强制删除时按它定位要下线的客户端 */
+  profileCodes: string[]
+  /** 空白名单（[]=不裁剪）的工作台数量：没有显式引用，但默认能用全部插件/技能 */
+  implicitTotal: number
+  implicitWorkspaceCodes: string[]
+  implicitProfileCodes: string[]
+  /** 引用该条目的配方数量与明细 */
+  recipeTotal: number
+  recipes: CatalogRecipeRef[]
+}
+
+/** 删除结果（强制删除时带清理与下线统计）。 */
+export interface CatalogDeleteResult {
+  id: number
+  capCode: string
+  capType: string
+  forced: boolean
+  removedWorkspaceCount: number
+  removedRecipeCount: number
+  workspaceCodes: string[]
+  recipeCodes: string[]
+  profileCodes: string[]
+  /** 已断开的在线客户端数；实时通道未配置时为 0 */
+  notifiedClientCount: number
+  notice?: string
+}
+
+/** 查询引用明细（capType 决定查插件表还是技能表）。 */
+export function getPluginReferences(id: number, capType = 'PLUGIN'): Promise<CatalogRefs> {
+  return get<CatalogRefs>(`/v1/plugin/${id}/references`, { params: { capType } })
+}
+
+/**
+ * 删除目录条目及其包（capType 决定查插件表还是技能表）。
+ *
+ * <p>force=false 时若仍被工作台引用会失败并给出引用方；force=true 会摘除工作台里的引用，
+ * 并通知/断开正在使用这些工作台或 profile 的客户端。
+ */
+export function deletePlugin(
+  id: number,
+  capType = 'PLUGIN',
+  options?: { force?: boolean; reason?: string },
+): Promise<CatalogDeleteResult | undefined> {
+  return instance
+    .delete(`/v1/plugin/${id}`, {
+      params: { capType, force: options?.force || undefined, reason: options?.reason || undefined },
+    })
+    .then((r) => r.data?.data as CatalogDeleteResult | undefined)
 }
 
 /** 读取分发设置。 */
@@ -166,3 +264,4 @@ export function setActivePluginVersion(capCode: string, version: string, capType
     .put(`/v1/plugin/${capCode}/active`, null, { params: { version, capType } })
     .then(() => undefined)
 }
+

@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
  */
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), 'utf-8')
 const root = resolve(process.cwd(), '../dsh-manager-backend')
+const menuSchema = read('../dsh-oidc-sso/src/main/resources/db/schema.sql')
 
 describe('反馈会话页契约', () => {
   const router = read('src/router/index.ts')
@@ -33,8 +34,11 @@ describe('反馈会话页契约', () => {
     const routeBlock = router.slice(router.indexOf("name: 'feedback-conversations'") - 60,
       router.indexOf("name: 'feedback-conversations'") + 200)
     expect(routeBlock).toContain("permission: 'feedback:manage'")
-    expect(layout).toContain("path: '/feedback/conversations'")
-    expect(layout).toContain("ChatLineRound")
+    // 菜单动态化后入口由菜单表下发，前端只负责渲染；这里校验菜单登记与图标不回退
+    expect(layout).toContain('getMyMenus')
+    expect(layout).toContain('ChatLineRound')
+    expect(menuSchema).toContain("'/feedback/conversations'")
+    expect(menuSchema).toContain("'feedback:manage'")
   })
 
   it('三个接口路径前后端一致', () => {

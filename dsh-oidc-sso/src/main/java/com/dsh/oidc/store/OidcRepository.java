@@ -19,6 +19,9 @@ public class OidcRepository {
     public record RefreshRecord(String hash, String sub, String clientId, String scope, long expiresAt, boolean revoked) {}
     public record LoginSession(String id, String sub, long authTime, long expiresAt) {}
     public record KeyRecord(String kid, String privateDer, String publicDer, boolean active, long createdAt) {}
+    /** 菜单树节点：menuPath 为物化路径，用于一次 LIKE 展开子树。 */
+    public record MenuRow(String menuCode, String menuName, String parentCode, String menuPath,
+                          String routePath, String permissionCode, int sortOrder) {}
 
     private static final RowMapper<SsoUser> USER_MAPPER = (rs, row) -> new SsoUser(
             rs.getString("sub"), rs.getString("username"), rs.getString("password_hash"),
@@ -93,6 +96,95 @@ public class OidcRepository {
                         "WHERE ur.sub = ? ORDER BY rp.permission_code", String.class, sub);
     }
 
+    /**
+     * 用户的有效权限点 = 角色直接授权 ∪ 角色关联菜单展开出的权限点。
+     *
+     * <p>菜单继承规则（树状、有方向）：
+     * <ul>
+     *   <li>拥有父菜单 ⇒ 拥有其全部后代菜单（父路径 LIKE '父路径/%' 一次展开）；</li>
+     *   <li>只拥有子菜单 ⇒ 仅拥有该子菜单自身的权限点，看不到同级其他菜单。</li>
+     * </ul>
+     * 分组本身没有权限点（permission_code 为空），因此「绑定分组」等价于
+     * 「绑定该分组下所有叶子菜单」，不会额外授予任何权限。
+     *
+     * <p>菜单展开出的权限点与角色直接授权的权限点取并集：
+     * 直接授权保留原有的精细授权能力，菜单关联提供树状的可见性继承。
+     */
+    public List<String> listPermissionsBySubWithMenus(String sub) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT perm.permission_code FROM (" +
+                        "  SELECT rp.permission_code FROM tbl_oidc_user_role ur " +
+                        "  JOIN tbl_oidc_role_permission rp ON rp.role_code = ur.role_code " +
+                        "  JOIN tbl_oidc_permission p ON p.permission_code = rp.permission_code " +
+                        "  WHERE ur.sub = ?" +
+                        "  UNION " +
+                        "  SELECT m.permission_code FROM tbl_oidc_user_role ur " +
+                        "  JOIN tbl_oidc_role_menu rm ON rm.role_code = ur.role_code " +
+                        "  JOIN tbl_oidc_menu m ON m.menu_path = (" +
+                        "    SELECT m2.menu_path FROM tbl_oidc_menu m2 WHERE m2.menu_code = rm.menu_code" +
+                        "  ) OR m.menu_path LIKE CONCAT((" +
+                        "    SELECT m3.menu_path FROM tbl_oidc_menu m3 WHERE m3.menu_code = rm.menu_code" +
+                        "  ), '/%') " +
+                        "  JOIN tbl_oidc_permission mp ON mp.permission_code = m.permission_code " +
+                        "  WHERE ur.sub = ?" +
+                        ") perm JOIN tbl_oidc_permission p ON p.permission_code = perm.permission_code " +
+                        "ORDER BY perm.permission_code", String.class, sub, sub);
+    }
+
+    /** 全部菜单（按物化路径排序，保证父在前、子在后）。 */
+    public List<MenuRow> listMenus() {
+        return jdbc.query(
+                "SELECT menu_code, menu_name, parent_code, menu_path, route_path, permission_code, sort_order " +
+                        "FROM tbl_oidc_menu ORDER BY menu_path",
+                (rs, row) -> new MenuRow(rs.getString("menu_code"), rs.getString("menu_name"),
+                        rs.getString("parent_code"), rs.getString("menu_path"), rs.getString("route_path"),
+                        rs.getString("permission_code"), rs.getInt("sort_order")));
+    }
+
+    /** 某角色直接关联的菜单编码。 */
+    public List<String> listMenuCodesByRole(String roleCode) {
+        return jdbc.queryForList(
+                "SELECT menu_code FROM tbl_oidc_role_menu WHERE role_code = ? ORDER BY menu_code",
+                String.class, roleCode);
+    }
+
+    /** 直接关联某菜单的角色编码。 */
+    public List<String> listRoleCodesByMenu(String menuCode) {
+        return jdbc.queryForList(
+                "SELECT role_code FROM tbl_oidc_role_menu WHERE menu_code = ? ORDER BY role_code",
+                String.class, menuCode);
+    }
+
+    /** 覆盖式写入角色↔菜单关联：先删后插。 */
+    public void replaceRoleMenus(String roleCode, List<String> menuCodes) {
+        jdbc.update("DELETE FROM tbl_oidc_role_menu WHERE role_code = ?", roleCode);
+        for (String menuCode : menuCodes) {
+            jdbc.update("INSERT IGNORE INTO tbl_oidc_role_menu (role_code, menu_code) VALUES (?, ?)",
+                    roleCode, menuCode);
+        }
+    }
+
+    public int insertRoleMenuIfAbsent(String roleCode, String menuCode) {
+        return jdbc.update("INSERT IGNORE INTO tbl_oidc_role_menu (role_code, menu_code) VALUES (?, ?)",
+                roleCode, menuCode);
+    }
+
+    public int deleteRoleMenus(String roleCode) {
+        return jdbc.update("DELETE FROM tbl_oidc_role_menu WHERE role_code = ?", roleCode);
+    }
+
+    public long countRoleMenus(String roleCode) {
+        Long count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tbl_oidc_role_menu WHERE role_code = ?", Long.class, roleCode);
+        return count == null ? 0L : count;
+    }
+
+    public long countMenu(String menuCode) {
+        Long count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tbl_oidc_menu WHERE menu_code = ?", Long.class, menuCode);
+        return count == null ? 0L : count;
+    }
+
     public List<String> listRoleCodes() {
         return jdbc.queryForList("SELECT role_code FROM tbl_oidc_role ORDER BY role_code", String.class);
     }
@@ -113,6 +205,19 @@ public class OidcRepository {
         return jdbc.update(
                 "INSERT IGNORE INTO tbl_oidc_role_permission (role_code, permission_code) VALUES (?, ?)",
                 roleCode, permissionCode);
+    }
+
+    /**
+     * 随菜单授权自动授予的权限点（tbl_oidc_menu_permission.auto_grant = 1）。
+     *
+     * <p>给菜单角色补权限用：勾了菜单就该能真正进入页面调用接口，
+     * 剩下的「页面内动作权限」（auto_grant = 0）仍需单独功能授权。
+     */
+    public List<String> listAutoGrantPermissions(String menuCode) {
+        return jdbc.queryForList(
+                "SELECT permission_code FROM tbl_oidc_menu_permission "
+                        + "WHERE menu_code = ? AND auto_grant = 1 ORDER BY permission_code",
+                String.class, menuCode);
     }
 
     public int insertUserRoleIfAbsent(String sub, String roleCode) {

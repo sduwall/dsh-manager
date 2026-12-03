@@ -48,6 +48,47 @@ class WorkspaceIconServiceTest {
         assertThrows(Exception.class, () -> service.normalize(file));
     }
 
+    @Test
+    void defaultIconDrawsFirstGlyphAndIsDeterministic() throws Exception {
+        String first = service.defaultIcon("语音复盘工作台");
+        String second = service.defaultIcon("语音复盘工作台");
+
+        byte[] bytes = Base64.getDecoder().decode(first);
+        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(bytes));
+        assertTrue(decoded != null, "默认图标应为可解码 PNG");
+        assertEquals(WorkspaceIconService.ICON_SIZE, decoded.getWidth());
+        assertEquals(WorkspaceIconService.ICON_SIZE, decoded.getHeight());
+        // 同一名称生成同一张图，客户端可以按内容比对缓存
+        assertEquals(first, second);
+
+        // 首字：中文按码点取第一个字
+        assertEquals("语", WorkspaceIconService.firstGlyph("语音复盘工作台"));
+        assertEquals("?", WorkspaceIconService.firstGlyph("   "));
+    }
+
+    @Test
+    void defaultIconPaintsBackgroundAndText() throws Exception {
+        String base64 = service.defaultIcon("wall-web");
+        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(base64)));
+        // 顶部中点应在圆角内的实心底色上（左上角是圆角外的透明区）
+        int background = decoded.getRGB(WorkspaceIconService.ICON_SIZE / 2, 6);
+        int alpha = (background >>> 24);
+        assertTrue(alpha > 200, "圆角内应是不透明底色");
+        // 字心区域与底色不同（画了白色文字）
+        int centerX = WorkspaceIconService.ICON_SIZE / 2;
+        int centerY = WorkspaceIconService.ICON_SIZE / 2;
+        boolean hasTextPixels = false;
+        for (int x = centerX - 12; x < centerX + 12 && !hasTextPixels; x++) {
+            for (int y = centerY - 12; y < centerY + 12; y++) {
+                if (decoded.getRGB(x, y) != background) {
+                    hasTextPixels = true;
+                    break;
+                }
+            }
+        }
+        assertTrue(hasTextPixels, "默认图标上应有首字笔画");
+    }
+
     private byte[] png(int width, int height) throws Exception {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();

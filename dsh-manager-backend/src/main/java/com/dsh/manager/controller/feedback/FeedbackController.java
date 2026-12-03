@@ -42,6 +42,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 【用户反馈】反馈提交、查询、详情、回复、状态流转与统计接口。
@@ -101,12 +102,14 @@ public class FeedbackController {
     }
 
     /** 反馈列表（普通用户只看自己的，管理员看全部）。 */
+    @ReadOnlyApi
     @PostMapping(FeedbackApiPaths.LIST_PATH)
     public ApiResult<PageResult<FeedbackVO>> list(@RequestBody(required = false) FeedbackQueryCondition cond) {
         return ApiResult.success(feedbackService.list(scoped(cond)));
     }
 
     /** 反馈详情（普通用户只能看自己的记录，带聊天记录）。 */
+    @ReadOnlyApi
     @PostMapping(FeedbackApiPaths.DETAIL_PATH)
     public ApiResult<FeedbackVO> detail(@PathVariable Long id) {
         OidcPrincipal principal = accessGuard.current();
@@ -115,6 +118,7 @@ public class FeedbackController {
     }
 
     /** 统计概览（统计范围与列表筛选条件一致，同样按用户隔离）。 */
+    @ReadOnlyApi
     @PostMapping(FeedbackApiPaths.SUMMARY_PATH)
     public ApiResult<FeedbackSummaryVO> summary(@RequestBody(required = false) FeedbackQueryCondition cond) {
         return ApiResult.success(feedbackService.summary(scoped(cond)));
@@ -144,6 +148,7 @@ public class FeedbackController {
      * 回复流水（反馈会话页 tab1）：一条对话消息一行，带所属反馈摘要。
      * 筛选条件与反馈列表共用；按权限隔离（管理员看全部，普通用户看自己）。
      */
+    @ReadOnlyApi
     @PostMapping(FeedbackApiPaths.REPLY_FLOW_PATH)
     public ApiResult<PageResult<FeedbackReplyRowVO>> replyFlow(
             @RequestBody(required = false) FeedbackQueryCondition cond) {
@@ -154,6 +159,7 @@ public class FeedbackController {
      * 用户聚合列表（反馈会话页 tab2 左侧）：按 user_id 分组，带反馈数/回复数/最近互动。
      * 仅管控端管理员可用——普通用户无「按用户聚合」视角，也不能看到他人的用户维度汇总。
      */
+    @ReadOnlyApi
     @PostMapping(FeedbackApiPaths.USERS_PATH)
     public ApiResult<PageResult<FeedbackUserVO>> users(
             @RequestBody(required = false) FeedbackQueryCondition cond) {
@@ -165,6 +171,7 @@ public class FeedbackController {
      * 单用户会话时间线（反馈会话页 tab2 右侧）：跨该用户全部反馈合并成聊天记录。
      * 仅管理员可用；时间段/评分等筛选不参与时间线（时间线是该用户的完整历史上下文）。
      */
+    @ReadOnlyApi
     @PostMapping(FeedbackApiPaths.USER_TIMELINE_PATH)
     public ApiResult<List<FeedbackTimelineMessageVO>> userTimeline(@RequestParam String userId) {
         accessGuard.require(Permission.FEEDBACK_MANAGE);

@@ -627,6 +627,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_catalog` (
   `cover` varchar(512) DEFAULT '' COMMENT '封面图 URL',
   `access_rule` varchar(4000) NOT NULL DEFAULT '' COMMENT '访问条件JSON：{logic:AND|OR, conditions:[{type:MAC|IP|USER|TENANT|WORKSPACE,values:[]}]}；空=不限制',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '要求 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -653,6 +654,7 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_catalog` (
   `cover` varchar(512) DEFAULT '' COMMENT '封面图 URL',
   `access_rule` varchar(4000) NOT NULL DEFAULT '' COMMENT '访问条件JSON：{logic:AND|OR, conditions:[{type:MAC|IP|USER|TENANT|WORKSPACE,values:[]}]}；空=不限制',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '要求 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -679,7 +681,8 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_package` (
 
 -- ---------------------------------------------------------------------
 -- tbl_recipe（客户端「配方广场」目录：一个配方 = 建议 profile 名 + N 个包 + 中英双语）
--- 与单包目录 tbl_plugin_catalog 分表：配方是 profile 模板，结构是 bundles 数组而非单个 installSpec。
+-- 与单包目录 tbl_plugin_catalog 分表：配方是 profile 模板，结构是包清单而非单个 installSpec。
+-- 包清单存 tbl_profile_asset（owner_type=RECIPE），本表不再有 bundles_json 列。
 -- 客户端只读上架项；管控端 recipe:manage 权限维护。
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `tbl_recipe` (
@@ -690,9 +693,9 @@ CREATE TABLE IF NOT EXISTS `tbl_recipe` (
   `desc_zh` varchar(512) DEFAULT '' COMMENT '中文描述',
   `desc_en` varchar(512) DEFAULT '' COMMENT '英文描述',
   `suggested_profile` varchar(64) NOT NULL COMMENT '建议的 dsh profile 名（导入时可改）',
-  `bundles_json` text NOT NULL COMMENT '包规格 JSON 数组字符串，如 ["@scope/pkg@1.0.0"]',
   `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '适用 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -715,10 +718,9 @@ CREATE TABLE IF NOT EXISTS `tbl_workspace` (
   `desc_zh` varchar(512) DEFAULT '' COMMENT '中文描述',
   `desc_en` varchar(512) DEFAULT '' COMMENT '英文描述',
   `icon_base64` text NOT NULL COMMENT '64x64 PNG base64；空=无图标',
-  `plugin_ids_json` text NOT NULL COMMENT '启用的 cordis 插件 id 白名单 JSON 数组；空数组表示不裁剪（全量启用）',
-  `skills_json` text NOT NULL COMMENT '该工作台可见的技能目录名 JSON 数组；空数组表示使用默认技能根',
   `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '适用 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -742,6 +744,53 @@ CREATE TABLE IF NOT EXISTS `tbl_workspace_grant` (
   UNIQUE KEY `uk_grant` (`workspace_id`, `principal_type`, `principal_id`, `permission`),
   KEY `idx_lookup` (`principal_type`, `principal_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作台授权：角色/用户 × 管理/使用';
+
+-- ---------------------------------------------------------------------
+-- tbl_recipe_grant（配方授权：全局角色/用户 × 管理/使用，一条授权一行；V32）
+-- 与 tbl_workspace_grant 同形，但主体只有全局 ROLE 与 USER——配方没有本地角色。
+-- 判定还叠加两层：全局 recipe:manage / recipe:use / ADMIN，以及「profile 继承」：
+-- 对某 profile 下任一工作台有权限，就默认拥有该 profile 的配方权限。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_recipe_grant` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `recipe_id` bigint(20) NOT NULL COMMENT 'tbl_recipe.id',
+  `principal_type` varchar(16) NOT NULL COMMENT '主体类型：ROLE=全局角色编码 / USER=用户 stable sub',
+  `principal_id` varchar(128) NOT NULL COMMENT '角色编码或用户 stable sub',
+  `permission` varchar(16) NOT NULL COMMENT '权限：MANAGE=可维护（隐含使用） / USE=仅可使用',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_recipe_grant` (`recipe_id`, `principal_type`, `principal_id`, `permission`),
+  KEY `idx_recipe_id` (`recipe_id`),
+  KEY `idx_principal` (`principal_type`, `principal_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='配方授权：全局角色/用户 × 管理/使用';
+
+-- ---------------------------------------------------------------------
+-- tbl_profile_asset（工作台/配方引用的插件与技能：一能力一行）
+-- 取代 tbl_workspace.plugin_ids_json / skills_json 与 tbl_recipe.bundles_json（V31 起删除）。
+-- 好处：按 (cap_type, cap_code/entry_id) 索引反查被哪些工作台/配方引用；改一条只增删一行；
+-- 不受 TEXT 65535 上限约束；并发编辑不会整列互相覆盖。
+-- owner_type=WORKSPACE 时 owner_id=tbl_workspace.id，spec=下发的 entry id / 技能目录名；
+-- owner_type=RECIPE 时 owner_id=tbl_recipe.id，spec=pnpm 包规格。
+-- cap_type 为空串表示手工输入且当时未命中目录（正常不参与引用匹配）。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_profile_asset` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `owner_type` varchar(16) NOT NULL COMMENT '归属类型：WORKSPACE=工作台 / RECIPE=profile 配方',
+  `owner_id` bigint(20) NOT NULL COMMENT '归属 id：tbl_workspace.id 或 tbl_recipe.id',
+  `cap_type` varchar(16) NOT NULL DEFAULT '' COMMENT '能力类型：PLUGIN / SKILL；手工输入未命中目录时为空串',
+  `cap_code` varchar(128) NOT NULL DEFAULT '' COMMENT '命中的目录能力码；未命中为空串',
+  `entry_id` varchar(128) NOT NULL DEFAULT '' COMMENT '命中的引用 id（插件=cordis entry id，技能=技能目录名）；未命中为空串',
+  `spec` varchar(512) NOT NULL COMMENT '下发给客户端的原始值：工作台插件=entry id，技能=目录名，配方=pnpm 包规格',
+  `source` varchar(16) NOT NULL DEFAULT 'MANUAL' COMMENT '来源：PICKED=从平台目录选中 / MANUAL=手工输入',
+  `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '同一归属内的顺序',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_owner_asset` (`owner_type`, `owner_id`, `cap_type`, `spec`),
+  KEY `idx_owner` (`owner_type`, `owner_id`, `sort_order`),
+  KEY `idx_cap_code` (`cap_type`, `cap_code`),
+  KEY `idx_entry_id` (`cap_type`, `entry_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作台/配方的插件与技能引用（一能力一行，替代 *_json 单列）';
 
 -- ---------------------------------------------------------------------
 -- tbl_plugin_setting（插件/技能分发设置：源 registry 基址 / 本地存储根目录）
@@ -1115,6 +1164,180 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_role_permission` (
   KEY `idx_oidc_rp_perm` (`permission_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-权限关联（多对多）';
 
+-- >>> MENU_TREE_BEGIN >>>
+-- 以下菜单树段落与 dsh-oidc-sso/src/main/resources/db/schema.sql 同源，
+-- 由 extract_menu_sql.py 抽取，请勿手工编辑；改动请改 IdP schema 后重新同步。
+-- ===== 菜单树：角色与菜单的关联基准 =====
+-- 管控端侧栏按「分组 → 菜单项」两层组织（见前端 MainLayout.vue 的 allGroups）。
+-- 这里把同一棵树登记成数据，使「角色 ↔ 菜单」成为可配置关系而不是前端硬编码：
+--   menu_code       菜单唯一编码，前端菜单项与路由共用（如 model-manage）
+--   parent_code     所属分组编码；空表示分组本身（分组不对应页面，不做权限点）
+--   permission_code 该菜单对应的权限点；空表示仅登录即可见（如只读监控页）
+-- 树形权限继承规则（与 IdP 的 listPermissionsBySub 一致）：
+--   拥有父菜单 ⇒ 可见其全部后代菜单；
+--   只拥有子菜单 ⇒ 仅可见该子菜单，看不到同级其他菜单。
+-- 因此分组本身不需要独立权限点：绑定分组等价于绑定它下面所有叶子菜单。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_menu` (
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码，如 model-manage',
+  `menu_name` varchar(64) NOT NULL COMMENT '菜单显示名',
+  `parent_code` varchar(64) DEFAULT NULL COMMENT '所属分组编码；空=分组本身',
+  `menu_path` varchar(255) NOT NULL COMMENT '物化路径，如 resource/models；用于一次 LIKE 展开子树',
+  `route_path` varchar(128) DEFAULT NULL COMMENT '前端路由路径；分组本身无路由',
+  `permission_code` varchar(64) DEFAULT NULL COMMENT '该菜单的权限点；空=登录即可见',
+  `icon` varchar(64) NOT NULL DEFAULT '' COMMENT '前端图标组件名；空=前端用默认图标',
+  `sort_order` int NOT NULL DEFAULT 0 COMMENT '同级排序',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`menu_code`),
+  KEY `idx_oidc_menu_parent` (`parent_code`),
+  KEY `idx_oidc_menu_path` (`menu_path`),
+  KEY `idx_oidc_menu_route` (`route_path`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='管控端菜单树（角色↔菜单关联基准）';
+
+-- 角色与菜单的多对多关联。一行代表「该角色可见该菜单」。
+-- 只存直接授权的菜单，不存继承展开后的结果；继承在计算有效权限时展开，
+-- 保证「取消父菜单授权」能立刻收回子菜单的可见性。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_role_menu` (
+  `role_code` varchar(64) NOT NULL COMMENT '角色编码',
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`role_code`, `menu_code`),
+  KEY `idx_oidc_rm_menu` (`menu_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-菜单关联（多对多）';
+
+-- 菜单所需权限点：auto_grant=1 随菜单授权自动授予（入口权限），
+-- auto_grant=0 为页面内动作权限，需单独功能授权。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_menu_permission` (
+  `menu_code` varchar(64) NOT NULL,
+  `permission_code` varchar(64) NOT NULL,
+  `auto_grant` tinyint(4) NOT NULL DEFAULT 0,
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`menu_code`, `permission_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='菜单-权限点关联（入口权限/功能权限）';
+
+-- 角色与权限是「定义」，用 INSERT IGNORE 幂等补充（新增权限点会被自动登记，
+-- 已有行不会被覆盖）。映射数据不在这里写，避免重跑覆盖人工配置。
+INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
+('ADMIN', '管理员', '内置管理员，默认授予全部权限', 1),
+('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1),
+('RELEASE_TRACK', '发版轨迹', '可查看并维护发版记录与客户端安装包', 1),
+('RESOURCE_MANAGER', '资源分发管理员', '可进入模型管理与插件市场管理', 1),
+('SYSTEM_CONFIG', '系统配置管理员', '可进入通用配置、限流配置与埋点配置', 1),
+('FEEDBACK_MANAGER', '反馈管理员', '可在管控端提交、查看全部反馈并流转处理状态', 1),
+('RECIPE_MANAGER', '配方管理员', '可在管控端维护客户端配方广场的配方目录', 1),
+('WORKSPACE_MANAGER', '工作台管理员', '可在管控端维护客户端工作台目录（归属 profile、插件白名单、技能集）', 1);
+
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('user:register', '用户注册', '匿名或已登录用户创建新账号'),
+('user:read:self', '查看自己', '读取本人资料'),
+('user:update:self', '更新自己', '修改本人资料，不含角色与启停状态'),
+('user:list', '查询所有用户', '分页列出全部用户'),
+('user:read:any', '查询其他用户', '读取任意指定用户资料'),
+('user:update:any', '管理其他用户', '修改任意用户资料、分配角色、启停账号'),
+('user:delete', '删除用户', '删除指定用户及其关联数据'),
+('role:list', '查看角色', '查看角色列表及角色已分配权限'),
+('role:manage', '管理角色', '新增/编辑/删除角色、调整角色权限'),
+('permission:list', '查看权限', '查看权限点及其被授予的角色'),
+('permission:manage', '管理权限', '维护权限点的显示名与说明'),
+('release:record:manage', '管理发版记录', '新增/编辑/发布/下线/删除发版记录；查看不校验'),
+('release:package:manage', '管理安装包', '上传/发布/下线/删除客户端安装包；查看与下载不校验'),
+('model:manage', '模型管理', '进入模型管理菜单并管理模型配置'),
+('plugin:manage', '插件市场管理', '进入插件市场管理菜单并维护插件'),
+('general-config:manage', '通用配置', '进入通用配置菜单并修改平台级配置'),
+('rate-limit:manage', '限流配置', '进入限流配置菜单并调整限流规则'),
+('track-config:manage', '埋点配置', '进入埋点配置菜单并维护埋点规则'),
+('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的'),
+('recipe:manage', '配方市场管理', '维护全部配方（管理隐含使用）；配方级授权见 tbl_recipe_grant'),
+('recipe:use', '配方使用', '可使用客户端配方广场全部配方；细粒度使用授权走 tbl_recipe_grant 或 profile 继承'),
+('workspace:manage', '工作台管理', '进入工作台管理菜单并维护客户端工作台目录；无此权限客户端仍可拉取上架工作台'),
+('centrifugo:monitor', '实时通道监控', '进入实时通道运维页查看节点统计、频道与在线连接（只读）'),
+('centrifugo:manage', '实时通道管理', '在实时通道运维页手动发布消息、断开客户端连接（有副作用）');
+
+-- 存量账号的角色兜底不放 SQL：只对「完全没有角色」的账号补 USER，
+-- 由 BootstrapRunner.backfillUserRole() 在启动时执行，避免每次重跑把管理员
+-- 手工调整过的角色配置覆盖回去。全新账号由注册/创建接口显式授予 USER。
+
+-- ===== 菜单树种子（与管控端前端 MainLayout.vue 的分组/菜单项一一对应）=====
+-- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
+-- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
+-- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+
+-- ===== 菜单树种子（与管控端前端 MainLayout.vue 的分组/菜单项一一对应）=====
+-- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
+-- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
+-- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('monitor', '运行监控', NULL, 'monitor', NULL, NULL, 'Monitor', 10),
+('online', '实时在线监控', 'monitor', 'monitor/online', '/online', NULL, 'Monitor', 11),
+('centrifugo', '实时通道运维', 'monitor', 'monitor/centrifugo', '/centrifugo', 'centrifugo:monitor', 'Connection', 12),
+('version-stats', '版本分布统计', 'monitor', 'monitor/version-stats', '/stats/version', NULL, 'PieChart', 13),
+('exceptions', '异常追踪', 'monitor', 'monitor/exceptions', '/exceptions', NULL, 'Warning', 14),
+('capability', '能力分析', NULL, 'capability', NULL, NULL, 'DataLine', 20),
+('capability-analysis', '插件与技能分析', 'capability', 'capability/capability-analysis', '/capability', NULL, 'DataLine', 21),
+('resource', '资源分发', NULL, 'resource', NULL, NULL, 'Box', 30),
+('models', '模型管理', 'resource', 'resource/models', '/models', 'model:manage', 'Cpu', 31),
+('plugins', '插件市场管理', 'resource', 'resource/plugins', '/plugins', 'plugin:manage', 'Box', 32),
+('recipes', '配方管理', 'resource', 'resource/recipes', '/recipes', NULL, 'Box', 33),
+('workspaces', '工作台管理', 'resource', 'resource/workspaces', '/workspaces', NULL, 'Box', 34),
+('releases', '发版轨迹', 'resource', 'resource/releases', '/releases', NULL, 'Promotion', 35),
+('operation', '用户运营', NULL, 'operation', NULL, NULL, 'ChatDotRound', 40),
+('feedback', '用户反馈', 'operation', 'operation/feedback', '/feedback', NULL, 'ChatDotRound', 41),
+('feedback-conversations', '反馈会话', 'operation', 'operation/feedback-conversations', '/feedback/conversations', 'feedback:manage', 'ChatLineRound', 42),
+-- 系统管理 = 人、权限、审计与审批；系统配置 = 运行参数。
+('system-admin', '系统管理', NULL, 'system-admin', NULL, NULL, 'Management', 45),
+('users', '用户与权限', 'system-admin', 'system-admin/users', '/users', NULL, 'UserFilled', 46),
+('compat-fixes', '版本修正审核', 'system-admin', 'system-admin/compat-fixes', '/compat-fixes', 'compat:fix:review', 'CircleCheck', 47),
+('audit-logs', '审计日志', 'system-admin', 'system-admin/audit-logs', '/audit-logs', 'audit:log:view', 'Tickets', 48),
+('system', '系统配置', NULL, 'system', NULL, NULL, 'Setting', 50),
+('general-config', '通用配置', 'system', 'system/general-config', '/general-config', 'general-config:manage', 'Setting', 51),
+('rate-limit-config', '限流配置', 'system', 'system/rate-limit-config', '/rate-limit-config', 'rate-limit:manage', 'Timer', 52),
+('track-config', '埋点配置', 'system', 'system/track-config', '/track-config', 'track-config:manage', 'Aim', 53);
+
+-- 角色与菜单的关联：ADMIN 默认关联全部菜单（管理员默认拥有全部菜单）；
+-- 其余内置业务角色只关联自己负责的菜单；USER 不关联任何菜单（关联保持为空）。
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`)
+SELECT 'ADMIN', `menu_code` FROM `tbl_oidc_menu`;
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('RESOURCE_MANAGER', 'models'),
+('RESOURCE_MANAGER', 'plugins'),
+('RESOURCE_MANAGER', 'compat-fixes'),
+('SYSTEM_CONFIG', 'general-config'),
+('SYSTEM_CONFIG', 'rate-limit-config'),
+('SYSTEM_CONFIG', 'track-config'),
+('FEEDBACK_MANAGER', 'feedback-conversations'),
+('RECIPE_MANAGER', 'recipes'),
+('WORKSPACE_MANAGER', 'workspaces'),
+('RELEASE_TRACK', 'releases'),
+('SYSTEM_CONFIG', 'audit-logs');
+
+-- 菜单入口权限随菜单授权自动授予（auto_grant=1）
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`)
+SELECT `menu_code`, `permission_code`, 1 FROM `tbl_oidc_menu`
+WHERE `permission_code` IS NOT NULL AND `permission_code` <> '';
+
+-- 页面内动作权限（auto_grant=0）：需单独功能授权
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('users', 'user:list', 0),
+('users', 'user:read:any', 0),
+('users', 'user:update:any', 0),
+('users', 'user:delete', 0),
+('users', 'role:list', 0),
+('users', 'role:manage', 0),
+('users', 'permission:list', 0),
+('users', 'permission:manage', 0),
+('recipes', 'recipe:manage', 0),
+('recipes', 'recipe:use', 0),
+('workspaces', 'workspace:manage', 0),
+('releases', 'release:record:manage', 0),
+('releases', 'release:package:manage', 0),
+('feedback', 'feedback:manage', 0);
+
+-- <<< MENU_TREE_END <<<
+
+
+
+
 INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
 ('ADMIN', '管理员', '内置管理员，默认授予全部权限', 1),
 ('USER', '普通用户', '仅可注册、查看与更新自己的资料', 1),
@@ -1194,3 +1417,144 @@ INSERT IGNORE INTO `tbl_oidc_user_role` (`sub`, `role_code`)
 SELECT u.`sub`, 'USER' FROM `tbl_oidc_user` u
 LEFT JOIN `tbl_oidc_user_role` ur ON ur.`sub` = u.`sub`
 WHERE ur.`sub` IS NULL;
+
+-- ---------------------------------------------------------------------
+-- tbl_compat_fix_request（客户端上报的版本修正工单；V35）
+-- 客户端 install 时被 dsh 以「incompatible with dsh x.y.z」拒绝后上报本工单，
+-- 管控端生成建议改法，但必须管理员审核（compat:fix:review）批准才真正改数据。
+-- 状态机：PENDING → APPROVED → APPLIED｜APPLY_FAILED →(retry)→ APPLIED；
+--         PENDING → REJECTED / WITHDRAWN / EXPIRED。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_compat_fix_request` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `fingerprint` char(64) NOT NULL COMMENT 'SHA-256(targetType|targetCode|runtime|issues)：同机同问题只开一张工单',
+  `status` varchar(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/APPROVED/APPLIED/APPLY_FAILED/REJECTED/WITHDRAWN/EXPIRED',
+  `target_type` varchar(16) NOT NULL COMMENT 'RECIPE / WORKSPACE',
+  `target_code` varchar(64) NOT NULL COMMENT '配方码或工作台码（用码而非 id，跨环境导入后 id 会变）',
+  `profile_code` varchar(64) NOT NULL DEFAULT '' COMMENT '客户端导入时使用的 profile 名',
+  `client_id` varchar(64) NOT NULL DEFAULT '' COMMENT '客户端标识（硬件 MAC）',
+  `client_user` varchar(128) NOT NULL DEFAULT '' COMMENT '上报客户端用户',
+  `runtime_version` varchar(32) NOT NULL COMMENT '客户端实际 dsh 运行时版本',
+  `detected_issues` varchar(4000) NOT NULL DEFAULT '' COMMENT '冲突明细 JSON：[{spec,requiredRange,targetRange,errorMessage}]',
+  `proposal` varchar(4000) NOT NULL DEFAULT '' COMMENT '建议改法 JSON：{assetPatches:[{fromSpec,toSpec}],targetRange,note}',
+  `applied_summary` varchar(2000) NOT NULL DEFAULT '' COMMENT '生效后的变更摘要',
+  `report_count` int(11) NOT NULL DEFAULT '1' COMMENT '同一指纹上报次数',
+  `affected_clients` int(11) NOT NULL DEFAULT '1' COMMENT '受影响设备数（distinct clientId，多客户端自动合并后累加）',
+  `reviewer_sub` varchar(128) DEFAULT NULL COMMENT '审核人 stable sub',
+  `reviewer_name` varchar(128) DEFAULT NULL COMMENT '审核人展示名',
+  `review_comment` varchar(512) DEFAULT NULL COMMENT '审核意见',
+  `review_time` datetime DEFAULT NULL COMMENT '审核时间',
+  `apply_time` datetime DEFAULT NULL COMMENT '生效时间',
+  `expire_time` datetime NOT NULL COMMENT '待审超时时间（默认 7 天），过期自动 EXPIRED',
+  `last_report_time` datetime DEFAULT NULL COMMENT '最后上报时间',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_fingerprint` (`fingerprint`),
+  KEY `idx_status_time` (`status`, `create_time`),
+  KEY `idx_client` (`client_id`),
+  KEY `idx_target` (`target_type`, `target_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端上报的版本修正工单（需管理员审核后生效）';
+
+-- ---------------------------------------------------------------------
+-- tbl_compat_fix_event（版本修正工单状态流转轨迹，只追加；V35）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_compat_fix_event` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `request_id` bigint(20) NOT NULL COMMENT '工单 id',
+  `from_status` varchar(16) DEFAULT NULL COMMENT '流转前状态；首次创建为空',
+  `to_status` varchar(16) NOT NULL COMMENT '流转后状态',
+  `actor_type` varchar(16) NOT NULL COMMENT 'CLIENT / ADMIN / SYSTEM',
+  `actor_id` varchar(128) NOT NULL DEFAULT '' COMMENT '管理员 sub 或客户端标识',
+  `actor_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
+  `comment` varchar(512) NOT NULL DEFAULT '' COMMENT '说明',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_request` (`request_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='版本修正工单状态流转轨迹（只追加）';
+
+-- 版本修正审核权限点与菜单（V35）
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`)
+VALUES ('compat:fix:review', '版本修正审核', '审核客户端上报的 dsh 版本不兼容工单；批准后才会改写配方/工作台配置');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
+SELECT r.`role_code`, 'compat:fix:review' FROM `tbl_oidc_role` r
+WHERE r.`role_code` IN ('ADMIN', 'RESOURCE_MANAGER');
+
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `sort_order`)
+VALUES ('compat-fixes', '版本修正审核', 'resource', 'resource/compat-fixes', '/compat-fixes', 'compat:fix:review', 36);
+
+-- ---------------------------------------------------------------------
+-- tbl_compat_fix_reporter（版本修正工单的上报设备明细；V37）
+-- 同一根因被多台机器撞到时，工单按语义指纹合并成一张，设备各自留一行：
+-- 管理员据此判断影响面（个别机器环境异常 vs 整个目录配错）。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_compat_fix_reporter` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `request_id` bigint(20) NOT NULL COMMENT '所属工单 id',
+  `client_id` varchar(64) NOT NULL COMMENT '设备标识（硬件 MAC）；缺失统一记 unknown',
+  `client_user` varchar(128) NOT NULL DEFAULT '' COMMENT '上报时的登录用户',
+  `profile_code` varchar(64) NOT NULL DEFAULT '' COMMENT '上报时的 dsh profile',
+  `report_count` int(11) NOT NULL DEFAULT '1' COMMENT '该设备上报次数',
+  `first_report_time` datetime DEFAULT NULL COMMENT '首次上报时间',
+  `last_report_time` datetime DEFAULT NULL COMMENT '最近上报时间',
+  `last_error` varchar(512) NOT NULL DEFAULT '' COMMENT '最近一次报错片段（各机器现场不同，分开留存）',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_request_client` (`request_id`, `client_id`),
+  KEY `idx_client` (`client_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='版本修正工单的上报设备明细（同一工单可多台）';
+
+-- ---------------------------------------------------------------------
+-- tbl_audit_log（管理端变更操作审计；V38）
+-- 由 AuditFilter 统一拦截所有非 GET 的 /api 请求写入：谁、从哪台机器、对什么、
+-- 做了什么、结果如何。只追加，不修改、不删除；客户端高频上报已排除。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_audit_log` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `trace_id` varchar(64) NOT NULL DEFAULT '' COMMENT '请求链路 id（留作扩展）',
+  `module` varchar(64) NOT NULL DEFAULT '' COMMENT '模块标识：plugin/recipe/workspace/user/...',
+  `module_label` varchar(64) NOT NULL DEFAULT '' COMMENT '模块中文名',
+  `action` varchar(24) NOT NULL DEFAULT '' COMMENT 'CREATE/UPDATE/DELETE/PUBLISH/UNPUBLISH/UPLOAD/REVIEW/APPLY/OPERATE',
+  `action_label` varchar(32) NOT NULL DEFAULT '' COMMENT '动作中文名',
+  `target_type` varchar(32) NOT NULL DEFAULT '' COMMENT '目标类型',
+  `target_id` varchar(128) NOT NULL DEFAULT '' COMMENT '目标 id/编码（取路径末段）',
+  `target_hint` varchar(200) NOT NULL DEFAULT '' COMMENT '目标摘要（请求路径）',
+  `operator_sub` varchar(128) NOT NULL DEFAULT '' COMMENT '操作人 OIDC sub',
+  `operator_name` varchar(128) NOT NULL DEFAULT '' COMMENT '操作人展示名',
+  `actor_type` varchar(16) NOT NULL DEFAULT '' COMMENT 'ADMIN/CLIENT/ANONYMOUS/SYSTEM',
+  `client_ip` varchar(64) NOT NULL DEFAULT '' COMMENT '来源 IP',
+  `user_agent` varchar(256) NOT NULL DEFAULT '' COMMENT 'UA',
+  `request_method` varchar(16) NOT NULL DEFAULT '' COMMENT 'HTTP 方法',
+  `request_uri` varchar(300) NOT NULL DEFAULT '' COMMENT '请求路径',
+  `request_body` varchar(2000) NOT NULL DEFAULT '' COMMENT '请求体（脱敏截断）',
+  `query_string` varchar(500) NOT NULL DEFAULT '' COMMENT '查询串（脱敏截断）',
+  `result` varchar(16) NOT NULL DEFAULT '' COMMENT 'SUCCESS/FAIL',
+  `http_status` int(11) DEFAULT NULL COMMENT 'HTTP 状态',
+  `error_message` varchar(500) DEFAULT NULL COMMENT '失败原因（业务码 message 或异常）',
+  `duration_ms` bigint(20) DEFAULT NULL COMMENT '耗时毫秒',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发生时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_time` (`create_time`),
+  KEY `idx_module_time` (`module`, `create_time`),
+  KEY `idx_operator` (`operator_sub`),
+  KEY `idx_result` (`result`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='管理端变更操作审计日志（只追加）';
+
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`)
+VALUES ('audit:log:view', '审计日志查看', '查看插件/技能/配方/工作台/用户/配置等所有变更操作记录');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`)
+SELECT r.`role_code`, 'audit:log:view' FROM `tbl_oidc_role` r
+WHERE r.`role_code` IN ('ADMIN', 'SYSTEM_CONFIG');
+
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `sort_order`)
+VALUES ('audit-logs', '审计日志', 'resource', 'resource/audit-logs', '/audit-logs', 'audit:log:view', 37);
+
+-- 只建菜单不够：侧边栏按「角色-菜单」渲染，没挂到角色就等于没入口。
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`)
+SELECT r.`role_code`, 'audit-logs' FROM `tbl_oidc_role` r
+WHERE r.`role_code` IN ('ADMIN', 'SYSTEM_CONFIG');

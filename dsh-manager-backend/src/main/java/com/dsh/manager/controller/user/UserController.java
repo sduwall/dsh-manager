@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import com.dsh.manager.common.annotation.ReadOnlyApi;
 
 /**
  * 用户管理端点（{@code /api/v1/users}）：AuthFilter 默认拒绝策略下自动受保护；
@@ -33,6 +34,7 @@ public class UserController {
     private final UserService userService;
 
     /** 所有用户列表（分页）：仅 user:list。 */
+    @ReadOnlyApi
     @PostMapping("/list")
     public ApiResult<PageResult<UserVO>> list(@RequestBody(required = false) UserQueryCondition cond) {
         return ApiResult.success(userService.list(cond == null ? new UserQueryCondition() : cond));

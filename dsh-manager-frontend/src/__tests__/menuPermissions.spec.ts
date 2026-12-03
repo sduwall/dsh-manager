@@ -28,6 +28,14 @@ vi.mock('@/stores/generalSetting', () => ({
   }),
 }))
 
+// 菜单可见性以 /menus/mine 为准：这里只放行 online 与 plugins，
+// 用来验证「有权限点但没有菜单绑定」仍然进不去。
+vi.mock('@/api/rbac', () => ({
+  getMyMenus: async () => [
+    { routePath: '/online', children: [{ routePath: '/plugins', children: [] }] },
+  ],
+}))
+
 // 守卫测试只关心导航结果，组件内容无关；mock 掉避免 echarts 等依赖在 jsdom 里报错。
 const EmptyPage = { template: '<div />' }
 vi.mock('@/layouts/MainLayout.vue', () => ({ default: EmptyPage }))
@@ -40,14 +48,14 @@ vi.mock('@/views/GeneralConfig.vue', () => ({ default: EmptyPage }))
 vi.mock('@/views/RateLimitConfig.vue', () => ({ default: EmptyPage }))
 vi.mock('@/views/TrackConfig.vue', () => ({ default: EmptyPage }))
 vi.mock('@/views/CentrifugoMonitor.vue', () => ({ default: EmptyPage }))
+vi.mock('@/views/Forbidden.vue', () => ({ default: EmptyPage }))
 
 const { default: router } = await import('@/router')
 
-/** 7 个受限路径 → 应有权限点；只读页面不在此列，对所有登录用户开放。 */
+/** 6 个受限路径 → 应有权限点；只读页面不在此列，对所有登录用户开放。 */
 const RESTRICTED: Record<string, string> = {
   '/models': 'model:manage',
   '/plugins': 'plugin:manage',
-  '/recipes': 'recipe:manage',
   '/general-config': 'general-config:manage',
   '/rate-limit-config': 'rate-limit:manage',
   '/track-config': 'track-config:manage',
@@ -59,22 +67,28 @@ describe('管理菜单权限与路由守卫', () => {
     granted.clear()
   })
 
-  it('7 个管理页都配置了正确的 permission meta', () => {
+  it('6 个管理页都配置了正确的 permission meta', () => {
     for (const [path, permission] of Object.entries(RESTRICTED)) {
       expect(router.resolve(path).meta.permission, path).toBe(permission)
     }
   })
 
   it('只读页面对所有登录用户开放（无 permission meta）', () => {
-    // /workspaces 允许「只有使用授权」的用户进入查看，列表由后端按工作台授权过滤。
-    for (const path of ['/online', '/releases', '/users', '/capability', '/feedback', '/workspaces']) {
+    // /workspaces、/recipes 允许「只有使用授权」的用户进入查看，列表由后端按授权过滤。
+    for (const path of ['/online', '/releases', '/users', '/capability', '/feedback', '/workspaces', '/recipes']) {
       expect(router.resolve(path).meta.permission, path).toBeUndefined()
     }
   })
 
-  it('无权限访问管理页 → 重定向到默认首页', async () => {
+  it('无权限访问管理页 → 跳到无权访问提示页', async () => {
     await router.replace('/models')
-    expect(router.currentRoute.value.path).toBe('/online')
+    expect(router.currentRoute.value.path).toBe('/403')
+  })
+
+  it('有权限点但没有菜单绑定 → 同样不渲染页面', async () => {
+    granted.add('model:manage')
+    await router.replace('/models')
+    expect(router.currentRoute.value.path).toBe('/403')
   })
 
   it('有对应权限时可正常进入管理页', async () => {

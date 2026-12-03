@@ -1,0 +1,221 @@
+<script setup lang="ts">
+/**
+ * 变更操作审计。
+ *
+ * 覆盖所有管理端写操作：插件/技能/配方/工作台/模型/发版/用户/角色/菜单/通用配置，
+ * 以及上下架、上传、审核、生效这些具体动作。记录由后端过滤器统一产生，
+ * 本页不提供删除/修改——审计必须只追加。
+ */
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { getAuditLog, listAuditLogs, type AuditLogItem } from '@/api/audit'
+
+const loading = ref(false)
+const rows = ref<AuditLogItem[]>([])
+const modules = [
+  { label: '全部模块', value: 'ALL' },
+  { label: '插件', value: 'plugin' },
+  { label: '技能', value: 'skill' },
+  { label: '配方', value: 'recipe' },
+  { label: '工作台', value: 'workspace' },
+  { label: '模型', value: 'model' },
+  { label: '发版', value: 'release' },
+  { label: '安装包', value: 'app-package' },
+  { label: '用户', value: 'user' },
+  { label: '角色', value: 'role' },
+  { label: '菜单', value: 'menu' },
+  { label: '通用配置', value: 'general-setting' },
+  { label: '版本修正', value: 'compat-fix' },
+]
+const actions = [
+  { label: '全部动作', value: 'ALL' },
+  { label: '新增', value: 'CREATE' },
+  { label: '更新', value: 'UPDATE' },
+  { label: '删除', value: 'DELETE' },
+  { label: '上架', value: 'PUBLISH' },
+  { label: '下架', value: 'UNPUBLISH' },
+  { label: '上传', value: 'UPLOAD' },
+  { label: '审核', value: 'REVIEW' },
+  { label: '生效', value: 'APPLY' },
+]
+const module = ref('ALL')
+const action = ref('ALL')
+const result = ref('ALL')
+const operator = ref('')
+const keyword = ref('')
+const range = ref<[string, string] | null>(null)
+
+const detailVisible = ref(false)
+const detail = ref<AuditLogItem | null>(null)
+
+function tagType(r?: string) {
+  return r === 'FAIL' ? 'danger' : 'success'
+}
+
+async function load() {
+  loading.value = true
+  try {
+    rows.value = await listAuditLogs({
+      module: module.value,
+      action: action.value,
+      result: result.value,
+      operator: operator.value.trim() || undefined,
+      keyword: keyword.value.trim() || undefined,
+      from: range.value?.[0],
+      to: range.value?.[1],
+      limit: 300,
+    })
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    loading.value = false
+  }
+}
+
+async function openDetail(row: AuditLogItem) {
+  try {
+    detail.value = await getAuditLog(row.id)
+    detailVisible.value = true
+  } catch {
+    ElMessage.error('审计详情加载失败')
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="page">
+    <el-card shadow="never">
+      <div class="toolbar">
+        <el-select v-model="module" style="width: 130px" @change="load">
+          <el-option v-for="m in modules" :key="m.value" :label="m.label" :value="m.value" />
+        </el-select>
+        <el-select v-model="action" style="width: 120px" @change="load">
+          <el-option v-for="a in actions" :key="a.value" :label="a.label" :value="a.value" />
+        </el-select>
+        <el-select v-model="result" style="width: 110px" @change="load">
+          <el-option label="全部结果" value="ALL" />
+          <el-option label="成功" value="SUCCESS" />
+          <el-option label="失败" value="FAIL" />
+        </el-select>
+        <el-input v-model="operator" style="width: 160px" placeholder="操作人" clearable @keyup.enter="load" />
+        <el-input v-model="keyword" style="width: 200px" placeholder="路径 / 请求体关键字" clearable @keyup.enter="load" />
+        <el-date-picker
+          v-model="range"
+          type="datetimerange"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          start-placeholder="开始"
+          end-placeholder="结束"
+          style="width: 340px"
+        />
+        <el-button type="primary" @click="load">查询</el-button>
+      </div>
+
+      <el-table :data="rows" v-loading="loading" border stripe>
+        <el-table-column prop="createTime" label="时间" width="170" />
+        <el-table-column label="模块" width="110">
+          <template #default="{ row }">{{ row.moduleLabel || row.module }}</template>
+        </el-table-column>
+        <el-table-column label="动作" width="85">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain">{{ row.actionLabel || row.action }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="目标" min-width="220">
+          <template #default="{ row }">
+            <span class="mono">{{ row.requestMethod }} {{ row.requestUri }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作人" width="130">
+          <template #default="{ row }">
+            <span v-if="row.actorType === 'ADMIN'">{{ row.operatorName || row.operatorSub }}</span>
+            <el-tag v-else size="small" type="info">{{ row.actorType === 'CLIENT' ? '客户端' : row.actorType }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="clientIp" label="IP" width="130" />
+        <el-table-column label="结果" width="90">
+          <template #default="{ row }">
+            <el-tag :type="tagType(row.result)" size="small">{{ row.result === 'FAIL' ? '失败' : '成功' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="耗时" width="80">
+          <template #default="{ row }">{{ row.durationMs }}ms</template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
+    <el-dialog v-model="detailVisible" title="审计详情" width="720px">
+      <div v-if="detail">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="时间">{{ detail.createTime }}</el-descriptions-item>
+          <el-descriptions-item label="结果">
+            <el-tag :type="tagType(detail.result)" size="small">
+              {{ detail.result === 'FAIL' ? '失败' : '成功' }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="模块">
+            {{ detail.moduleLabel }}（{{ detail.module }}）
+          </el-descriptions-item>
+          <el-descriptions-item label="动作">{{ detail.actionLabel }}（{{ detail.action }}）</el-descriptions-item>
+          <el-descriptions-item label="操作人">
+            {{ detail.operatorName || '—' }}
+            <span class="sub">（{{ detail.actorType }} {{ detail.operatorSub }}）</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="来源">{{ detail.clientIp }}</el-descriptions-item>
+          <el-descriptions-item label="请求">{{ detail.requestMethod }} {{ detail.requestUri }}</el-descriptions-item>
+          <el-descriptions-item label="耗时">{{ detail.durationMs }} ms / HTTP {{ detail.httpStatus }}</el-descriptions-item>
+          <el-descriptions-item label="User-Agent" :span="2">{{ detail.userAgent || '—' }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.errorMessage" label="失败原因" :span="2">
+            {{ detail.errorMessage }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.queryString" label="查询串" :span="2">
+            {{ detail.queryString }}
+          </el-descriptions-item>
+        </el-descriptions>
+        <el-divider content-position="left">请求体（已脱敏）</el-divider>
+        <pre class="body">{{ detail.requestBody || '（无请求体 / 文件上传不记录正文）' }}</pre>
+      </div>
+      <template #footer>
+        <el-button @click="detailVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.page {
+  padding: 4px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.sub {
+  color: #909399;
+  font-size: 12px;
+}
+.body {
+  margin: 0;
+  padding: 10px;
+  background: #f5f7fa;
+  border-radius: 4px;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
+}
+</style>

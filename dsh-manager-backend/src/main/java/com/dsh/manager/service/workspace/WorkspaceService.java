@@ -1,14 +1,15 @@
 package com.dsh.manager.service.workspace;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.dsh.manager.domain.dto.WorkspaceRequest;
+import com.dsh.manager.domain.entity.ProfileAsset;
 import com.dsh.manager.domain.entity.Workspace;
 import com.dsh.manager.domain.entity.WorkspaceGrant;
-import com.dsh.manager.domain.vo.RoleVO;
+import com.dsh.manager.domain.entity.WorkspaceRole;
+import com.dsh.manager.domain.entity.WorkspaceRoleMember;
 import com.dsh.manager.domain.vo.UserVO;
 import com.dsh.manager.domain.vo.WorkspaceOptionsVO;
+import com.dsh.manager.domain.vo.WorkspaceRoleVO;
 import com.dsh.manager.domain.vo.WorkspaceVO;
 import com.dsh.manager.exception.AccessDeniedException;
 import com.dsh.manager.exception.BizException;
@@ -17,9 +18,13 @@ import com.dsh.manager.repository.RoleMapper;
 import com.dsh.manager.repository.UserMapper;
 import com.dsh.manager.repository.WorkspaceGrantMapper;
 import com.dsh.manager.repository.WorkspaceMapper;
+import com.dsh.manager.repository.WorkspaceRoleMapper;
+import com.dsh.manager.repository.WorkspaceRoleMemberMapper;
 import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.auth.OidcPrincipal;
 import com.dsh.manager.service.auth.Permission;
+import com.dsh.manager.service.asset.CapabilityCatalogLookup;
+import com.dsh.manager.service.asset.ProfileAssetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,9 +34,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -40,11 +47,14 @@ import java.util.stream.Collectors;
  * <p>读侧两路：客户端只读上架项，管控端读全部状态但按工作台授权过滤。
  * 授权存 {@code tbl_workspace_grant} 关系表，一条授权一行：
  * <ul>
- *   <li>客户端/管控端列表先用一次查询取出当前身份（sub + roles）命中的授权行，
- *       再按 workspace_id 分组判定，全程 2 次查询、无 N+1；</li>
+ *   <li>客户端/管控端列表先用一次查询取出当前身份命中的授权行，
+ *       再按 workspace_id 分组判定，全程常数次查询、无 N+1；</li>
  *   <li>写侧在同一事务里先删该工作台旧授权行、再按请求重建，避免整列覆盖的并发丢失。</li>
  * </ul>
- * 全局 {@code workspace:manage} 仍是可见可管全部工作台的超级权限。
+ *
+ * <p>授权主体三类：全局角色（token roles）、用户 stable sub、工作台本地角色成员。
+ * 本地角色只归属一个工作台，角色编码可跨工作台重复，因此成员解析结果按 workspace_id 分组，
+ * 绝不能跨工作台混用。全局 {@code workspace:manage} 仍是可见可管全部工作台的超级权限。
  *
  * <p>默认拒绝：工作台无任何授权行时，普通用户在客户端与管控端都看不到它。
  * 管理授权隐含使用授权；只有使用授权的用户在管控端只能查看。
@@ -59,67 +69,83 @@ public class WorkspaceService {
 
     private final WorkspaceMapper workspaceMapper;
     private final WorkspaceGrantMapper workspaceGrantMapper;
+    private final WorkspaceRoleMapper workspaceRoleMapper;
+    private final WorkspaceRoleMemberMapper workspaceRoleMemberMapper;
     private final AccessGuard accessGuard;
-    private final ObjectMapper objectMapper;
+    private final ProfileAssetService profileAssetService;
+    private final CapabilityCatalogLookup catalogLookup;
     private final RoleMapper roleMapper;
     private final UserMapper userMapper;
     private final WorkspaceIconService iconService;
 
     /** 客户端拉取（旧签名，单测与内部调用用）：仅上架项，按 sort_order 升序。 */
     public List<WorkspaceVO> listPublished() {
-        return selectPublished().stream().map(WorkspaceVO::from).collect(Collectors.toList());
+        return toVOs(selectPublished());
     }
 
     /** 客户端拉取：仅上架且当前用户有使用权限，按 sort_order 升序。 */
     public List<WorkspaceVO> listPublished(OidcPrincipal principal) {
         List<Workspace> published = selectPublished();
-        Map<Long, List<WorkspaceGrant>> grantsByWorkspace = loadGrantsForIdentity(published, principal);
-        return published.stream()
-                .filter(w -> WorkspaceAcl.canUse(principal, grantsByWorkspace.get(w.getId())))
-                .map(WorkspaceVO::from)
+        Map<Long, Set<String>> localRoles = loadWorkspaceRoleCodes(principal, workspaceIds(published));
+        Map<Long, List<WorkspaceGrant>> grantsByWorkspace = loadGrantsForIdentity(published, principal, localRoles);
+        List<Workspace> visible = published.stream()
+                .filter(w -> WorkspaceAcl.canUse(principal, grantsByWorkspace.get(w.getId()),
+                        localRoles.getOrDefault(w.getId(), Set.of())))
                 .collect(Collectors.toList());
+        return toVOs(visible);
     }
 
     /** 管控端列表（旧签名，保留既有单测语义）：全状态，要求全局管理权限。 */
     public List<WorkspaceVO> listAll() {
         accessGuard.requireConsole(Permission.WORKSPACE_MANAGE);
-        return selectAll().stream().map(WorkspaceVO::from).collect(Collectors.toList());
+        return toVOs(selectAll());
     }
 
-    /** 管控端列表：按工作台授权过滤，并回传 canManage / canUse 与 4 组授权供 UI 控制。 */
+    /** 管控端列表：按工作台授权过滤，并回传 canManage / canUse 与授权组供 UI 控制。 */
     public List<WorkspaceVO> listForConsole(OidcPrincipal principal) {
         requireConsole(principal);
         List<Workspace> all = selectAll();
+        Map<Long, Set<String>> localRoles = loadWorkspaceRoleCodes(principal, workspaceIds(all));
         // 一次查当前身份命中的授权行，按工作台分组（无 N+1）。
-        Map<Long, List<WorkspaceGrant>> visibleGrants = loadGrantsForIdentity(all, principal);
+        Map<Long, List<WorkspaceGrant>> visibleGrants = loadGrantsForIdentity(all, principal, localRoles);
         List<Workspace> visible = all.stream()
-                .filter(w -> WorkspaceAcl.canManage(principal, visibleGrants.get(w.getId()))
-                        || WorkspaceAcl.canUse(principal, visibleGrants.get(w.getId())))
+                .filter(w -> WorkspaceAcl.canManage(principal, visibleGrants.get(w.getId()),
+                        localRoles.getOrDefault(w.getId(), Set.of()))
+                        || WorkspaceAcl.canUse(principal, visibleGrants.get(w.getId()),
+                        localRoles.getOrDefault(w.getId(), Set.of())))
                 .collect(Collectors.toList());
         if (visible.isEmpty()) {
             return Collections.emptyList();
         }
-        // 可见工作台的全部授权行再查一次，用于 4 组编辑回显；仍是一次批量查询。
+        // 可见工作台的全部授权行再查一次，用于编辑回显；仍是一次批量查询。
         Map<Long, List<WorkspaceGrant>> allGrants = loadAllGrants(visible);
+        Map<Long, List<ProfileAsset>> assets = profileAssetService.grouped(
+                ProfileAsset.OWNER_WORKSPACE, workspaceIds(visible));
         return visible.stream().map(w -> {
             WorkspaceVO vo = WorkspaceVO.from(w);
+            vo.applyAssets(assets.get(w.getId()));
             List<WorkspaceGrant> grants = allGrants.getOrDefault(w.getId(), Collections.emptyList());
             vo.applyGrants(grants);
-            vo.setCanManage(WorkspaceAcl.canManage(principal, grants));
-            vo.setCanUse(WorkspaceAcl.canUse(principal, grants));
+            Set<String> codes = localRoles.getOrDefault(w.getId(), Set.of());
+            vo.setCanManage(WorkspaceAcl.canManage(principal, grants, codes));
+            vo.setCanUse(WorkspaceAcl.canUse(principal, grants, codes));
+            applyDefaultIcon(vo, w);
             return vo;
         }).collect(Collectors.toList());
     }
 
-    /** 授权编辑器候选：角色 + 用户。任何管控端登录用户都可读取。 */
+    /** 授权编辑器候选：当前工作台本地角色 + 全局用户。不传 workspaceId 时只返回用户。 */
     public WorkspaceOptionsVO options(OidcPrincipal principal) {
+        return options(principal, null);
+    }
+
+    public WorkspaceOptionsVO options(OidcPrincipal principal, Long workspaceId) {
         requireConsole(principal);
         WorkspaceOptionsVO options = new WorkspaceOptionsVO();
-        options.setRoles(roleMapper.listRoles().stream()
-                .map(RoleVO::getRoleCode)
-                .filter(StringUtils::hasText)
-                .distinct()
-                .collect(Collectors.toList()));
+        if (workspaceId != null) {
+            requireManageWorkspace(workspaceId, principal);
+            options.setRoles(listWorkspaceRoles(workspaceId));
+        }
         options.setUsers(userMapper.selectPage("", "", -1, 0, MAX_USER_OPTIONS).stream()
                 .map(u -> {
                     WorkspaceOptionsVO.UserOption option = new WorkspaceOptionsVO.UserOption();
@@ -131,6 +157,48 @@ public class WorkspaceService {
                 .filter(u -> StringUtils.hasText(u.getSub()))
                 .collect(Collectors.toList()));
         return options;
+    }
+
+    /** 当前工作台的本地角色视图（含成员），供角色面板与授权下拉共用。 */
+    public List<WorkspaceRoleVO> listWorkspaceRoles(Long workspaceId) {
+        List<WorkspaceRole> roles = workspaceRoleMapper.selectList(new QueryWrapper<WorkspaceRole>()
+                .eq("workspace_id", workspaceId)
+                .eq("scene_code", WorkspaceRole.SCENE_WORKSPACE)
+                .orderByAsc("role_code"));
+        if (roles.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<WorkspaceRoleMember>> membersByRole = workspaceRoleMemberMapper
+                .selectList(new QueryWrapper<WorkspaceRoleMember>().in("role_id",
+                        roles.stream().map(WorkspaceRole::getId).collect(Collectors.toList())))
+                .stream().collect(Collectors.groupingBy(WorkspaceRoleMember::getRoleId));
+        return roles.stream().map(role -> {
+            WorkspaceRoleVO vo = new WorkspaceRoleVO();
+            vo.setId(role.getId());
+            vo.setWorkspaceId(role.getWorkspaceId());
+            vo.setSceneCode(role.getSceneCode());
+            vo.setRoleCode(role.getRoleCode());
+            vo.setRoleName(role.getRoleName());
+            vo.setDescription(role.getDescription());
+            vo.setCreateTime(role.getCreateTime());
+            vo.setUpdateTime(role.getUpdateTime());
+            vo.setMemberSubs(membersByRole.getOrDefault(role.getId(), List.of()).stream()
+                    .map(WorkspaceRoleMember::getUserSub)
+                    .filter(StringUtils::hasText)
+                    .distinct()
+                    .collect(Collectors.toList()));
+            return vo;
+        }).collect(Collectors.toList());
+    }
+
+    /** 供角色服务复用：要求当前调用方对该工作台有管理权。 */
+    public void requireManageWorkspace(Long workspaceId, OidcPrincipal principal) {
+        requireConsole(principal);
+        Workspace workspace = workspaceMapper.selectById(workspaceId);
+        if (workspace == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "工作台不存在: " + workspaceId);
+        }
+        requireManage(workspace, principal);
     }
 
     /** 上传图标：返回 64x64 PNG 的 base64，由 save 接口落库。 */
@@ -156,8 +224,18 @@ public class WorkspaceService {
         return saveInternal(req, principal);
     }
 
-    private WorkspaceVO saveInternal(WorkspaceRequest req, OidcPrincipal principal) {
-        validate(req);
+    /** 版本区间归一化：空 / {@code *} 存 {@code *}；非法表达式按参数错误拒绝（配置阶段就暴露问题）。 */
+    private static String versionRangeOf(String raw) {
+        String text = raw == null ? "" : raw.trim();
+        try {
+            return com.dsh.manager.common.DshVersionRange.parse(text).toString();
+        } catch (RuntimeException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "dsh 版本区间不合法：" + text + "（" + e.getMessage() + "）");
+        }
+    }
+
+    private WorkspaceVO saveInternal(WorkspaceRequest req, OidcPrincipal principal) {        validate(req);
         Workspace existing = req.getId() == null ? null : workspaceMapper.selectById(req.getId());
         if (req.getId() != null && existing == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "工作台不存在: " + req.getId());
@@ -175,11 +253,11 @@ public class WorkspaceService {
         entity.setTitleEn(req.getTitleEn());
         entity.setDescZh(req.getDescZh() == null ? "" : req.getDescZh());
         entity.setDescEn(req.getDescEn() == null ? "" : req.getDescEn());
-        entity.setIconBase64(req.getIconBase64() == null ? "" : req.getIconBase64());
-        entity.setPluginIdsJson(serializeList(req.getPluginIds()));
-        entity.setSkillsJson(serializeList(req.getSkills()));
+        entity.setIconBase64(iconOf(req));
         entity.setSortOrder(req.getSortOrder() == null ? 0 : req.getSortOrder());
         entity.setStatus(req.getStatus() == null ? STATUS_PUBLISHED : req.getStatus());
+        // 版本区间：空 / * 统一存 *；非法表达式直接按参数错误拒绝，避免脏数据进库。
+        entity.setDshVersionRange(versionRangeOf(req.getDshVersionRange()));
         entity.setUpdateTime(LocalDateTime.now());
 
         QueryWrapper<Workspace> dup = new QueryWrapper<>();
@@ -193,18 +271,23 @@ public class WorkspaceService {
 
         if (req.getId() != null) {
             entity.setId(req.getId());
-            if (!StringUtils.hasText(entity.getWorkspaceCode())) {
-                entity.setWorkspaceCode(existing.getWorkspaceCode());
-            }
             workspaceMapper.updateById(entity);
         } else {
             entity.setCreateTime(LocalDateTime.now());
             workspaceMapper.insert(entity);
         }
+        // 本地角色必须在当前工作台内存在，避免伪造 principal_id 提权。
+        validateWorkspaceRoleCodes(entity.getId(), req.getManageWorkspaceRoles());
+        validateWorkspaceRoleCodes(entity.getId(), req.getUseWorkspaceRoles());
         // 授权行随工作台主体同事务重建：先删后插，避免并发整列覆盖。
         replaceGrants(entity.getId(), req);
+        // 引用行随工作台主体同事务重建：一能力一行，删旧插新（不改 JSON 整列）。
+        List<ProfileAsset> assets = buildAssets(entity.getId(), req.getPluginIds(), req.getSkills(), 0);
+        profileAssetService.replace(ProfileAsset.OWNER_WORKSPACE, entity.getId(), assets);
         WorkspaceVO vo = WorkspaceVO.from(entity);
+        vo.applyAssets(assets);
         vo.applyGrants(loadGrantsByWorkspaceId(entity.getId()));
+        applyDefaultIcon(vo, entity);
         return vo;
     }
 
@@ -215,7 +298,7 @@ public class WorkspaceService {
         deleteInternal(id, principal);
     }
 
-    /** 删除：必须有该工作台管理权；主体与授权行同事务删除。 */
+    /** 删除：必须有该工作台管理权；主体、授权行、本地角色与成员同事务删除。 */
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id, OidcPrincipal principal) {
         requireConsole(principal);
@@ -231,7 +314,15 @@ public class WorkspaceService {
             throw new BizException(ErrorCode.PARAM_INVALID, "工作台不存在: " + id);
         }
         requireManage(existing, principal);
+        profileAssetService.deleteByOwner(ProfileAsset.OWNER_WORKSPACE, id);
         workspaceGrantMapper.delete(grantQuery().eq("workspace_id", id));
+        List<WorkspaceRole> roles = workspaceRoleMapper.selectList(
+                new QueryWrapper<WorkspaceRole>().eq("workspace_id", id));
+        if (!roles.isEmpty()) {
+            List<Long> roleIds = roles.stream().map(WorkspaceRole::getId).collect(Collectors.toList());
+            workspaceRoleMemberMapper.delete(new QueryWrapper<WorkspaceRoleMember>().in("role_id", roleIds));
+            workspaceRoleMapper.delete(new QueryWrapper<WorkspaceRole>().eq("workspace_id", id));
+        }
         workspaceMapper.deleteById(id);
     }
 
@@ -248,14 +339,95 @@ public class WorkspaceService {
         return workspaceMapper.selectList(qw);
     }
 
+    private static List<Long> workspaceIds(Collection<Workspace> workspaces) {
+        if (workspaces == null || workspaces.isEmpty()) {
+            return List.of();
+        }
+        return workspaces.stream().map(Workspace::getId).filter(java.util.Objects::nonNull).distinct()
+                .collect(Collectors.toList());
+    }
+
+    /** 列表统一出口：一次批量查询取全部工作台的引用行，再回填插件/技能数组（无 N+1）。 */
+    private List<WorkspaceVO> toVOs(List<Workspace> workspaces) {
+        if (workspaces == null || workspaces.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<Long, List<ProfileAsset>> assets = profileAssetService.grouped(
+                ProfileAsset.OWNER_WORKSPACE, workspaceIds(workspaces));
+        return workspaces.stream().map(w -> {
+            WorkspaceVO vo = WorkspaceVO.from(w);
+            vo.applyAssets(assets.get(w.getId()));
+            applyDefaultIcon(vo, w);
+            return vo;
+        }).collect(Collectors.toList());
+    }
+
     /**
-     * 一次查询取出当前身份（stable sub 或其任一角色）命中的授权行，按 workspace_id 分组。
+     * 读出兜底：图标为空（历史行、直接改库、导入的行）也一定回一个「标题首字」默认图标。
      *
-     * <p>客户端与管控端列表共用：查询条件用 OR 拼 sub / roles 两组，命中 idx_lookup，
-     * 不随工作台数量放大查询次数。全局管理员无授权行也照常返回（判定由 WorkspaceAcl 兜底）。
+     * <p>只影响响应，不写库：写入路径 {@code iconOf} 负责把默认图标落库，
+     * 这里保证任何存量数据都不会给客户端吐出空图标。
+     */
+    private void applyDefaultIcon(WorkspaceVO vo, Workspace workspace) {
+        if (vo == null || workspace == null || StringUtils.hasText(vo.getIconBase64())) {
+            return;
+        }
+        vo.setIconBase64(iconService.defaultIcon(iconLabel(workspace.getTitleZh(), workspace.getWorkspaceCode())));
+    }
+
+    /**
+     * 按工作台分组解析当前用户持有的工作台本地角色编码。
+     *
+     * <p>角色编码可跨工作台重复，必须按 workspace_id 分组返回，不能拍平成全局集合。
+     * 两次批量查询：先按 user_sub 取成员行，再按 role_id + workspace_id 取角色定义。
+     */
+    private Map<Long, Set<String>> loadWorkspaceRoleCodes(OidcPrincipal principal, Collection<Long> workspaceIds) {
+        if (principal == null || !StringUtils.hasText(principal.stableId())
+                || workspaceIds == null || workspaceIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<WorkspaceRoleMember> members = workspaceRoleMemberMapper.selectList(
+                new QueryWrapper<WorkspaceRoleMember>().eq("user_sub", principal.stableId()));
+        if (members == null || members.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> roleIds = members.stream().map(WorkspaceRoleMember::getRoleId)
+                .filter(java.util.Objects::nonNull).distinct().collect(Collectors.toList());
+        if (roleIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<WorkspaceRole> roles = workspaceRoleMapper.selectList(new QueryWrapper<WorkspaceRole>()
+                .in("id", roleIds)
+                .eq("scene_code", WorkspaceRole.SCENE_WORKSPACE)
+                .in("workspace_id", workspaceIds));
+        if (roles == null || roles.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return roles.stream().collect(Collectors.groupingBy(
+                WorkspaceRole::getWorkspaceId,
+                Collectors.mapping(WorkspaceRole::getRoleCode, Collectors.toSet())));
+    }
+
+    private static Set<String> flattenCodes(Map<Long, Set<String>> codesByWorkspace) {
+        if (codesByWorkspace == null || codesByWorkspace.isEmpty()) {
+            return Set.of();
+        }
+        return codesByWorkspace.values().stream().flatMap(Collection::stream)
+                .filter(StringUtils::hasText).collect(Collectors.toSet());
+    }
+
+    /**
+     * 一次查询取出当前身份（stable sub / 全局角色 / 工作台本地角色）命中的授权行，按工作台分组。
      */
     private Map<Long, List<WorkspaceGrant>> loadGrantsForIdentity(List<Workspace> workspaces,
-                                                                   OidcPrincipal principal) {
+                                                                  OidcPrincipal principal,
+                                                                  Map<Long, Set<String>> localRoles) {
+        return loadGrantsForIdentity(workspaces, principal, flattenCodes(localRoles));
+    }
+
+    private Map<Long, List<WorkspaceGrant>> loadGrantsForIdentity(List<Workspace> workspaces,
+                                                                  OidcPrincipal principal,
+                                                                  Set<String> localRoleCodes) {
         if (workspaces.isEmpty()) {
             return Collections.emptyMap();
         }
@@ -266,11 +438,11 @@ public class WorkspaceService {
         List<String> roles = principal.roles();
         boolean hasSub = StringUtils.hasText(sub);
         boolean hasRoles = roles != null && !roles.isEmpty();
-        if (!hasSub && !hasRoles) {
+        boolean hasLocal = localRoleCodes != null && !localRoleCodes.isEmpty();
+        if (!hasSub && !hasRoles && !hasLocal) {
             return Collections.emptyMap();
         }
-        QueryWrapper<WorkspaceGrant> qw = grantQuery().in("workspace_id",
-                workspaces.stream().map(Workspace::getId).collect(Collectors.toList()));
+        QueryWrapper<WorkspaceGrant> qw = grantQuery().in("workspace_id", workspaceIds(workspaces));
         qw.and(w -> {
             if (hasSub) {
                 w.eq("principal_type", WorkspaceGrant.TYPE_USER).eq("principal_id", sub);
@@ -280,6 +452,12 @@ public class WorkspaceService {
                     w.or();
                 }
                 w.eq("principal_type", WorkspaceGrant.TYPE_ROLE).in("principal_id", roles);
+            }
+            if (hasLocal) {
+                if (hasSub || hasRoles) {
+                    w.or();
+                }
+                w.eq("principal_type", WorkspaceGrant.TYPE_WORKSPACE_ROLE).in("principal_id", localRoleCodes);
             }
         });
         return groupByWorkspace(workspaceGrantMapper.selectList(qw));
@@ -300,8 +478,7 @@ public class WorkspaceService {
         if (workspaces.isEmpty()) {
             return Collections.emptyMap();
         }
-        QueryWrapper<WorkspaceGrant> qw = grantQuery().in("workspace_id",
-                workspaces.stream().map(Workspace::getId).collect(Collectors.toList()));
+        QueryWrapper<WorkspaceGrant> qw = grantQuery().in("workspace_id", workspaceIds(workspaces));
         return groupByWorkspace(workspaceGrantMapper.selectList(qw));
     }
 
@@ -318,12 +495,16 @@ public class WorkspaceService {
         return new QueryWrapper<>();
     }
 
-    /** 删除旧授权行后按请求重建 4 组授权（去重、去空白）。 */
+    /** 删除旧授权行后按请求重建 6 组授权（去重、去空白）。 */
     private void replaceGrants(Long workspaceId, WorkspaceRequest req) {
         workspaceGrantMapper.delete(grantQuery().eq("workspace_id", workspaceId));
         LocalDateTime now = LocalDateTime.now();
         addGrants(workspaceId, WorkspaceGrant.TYPE_ROLE, WorkspaceGrant.PERM_MANAGE, req.getManageRoles(), now);
         addGrants(workspaceId, WorkspaceGrant.TYPE_ROLE, WorkspaceGrant.PERM_USE, req.getUseRoles(), now);
+        addGrants(workspaceId, WorkspaceGrant.TYPE_WORKSPACE_ROLE, WorkspaceGrant.PERM_MANAGE,
+                req.getManageWorkspaceRoles(), now);
+        addGrants(workspaceId, WorkspaceGrant.TYPE_WORKSPACE_ROLE, WorkspaceGrant.PERM_USE,
+                req.getUseWorkspaceRoles(), now);
         addGrants(workspaceId, WorkspaceGrant.TYPE_USER, WorkspaceGrant.PERM_MANAGE, req.getManageUsers(), now);
         addGrants(workspaceId, WorkspaceGrant.TYPE_USER, WorkspaceGrant.PERM_USE, req.getUseUsers(), now);
     }
@@ -348,6 +529,24 @@ public class WorkspaceService {
                 });
     }
 
+    private void validateWorkspaceRoleCodes(Long workspaceId, List<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return;
+        }
+        List<String> clean = codes.stream().filter(StringUtils::hasText).map(String::trim).distinct()
+                .collect(Collectors.toList());
+        if (clean.isEmpty()) {
+            return;
+        }
+        long count = workspaceRoleMapper.selectCount(new QueryWrapper<WorkspaceRole>()
+                .eq("workspace_id", workspaceId)
+                .eq("scene_code", WorkspaceRole.SCENE_WORKSPACE)
+                .in("role_code", clean));
+        if (count != clean.size()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "工作台角色不存在或不属于当前工作台：" + clean);
+        }
+    }
+
     /** 旧签名调用点已由 accessGuard.requireConsole 校验；单测 mock 返回 null 时补一个管理员身份。 */
     private OidcPrincipal legacyPrincipal(OidcPrincipal principal) {
         if (principal != null) {
@@ -370,6 +569,8 @@ public class WorkspaceService {
         }
         String sub = principal == null ? "" : principal.stableId();
         List<String> roles = principal == null ? List.of() : principal.roles();
+        Map<Long, Set<String>> localRoles = loadWorkspaceRoleCodes(principal, List.of(workspace.getId()));
+        Set<String> localCodes = localRoles.getOrDefault(workspace.getId(), Set.of());
         QueryWrapper<WorkspaceGrant> qw = grantQuery().eq("workspace_id", workspace.getId()).and(w -> {
             if (StringUtils.hasText(sub)) {
                 w.eq("principal_type", WorkspaceGrant.TYPE_USER).eq("principal_id", sub);
@@ -380,9 +581,15 @@ public class WorkspaceService {
                 }
                 w.eq("principal_type", WorkspaceGrant.TYPE_ROLE).in("principal_id", roles);
             }
+            if (!localCodes.isEmpty()) {
+                if (StringUtils.hasText(sub) || (roles != null && !roles.isEmpty())) {
+                    w.or();
+                }
+                w.eq("principal_type", WorkspaceGrant.TYPE_WORKSPACE_ROLE).in("principal_id", localCodes);
+            }
         });
         List<WorkspaceGrant> grants = workspaceGrantMapper.selectList(qw);
-        if (!WorkspaceAcl.canManage(principal, grants)) {
+        if (!WorkspaceAcl.canManage(principal, grants, localCodes)) {
             throw new AccessDeniedException("没有该工作台的管理权限");
         }
     }
@@ -394,7 +601,7 @@ public class WorkspaceService {
                 || principal.hasPermission(Permission.ROLE_LIST)) {
             return true;
         }
-        // 只需判断是否存在任一「命中当前身份的管理授权行」，一次查询、命中即返回。
+        // 全局角色 / 用户授权：一次查询、命中即返回。
         String sub = principal.stableId();
         List<String> roles = principal.roles();
         QueryWrapper<WorkspaceGrant> qw = grantQuery().eq("permission", WorkspaceGrant.PERM_MANAGE).and(w -> {
@@ -408,7 +615,45 @@ public class WorkspaceService {
                 w.eq("principal_type", WorkspaceGrant.TYPE_ROLE).in("principal_id", roles);
             }
         });
-        return workspaceGrantMapper.selectCount(qw) > 0;
+        if (workspaceGrantMapper.selectCount(qw) > 0) {
+            return true;
+        }
+        return hasWorkspaceRoleManageGrant(principal);
+    }
+
+    /** 工作台本地角色管理授权：按 (workspace_id, role_code) 精确配对，避免同名角色跨工作台误命中。 */
+    private boolean hasWorkspaceRoleManageGrant(OidcPrincipal principal) {
+        if (principal == null || !StringUtils.hasText(principal.stableId())) {
+            return false;
+        }
+        List<WorkspaceRoleMember> members = workspaceRoleMemberMapper.selectList(
+                new QueryWrapper<WorkspaceRoleMember>().eq("user_sub", principal.stableId()));
+        if (members == null || members.isEmpty()) {
+            return false;
+        }
+        List<Long> roleIds = members.stream().map(WorkspaceRoleMember::getRoleId)
+                .filter(java.util.Objects::nonNull).distinct().collect(Collectors.toList());
+        if (roleIds.isEmpty()) {
+            return false;
+        }
+        List<WorkspaceRole> roles = workspaceRoleMapper.selectList(new QueryWrapper<WorkspaceRole>()
+                .in("id", roleIds).eq("scene_code", WorkspaceRole.SCENE_WORKSPACE));
+        if (roles == null || roles.isEmpty()) {
+            return false;
+        }
+        Map<Long, Set<String>> codesByWorkspace = roles.stream().collect(Collectors.groupingBy(
+                WorkspaceRole::getWorkspaceId,
+                Collectors.mapping(WorkspaceRole::getRoleCode, Collectors.toSet())));
+        List<WorkspaceGrant> grants = workspaceGrantMapper.selectList(grantQuery()
+                .eq("permission", WorkspaceGrant.PERM_MANAGE)
+                .eq("principal_type", WorkspaceGrant.TYPE_WORKSPACE_ROLE)
+                .in("workspace_id", codesByWorkspace.keySet())
+                .in("principal_id", flattenCodes(codesByWorkspace)));
+        if (grants == null || grants.isEmpty()) {
+            return false;
+        }
+        return grants.stream().anyMatch(g ->
+                codesByWorkspace.getOrDefault(g.getWorkspaceId(), Set.of()).contains(g.getPrincipalId()));
     }
 
     /** 新建工作台时，若请求把创建者本人列为管理角色/用户，也允许提交。 */
@@ -431,19 +676,50 @@ public class WorkspaceService {
         }
     }
 
-    private String serializeList(List<String> values) {
+    /** 把请求里的插件/技能清单转成待落库的引用行（目录里能对上能力码的记 PICKED）。 */    private List<ProfileAsset> buildAssets(Long workspaceId, List<String> pluginIds, List<String> skills,
+                                          int startOrder) {
+        List<ProfileAsset> assets = new ArrayList<>();
+        List<String> plugins = cleanList(pluginIds);
+        Map<String, String> pluginCodes = catalogLookup.pluginCapCodesByEntryIds(plugins);
+        int order = startOrder;
+        for (String plugin : plugins) {
+            String capCode = pluginCodes.getOrDefault(plugin, "");
+            assets.add(ProfileAsset.of(ProfileAsset.OWNER_WORKSPACE, workspaceId, ProfileAsset.CAP_PLUGIN, plugin,
+                    capCode, plugin,
+                    capCode.isEmpty() ? ProfileAsset.SOURCE_MANUAL : ProfileAsset.SOURCE_PICKED, order++));
+        }
+        List<String> skillList = cleanList(skills);
+        Map<String, String> skillCodes = catalogLookup.skillCapCodesByEntryIds(skillList);
+        for (String skill : skillList) {
+            String capCode = skillCodes.getOrDefault(skill, "");
+            assets.add(ProfileAsset.of(ProfileAsset.OWNER_WORKSPACE, workspaceId, ProfileAsset.CAP_SKILL, skill,
+                    capCode, skill,
+                    capCode.isEmpty() ? ProfileAsset.SOURCE_MANUAL : ProfileAsset.SOURCE_PICKED, order++));
+        }
+        return assets;
+    }
+
+    private static List<String> cleanList(List<String> values) {
         if (values == null) {
-            return "[]";
+            return List.of();
         }
-        List<String> clean = values.stream()
-                .filter(StringUtils::hasText)
-                .map(String::trim)
-                .distinct()
+        return values.stream().filter(StringUtils::hasText).map(String::trim).distinct()
                 .collect(Collectors.toList());
-        try {
-            return objectMapper.writeValueAsString(clean);
-        } catch (JsonProcessingException e) {
-            throw new BizException(ErrorCode.INTERNAL_ERROR, "序列化列表失败");
+    }
+
+    /**
+     * 图标：请求里带了 base64 就原样保留（编辑时前端会回传已有图标）；
+     * 留空时按名称首字生成默认图标——所以「清除」等价于回到默认图标，而不是没有图标。
+     */
+    private String iconOf(WorkspaceRequest req) {
+        if (StringUtils.hasText(req.getIconBase64())) {
+            return req.getIconBase64();
         }
+        return iconService.defaultIcon(iconLabel(req.getTitleZh(), req.getWorkspaceCode()));
+    }
+
+    /** 默认图标的取字口径：中文标题优先，没有标题时用工作台码。 */
+    private static String iconLabel(String titleZh, String workspaceCode) {
+        return StringUtils.hasText(titleZh) ? titleZh : workspaceCode;
     }
 }

@@ -24,6 +24,13 @@ services:
     command:
       - "--default-authentication-plugin=mysql_native_password"
       - "--character-set-server=utf8mb4"
+      # 关键：忽略客户端握手时上报的字符集，所有会话一律按服务端 utf8mb4 处理。
+      # mysql:5.7 自带 CLI 默认 latin1（= Windows-1252），裸跑
+      # `docker exec -i mysql5 mysql ... < xxx.sql` 会把 UTF-8 脚本按 cp1252 解码，
+      # 造成中文二次编码（界面/注释乱码）。开了这个参数后 CLI 会话也是 utf8mb4，
+      # 从根上避免。不用挂 client.cnf：Windows 下 bind mount 是 0777，
+      # MySQL 会以 world-writable 为由忽略该配置文件。
+      - "--skip-character-set-client-handshake"
       - "--collation-server=utf8mb4_general_ci"
       - "--default-time-zone=+08:00"
       - "--explicit_defaults_for_timestamp=1"
