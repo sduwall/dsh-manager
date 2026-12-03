@@ -43,19 +43,22 @@ public class SystemStatusService {
     private final CentrifugoService centrifugoService;
     private final AuditService auditService;
     private final AsyncAuditWriter auditWriter;
+    private final DependencyProbeService dependencyProbe;
 
     public SystemStatusService(DataSource dataSource,
                                ObjectProvider<StringRedisTemplate> redisProvider,
                                CentrifugoProperties centrifugoProperties,
                                CentrifugoService centrifugoService,
                                AuditService auditService,
-                               AsyncAuditWriter auditWriter) {
+                               AsyncAuditWriter auditWriter,
+                               DependencyProbeService dependencyProbe) {
         this.dataSource = dataSource;
         this.redisProvider = redisProvider;
         this.centrifugoProperties = centrifugoProperties;
         this.centrifugoService = centrifugoService;
         this.auditService = auditService;
         this.auditWriter = auditWriter;
+        this.dependencyProbe = dependencyProbe;
     }
 
     public SystemStatusVO snapshot() {
@@ -72,6 +75,11 @@ public class SystemStatusService {
         checkRedis(vo);
         checkCentrifugo(vo);
         checkDisk(vo);
+
+        // 多节点部署：MySQL 主从 / Redis Cluster 的其他节点由配置清单驱动逐节点探测，
+        // 只配了入口的旧部署不会多出检查项。
+        vo.getChecks().addAll(dependencyProbe.probeDatabaseNodes());
+        vo.getChecks().addAll(dependencyProbe.probeRedisNodes());
 
         vo.setAuditQueueBacklog(auditWriter.backlog());
         try {
@@ -101,12 +109,12 @@ public class SystemStatusService {
             }
             String detail = "连接正常" + (vo.getDbPoolMax() == null ? ""
                     : "；连接池 " + vo.getDbPoolActive() + "/" + vo.getDbPoolMax());
-            vo.getChecks().add(new SystemStatusVO.Check("数据库", "OK", detail, cost));
+            vo.getChecks().add(new SystemStatusVO.Check("数据库（本实例入口）", "OK", detail, cost));
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
             vo.setDbOk(false);
             vo.setDbLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("数据库", "DOWN", e.getMessage(), cost));
+            vo.getChecks().add(new SystemStatusVO.Check("数据库（本实例入口）", "DOWN", e.getMessage(), cost));
         }
     }
 
@@ -115,7 +123,7 @@ public class SystemStatusService {
         boolean configured = template != null;
         vo.setRedisConfigured(configured);
         if (!configured) {
-            vo.getChecks().add(new SystemStatusVO.Check("Redis", "SKIP", "未启用 Redis（可选依赖）", null));
+            vo.getChecks().add(new SystemStatusVO.Check("Redis（本实例入口）", "SKIP", "未启用 Redis（可选依赖）", null));
             return;
         }
         long start = System.currentTimeMillis();
@@ -124,12 +132,12 @@ public class SystemStatusService {
             long cost = System.currentTimeMillis() - start;
             vo.setRedisOk(true);
             vo.setRedisLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("Redis", "OK", "PING → " + pong, cost));
+            vo.getChecks().add(new SystemStatusVO.Check("Redis（本实例入口）", "OK", "PING → " + pong, cost));
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
             vo.setRedisOk(false);
             vo.setRedisLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("Redis", "DOWN", e.getMessage(), cost));
+            vo.getChecks().add(new SystemStatusVO.Check("Redis（本实例入口）", "DOWN", e.getMessage(), cost));
         }
     }
 
@@ -172,3 +180,4 @@ public class SystemStatusService {
         }
     }
 }
+

@@ -227,7 +227,9 @@ onUnmounted(() => {
                 <span>连接池</span>
                 <strong>{{ detail.dbPoolActive }} 活跃 / {{ detail.dbPoolIdle }} 空闲 / {{ detail.dbPoolMax }} 上限</strong>
               </div>
-              <div class="hint small">仅代表该实例配置的库入口，集群其他节点不在此列</div>
+              <div class="hint small">
+                仅代表该实例连的库入口；按节点看依赖需在后端配置 dsh.monitor.dependencies.db-nodes / redis-nodes
+              </div>
             </el-card>
 
             <el-card shadow="never" class="card">
