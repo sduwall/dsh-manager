@@ -82,6 +82,39 @@ export function deleteNotice(id: number): Promise<void> {
   return post<void>(`/v1/notice/delete/${id}`)
 }
 
+/** 已读的管控端账号（人）。 */
+export interface NoticeConsoleReader {
+  reader: string
+  username?: string
+  displayName?: string
+  readTime?: string
+}
+
+/** 已读的桌面客户端（台），尽量带上使用该设备的账号与部门。 */
+export interface NoticeClientReader {
+  reader: string
+  readTime?: string
+  userName?: string
+  department?: string
+  ip?: string
+  dshStatus?: string
+  lastHeartbeatTime?: string
+}
+
+export interface NoticeReaders {
+  noticeId: number
+  title: string
+  consoleTotal: number
+  clientTotal: number
+  consoleReaders: NoticeConsoleReader[]
+  clientReaders: NoticeClientReader[]
+}
+
+/** 已读明细：点列表里的「3 人 / 5 台」时加载。 */
+export function getNoticeReaders(id: number): Promise<NoticeReaders> {
+  return get<NoticeReaders>(`/v1/notice/${id}/readers`)
+}
+
 /** 通知类目中文名（后端已给 categoryLabel，这里只兜底旧数据）。 */
 export const NOTICE_CATEGORY_LABELS: Record<string, string> = {
   SYSTEM: '系统公告',

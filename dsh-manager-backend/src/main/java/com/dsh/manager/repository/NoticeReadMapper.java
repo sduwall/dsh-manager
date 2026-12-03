@@ -44,4 +44,41 @@ public interface NoticeReadMapper {
                     @Param("readerType") String readerType,
                     @Param("sub") String sub,
                     @Param("clientId") String clientId);
+
+    /** 管控端读者明细：按账号去重，左连用户表补显示名（账号被删也能看出 sub）。 */
+    @Select("""
+            SELECT r.`reader` AS reader, r.`read_time` AS readTime,
+                   u.`username` AS username, u.`display_name` AS displayName
+            FROM `tbl_notice_read` r
+            LEFT JOIN `tbl_oidc_user` u ON u.`sub` = r.`reader`
+            WHERE r.`notice_id` = #{noticeId} AND r.`reader_type` = 'CONSOLE'
+            ORDER BY r.`read_time` DESC
+            """)
+    List<java.util.Map<String, Object>> listConsoleReaders(@Param("noticeId") Long noticeId);
+
+    /**
+     * 客户端读者明细：一条设备一行，左连该设备最近一次会话上报，补「是谁在用」。
+     *
+     * <p>同一 clientId 可能有多条会话记录（多次登录），只取 report_time 最新的一条，
+     * 否则一台机器会被展开成多行，看着像多台设备读过。
+     */
+    @Select("""
+            SELECT r.`reader` AS reader, r.`read_time` AS readTime,
+                   s.`user_name` AS userName, s.`department` AS department, s.`user_ip` AS ip,
+                   s.`dsh_status` AS dshStatus, s.`last_heartbeat_time` AS lastHeartbeatTime
+            FROM `tbl_notice_read` r
+            LEFT JOIN (
+                SELECT s1.`client_id`, s1.`user_name`, s1.`department`, s1.`user_ip`,
+                       s1.`dsh_status`, s1.`last_heartbeat_time`
+                FROM `tbl_client_session_report` s1
+                JOIN (
+                    SELECT `client_id`, MAX(`report_time`) AS mt
+                    FROM `tbl_client_session_report`
+                    GROUP BY `client_id`
+                ) latest ON latest.`client_id` = s1.`client_id` AND latest.mt = s1.`report_time`
+            ) s ON s.`client_id` = r.`reader`
+            WHERE r.`notice_id` = #{noticeId} AND r.`reader_type` = 'CLIENT'
+            ORDER BY r.`read_time` DESC
+            """)
+    List<java.util.Map<String, Object>> listClientReaders(@Param("noticeId") Long noticeId);
 }

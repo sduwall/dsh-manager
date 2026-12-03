@@ -11,10 +11,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createNotice,
   deleteNotice,
+  getNoticeReaders,
   listNotices,
   NOTICE_CATEGORY_LABELS,
   type NoticeCreatePayload,
   type NoticeItem,
+  type NoticeReaders,
 } from '@/api/notice'
 
 const loading = ref(false)
@@ -46,6 +48,27 @@ const form = reactive<NoticeCreatePayload>({
 
 function levelTag(level: string) {
   return level === 'SUCCESS' ? 'success' : level === 'WARN' ? 'warning' : level === 'ERROR' ? 'danger' : 'info'
+}
+
+/* ---------- 已读明细：谁读过 ---------- */
+
+const readersVisible = ref(false)
+const readersLoading = ref(false)
+const readers = ref<NoticeReaders | null>(null)
+const readersNotice = ref<NoticeItem | null>(null)
+
+async function openReaders(row: NoticeItem) {
+  readersNotice.value = row
+  readersVisible.value = true
+  readersLoading.value = true
+  readers.value = null
+  try {
+    readers.value = await getNoticeReaders(row.id)
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    readersLoading.value = false
+  }
 }
 
 async function load() {
@@ -170,8 +193,8 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="已读" width="110">
           <template #default="{ row }">
-            <el-tooltip content="管控端按账号去重（人），客户端按 clientId 去重（台）" placement="top">
-              <span>
+            <el-tooltip content="点击查看具体哪些人 / 哪些设备读过" placement="top">
+              <span class="read-cell" @click="openReaders(row)">
                 <span class="read-console">{{ row.readCountConsole ?? 0 }} 人</span>
                 <span class="hint"> / </span>
                 <span class="read-client">{{ row.readCountClient ?? 0 }} 台</span>
@@ -261,6 +284,76 @@ onMounted(load)
         <el-button type="primary" :loading="saving" @click="submit">发布</el-button>
       </template>
     </el-dialog>
+
+    <!-- 已读明细：管控端看账号，客户端看设备及其使用者 -->
+    <el-dialog
+      v-model="readersVisible"
+      :title="readersNotice ? `已读明细 · ${readersNotice.title}` : '已读明细'"
+      width="820px"
+      top="8vh"
+      append-to-body
+    >
+      <div v-loading="readersLoading">
+        <div v-if="readers" class="hint" style="margin-bottom: 12px">
+          管控端 {{ readers.consoleTotal }} 个账号读过（按账号去重），
+          客户端 {{ readers.clientTotal }} 台设备读过（按 clientId 去重）
+        </div>
+
+        <el-tabs v-if="readers" model-value="console">
+          <el-tab-pane :label="`管控端 · ${readers.consoleTotal} 人`" name="console">
+            <el-table :data="readers.consoleReaders" border stripe size="small" max-height="360">
+              <el-table-column label="账号" min-width="160">
+                <template #default="{ row }">
+                  <div>{{ row.username || '—' }}</div>
+                  <div class="mono hint small">{{ row.reader }}</div>
+                </template>
+              </el-table-column>
+              <el-table-column label="显示名" min-width="120">
+                <template #default="{ row }">{{ row.displayName || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="阅读时间" width="180">
+                <template #default="{ row }">{{ row.readTime || '—' }}</template>
+              </el-table-column>
+            </el-table>
+            <div v-if="!readers.consoleReaders.length" class="hint small" style="margin-top: 8px">
+              还没有管控端账号读过
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="`客户端 · ${readers.clientTotal} 台`" name="client">
+            <el-table :data="readers.clientReaders" border stripe size="small" max-height="360">
+              <el-table-column label="设备（clientId）" min-width="190">
+                <template #default="{ row }">
+                  <span class="mono">{{ row.reader }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="使用账号" width="140">
+                <template #default="{ row }">{{ row.userName || '未上报' }}</template>
+              </el-table-column>
+              <el-table-column label="部门" width="130">
+                <template #default="{ row }">{{ row.department || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="IP" width="130">
+                <template #default="{ row }">{{ row.ip || '—' }}</template>
+              </el-table-column>
+              <el-table-column label="在线" width="90">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="row.dshStatus === 'ONLINE' ? 'success' : 'info'">
+                    {{ row.dshStatus === 'ONLINE' ? '在线' : '离线' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="阅读时间" width="180">
+                <template #default="{ row }">{{ row.readTime || '—' }}</template>
+              </el-table-column>
+            </el-table>
+            <div v-if="!readers.clientReaders.length" class="hint small" style="margin-top: 8px">
+              还没有客户端读过；客户端在通知中心点开该条即回写已读
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -296,10 +389,14 @@ onMounted(load)
   font-size: 12px;
 }
 /* 「已读」列：人与台分开显示，避免 0 后面看不出是哪个端 */
+.read-cell {
+  cursor: pointer;
+  color: #409eff;
+}
 .read-console {
-  color: #303133;
+  color: #409eff;
 }
 .read-client {
-  color: #606266;
+  color: #409eff;
 }
 </style>

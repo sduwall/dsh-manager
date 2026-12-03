@@ -5,6 +5,7 @@ import com.dsh.manager.domain.dto.NoticeCreateRequest;
 import com.dsh.manager.domain.dto.NoticeQueryCondition;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.entity.Notice;
+import com.dsh.manager.domain.vo.NoticeReadersVO;
 import com.dsh.manager.domain.vo.NoticeVO;
 import com.dsh.manager.exception.BizException;
 import com.dsh.manager.exception.ErrorCode;
@@ -202,6 +203,45 @@ public class NoticeService {
         return readMapper.markAllRead(reader, readerType, sub, clientId);
     }
 
+    /**
+     * 已读明细：哪些账号、哪些设备读过，什么时候读的。
+     *
+     * <p>客户端读者会再关联该设备最近一次会话上报，补上使用者、部门与在线状态，
+     * 否则运营只能看到一串 clientId，等于没看到「谁读过」。
+     */
+    public NoticeReadersVO readers(Long noticeId) {
+        Notice n = noticeId == null ? null : noticeMapper.selectById(noticeId);
+        if (n == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "通知不存在：" + noticeId);
+        }
+        NoticeReadersVO vo = new NoticeReadersVO();
+        vo.setNoticeId(noticeId);
+        vo.setTitle(n.getTitle());
+
+        for (Map<String, Object> row : readMapper.listConsoleReaders(noticeId)) {
+            NoticeReadersVO.ConsoleReader reader = new NoticeReadersVO.ConsoleReader();
+            reader.setReader(text(row.get("reader")));
+            reader.setUsername(text(row.get("username")));
+            reader.setDisplayName(text(row.get("displayName")));
+            reader.setReadTime(toTime(row.get("readTime")));
+            vo.getConsoleReaders().add(reader);
+        }
+        for (Map<String, Object> row : readMapper.listClientReaders(noticeId)) {
+            NoticeReadersVO.ClientReader reader = new NoticeReadersVO.ClientReader();
+            reader.setReader(text(row.get("reader")));
+            reader.setReadTime(toTime(row.get("readTime")));
+            reader.setUserName(text(row.get("userName")));
+            reader.setDepartment(text(row.get("department")));
+            reader.setIp(text(row.get("ip")));
+            reader.setDshStatus(text(row.get("dshStatus")));
+            reader.setLastHeartbeatTime(toTime(row.get("lastHeartbeatTime")));
+            vo.getClientReaders().add(reader);
+        }
+        vo.setConsoleTotal(vo.getConsoleReaders().size());
+        vo.setClientTotal(vo.getClientReaders().size());
+        return vo;
+    }
+
     // ===== 业务侧调用的通知方法（失败只告警） =====
 
     /** 通知某个管控端用户（sub）。 */
@@ -298,6 +338,21 @@ public class NoticeService {
 
     private static long toLong(Object value) {
         return value instanceof Number n ? n.longValue() : 0L;
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    /** 明细查询走 Map 结果集，JDBC 驱动可能给 Timestamp 也可能给 LocalDateTime，两种都收。 */
+    private static LocalDateTime toTime(Object value) {
+        if (value instanceof LocalDateTime time) {
+            return time;
+        }
+        if (value instanceof java.sql.Timestamp ts) {
+            return ts.toLocalDateTime();
+        }
+        return null;
     }
 
     /**

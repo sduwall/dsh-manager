@@ -2,6 +2,7 @@ package com.dsh.manager.service.notice;
 
 import com.dsh.manager.domain.dto.NoticeQueryCondition;
 import com.dsh.manager.domain.entity.Notice;
+import com.dsh.manager.domain.vo.NoticeReadersVO;
 import com.dsh.manager.domain.vo.NoticeVO;
 import com.dsh.manager.repository.NoticeMapper;
 import com.dsh.manager.repository.NoticeReadMapper;
@@ -52,5 +53,37 @@ class NoticeServiceReadCountTest {
         assertEquals(3L, vo.getReadCountConsole(), "管控端按账号去重，单位是人");
         assertEquals(5L, vo.getReadCountClient(), "客户端按 clientId 去重，单位是台");
         assertEquals(8L, vo.getReadCount(), "总数只是两者之和，不能拿它当人数");
+    }
+
+    @Test
+    void readersDetailMapsAccountsAndDevices() {
+        NoticeMapper noticeMapper = mock(NoticeMapper.class);
+        NoticeReadMapper readMapper = mock(NoticeReadMapper.class);
+
+        Notice n = new Notice();
+        n.setId(9L);
+        n.setTitle("证书更新通知");
+        when(noticeMapper.selectById(9L)).thenReturn(n);
+
+        // 驱动可能回 Timestamp，这里刻意用 Timestamp 验证转换
+        java.sql.Timestamp readAt = java.sql.Timestamp.valueOf("2026-12-03 10:00:00");
+        when(readMapper.listConsoleReaders(9L)).thenReturn(List.of(
+                Map.of("reader", "u-1", "username", "zhangsan", "displayName", "张三", "readTime", readAt)));
+        when(readMapper.listClientReaders(9L)).thenReturn(List.of(
+                Map.of("reader", "AA:BB:CC:DD:EE:FF", "readTime", readAt,
+                        "userName", "李四", "department", "运维部", "ip", "10.0.0.8",
+                        "dshStatus", "ONLINE", "lastHeartbeatTime", readAt)));
+
+        NoticeReadersVO vo = new NoticeService(noticeMapper, readMapper, mock(CentrifugoService.class))
+                .readers(9L);
+
+        assertEquals(1, vo.getConsoleTotal());
+        assertEquals("张三", vo.getConsoleReaders().get(0).getDisplayName());
+        assertEquals("zhangsan", vo.getConsoleReaders().get(0).getUsername());
+        assertEquals(1, vo.getClientTotal());
+        assertEquals("李四", vo.getClientReaders().get(0).getUserName());
+        assertEquals("运维部", vo.getClientReaders().get(0).getDepartment());
+        assertEquals("ONLINE", vo.getClientReaders().get(0).getDshStatus());
+        assertNotNull(vo.getClientReaders().get(0).getReadTime());
     }
 }

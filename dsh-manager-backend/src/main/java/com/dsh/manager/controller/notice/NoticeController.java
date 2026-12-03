@@ -6,6 +6,7 @@ import com.dsh.manager.domain.dto.NoticeCreateRequest;
 import com.dsh.manager.domain.dto.NoticeQueryCondition;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.vo.NoticeVO;
+import com.dsh.manager.domain.vo.NoticeReadersVO;
 import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.service.auth.OidcPrincipal;
@@ -120,5 +121,13 @@ public class NoticeController {
         accessGuard.requireConsole(Permission.NOTICE_MANAGE);
         noticeService.delete(id);
         return ApiResult.success();
+    }
+
+    /** 已读明细：哪些账号、哪些设备读过。列表上的「3 人 / 5 台」点进去就是这个。 */
+    @ReadOnlyApi
+    @GetMapping("/{id}/readers")
+    public ApiResult<NoticeReadersVO> readers(@PathVariable Long id) {
+        accessGuard.requireConsole(Permission.NOTICE_MANAGE);
+        return ApiResult.success(noticeService.readers(id));
     }
 }
