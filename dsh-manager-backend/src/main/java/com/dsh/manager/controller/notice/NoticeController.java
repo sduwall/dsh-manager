@@ -13,6 +13,7 @@ import com.dsh.manager.service.auth.OidcPrincipal;
 import com.dsh.manager.service.auth.Permission;
 import com.dsh.manager.service.notice.NoticeService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,6 +34,7 @@ import java.util.List;
  * <p>「标记已读」虽然走 POST，但只是幂等状态位，不进审计（{@link ReadOnlyApi}），
  * 否则审计表会被翻通知的动作刷屏。
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/v1/notice")
 @RequiredArgsConstructor
@@ -58,8 +60,9 @@ public class NoticeController {
     public ApiResult<Long> unreadCount(@RequestParam(required = false) String clientId) {
         OidcPrincipal principal = AuthContext.current();
         String sub = principal == null ? null : principal.sub();
-        String reader = clientId == null || clientId.isBlank() ? sub : clientId;
-        return ApiResult.success(noticeService.unreadCount(reader, sub, clientId));
+        String cid = normalizeClientId(clientId);
+        String reader = cid.isEmpty() ? sub : cid;
+        return ApiResult.success(noticeService.unreadCount(reader, sub, cid.isEmpty() ? null : cid));
     }
 
     @ReadOnlyApi
@@ -67,8 +70,11 @@ public class NoticeController {
     public ApiResult<Void> markRead(@PathVariable Long id,
                                     @RequestParam(required = false) String clientId) {
         OidcPrincipal principal = AuthContext.require();
-        String reader = clientId == null || clientId.isBlank() ? principal.sub() : clientId;
-        noticeService.markRead(reader, id, readerType(clientId));
+        String cid = normalizeClientId(clientId);
+        String reader = cid.isEmpty() ? principal.sub() : cid;
+        // 打一行标记已读的日志：客户端回写不生效时，一眼能看出「请求没到」还是「到了但没带 clientId」。
+        log.info("[Notice] markRead id={} readerType={} reader={}", id, readerType(cid), reader);
+        noticeService.markRead(reader, id, readerType(cid));
         return ApiResult.success();
     }
 
@@ -76,8 +82,25 @@ public class NoticeController {
     @PostMapping("/read-all")
     public ApiResult<Integer> markAllRead(@RequestParam(required = false) String clientId) {
         OidcPrincipal principal = AuthContext.require();
-        String reader = clientId == null || clientId.isBlank() ? principal.sub() : clientId;
-        return ApiResult.success(noticeService.markAllRead(reader, readerType(clientId), principal.sub(), clientId));
+        String cid = normalizeClientId(clientId);
+        String reader = cid.isEmpty() ? principal.sub() : cid;
+        log.info("[Notice] markAllRead readerType={} reader={}", readerType(cid), reader);
+        return ApiResult.success(noticeService.markAllRead(reader, readerType(cid), principal.sub(), cid));
+    }
+
+    /**
+     * clientId 归一化：空串、前端把 undefined/null 拼进 query 的情况都当「没带」，
+     * 否则会被当成真实设备标识，在已读表里留下一条脏数据。
+     */
+    private static String normalizeClientId(String clientId) {
+        if (clientId == null) {
+            return "";
+        }
+        String v = clientId.trim();
+        if (v.isEmpty() || "undefined".equalsIgnoreCase(v) || "null".equalsIgnoreCase(v)) {
+            return "";
+        }
+        return v;
     }
 
     /** 已读记到哪个端：带 clientId 就是客户端（按设备去重），否则是管控端（按账号去重）。 */
@@ -97,8 +120,9 @@ public class NoticeController {
                                           @RequestParam(defaultValue = "20") int limit) {
         OidcPrincipal principal = AuthContext.current();
         String sub = principal == null ? null : principal.sub();
-        String reader = clientId == null || clientId.isBlank() ? sub : clientId;
-        return ApiResult.success(noticeService.feed(reader, sub, clientId, sinceId, limit));
+        String cid = normalizeClientId(clientId);
+        String reader = cid.isEmpty() ? sub : cid;
+        return ApiResult.success(noticeService.feed(reader, sub, cid.isEmpty() ? null : cid, sinceId, limit));
     }
 
     // ===== 管理端（notice:manage） =====
