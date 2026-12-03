@@ -100,8 +100,23 @@ class InstanceRegistryServiceTest {
     }
 
     @Test
-    void overviewDegradesWhenRegistryUnreadable() {
-        when(mapper.selectAllOrderByHeartbeat()).thenThrow(new RuntimeException("db down"));
+    void offlineInstanceDegradesOverallStatus() {
+        // 幸存实例都健康，但少了一台也是降级，不能报「正常」
+        when(mapper.selectAllOrderByHeartbeat()).thenReturn(List.of(
+                row("host-a:8080", "1.0.0", LocalDateTime.now().minusSeconds(5), snapshotWith("OK", "数据库", "连接正常")),
+                row("host-b:8080", "1.0.0", LocalDateTime.now().minusMinutes(30), snapshotWith("OK", "数据库", "连接正常"))));
+        assertEquals("WARN", service.overview().getWorstStatus());
+    }
+
+    @Test
+    void allOfflineIsDown() {
+        when(mapper.selectAllOrderByHeartbeat()).thenReturn(List.of(
+                row("host-a:8080", "1.0.0", LocalDateTime.now().minusMinutes(30), snapshotWith("OK", "数据库", "连接正常"))));
+        assertEquals("DOWN", service.overview().getWorstStatus());
+    }
+
+    @Test
+    void overviewDegradesWhenRegistryUnreadable() {        when(mapper.selectAllOrderByHeartbeat()).thenThrow(new RuntimeException("db down"));
 
         InstanceOverviewVO overview = service.overview();
 

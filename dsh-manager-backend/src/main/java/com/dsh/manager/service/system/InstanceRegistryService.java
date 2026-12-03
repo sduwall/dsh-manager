@@ -211,7 +211,17 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
         overview.setOnline(online);
         overview.setOffline(rows.size() - online);
         overview.setVersions(versions);
-        overview.setWorstStatus(rows.isEmpty() ? "UNKNOWN" : anyDown ? "DOWN" : anyWarn ? "WARN" : "OK");
+        if (rows.isEmpty()) {
+            overview.setWorstStatus("UNKNOWN");
+        } else if (anyDown || online == 0) {
+            // 有硬故障、或一台在线的都没有，都算整体不可用。
+            overview.setWorstStatus("DOWN");
+        } else if (anyWarn || overview.getOffline() > 0) {
+            // 有实例掉线也是整体降级：容量少了，不能因为幸存实例都健康就报「正常」。
+            overview.setWorstStatus("WARN");
+        } else {
+            overview.setWorstStatus("OK");
+        }
         return overview;
     }
 
