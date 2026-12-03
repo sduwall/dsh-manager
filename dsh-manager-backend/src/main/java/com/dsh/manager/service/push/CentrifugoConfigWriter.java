@@ -18,6 +18,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * 把运行时密钥写成 Centrifugo 配置文件。
@@ -126,19 +128,28 @@ public class CentrifugoConfigWriter {
         root.putObject("http_api").put("key", apiKey);
 
         // Centrifugo 把 channel 里第一个冒号前的部分当作 namespace。目录频道
-        // 形如 dsh:capability:catalog，必须显式声明 namespace，否则携带 channels
-        // claim 的连接会因 "unknown channel"(102) 订阅失败，实时推送静默失效。
-        String namespace = namespaceOf(props.getChannel());
-        if (namespace != null) {
-            ObjectNode ns = root.putObject("channel").putArray("namespaces").addObject();
-            ns.put("name", namespace);
+        // 形如 dsh:capability:catalog，通知频道形如 notices:all / notices:u:<sub>，
+        // 每个出现过的 namespace 都必须显式声明，否则携带 channels claim 的连接
+        // 会因 "unknown channel"(102) 订阅失败、publish 也会被拒——实时推送静默失效。
+        String catalogNamespace = namespaceOf(props.getChannel());
+        Set<String> namespaces = new LinkedHashSet<>();
+        if (catalogNamespace != null) {
+            namespaces.add(catalogNamespace);
+        }
+        namespaces.add(CentrifugoService.NOTICE_NAMESPACE);
+        ObjectNode channelNode = root.putObject("channel");
+        ArrayNode namespaceArray = channelNode.putArray("namespaces");
+        for (String name : namespaces) {
+            ObjectNode ns = namespaceArray.addObject();
+            ns.put("name", name);
             ns.put("allow_subscribe_for_client", true);
             // 开启 presence，运维面板的「在线连接」tab 才能查到订阅客户端（/api/presence）。
             // 目录频道每客户端一条订阅，规模可控；不开则 /api/presence 报 108 not available。
             ns.put("presence", true);
-        } else {
+        }
+        if (catalogNamespace == null) {
             // 无 namespace 的频道也要允许已登录客户端订阅。
-            ObjectNode withoutNs = root.putObject("channel").putObject("without_namespace");
+            ObjectNode withoutNs = channelNode.putObject("without_namespace");
             withoutNs.put("allow_subscribe_for_client", true);
             withoutNs.put("presence", true);
         }

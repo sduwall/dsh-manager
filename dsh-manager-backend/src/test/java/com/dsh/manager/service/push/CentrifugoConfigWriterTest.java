@@ -75,7 +75,15 @@ class CentrifugoConfigWriterTest {
         assertTrue(writer.writeOnce());
         JsonNode json = mapper.readTree(Files.readString(file, StandardCharsets.UTF_8));
         assertTrue(json.at("/channel/without_namespace/allow_subscribe_for_client").asBoolean());
-        assertTrue(json.at("/channel/namespaces").isMissingNode());
+        // 通知频道（notices:all / notices:u: / notices:c:）与目录频道无关，始终要声明 notices namespace。
+        boolean noticesDeclared = false;
+        for (JsonNode ns : json.at("/channel/namespaces")) {
+            if ("notices".equals(ns.at("/name").asText())) {
+                noticesDeclared = true;
+                assertTrue(ns.at("/allow_subscribe_for_client").asBoolean());
+            }
+        }
+        assertTrue(noticesDeclared);
     }
 
     @Test

@@ -31,13 +31,16 @@ public class CapabilityPushController {
             @RequestParam(required = false) String clientIp,
             @RequestParam(required = false) String clientMac,
             @RequestParam(required = false) String clientProfile,
-            @RequestParam(required = false) String clientWorkspace) {
+            @RequestParam(required = false) String clientWorkspace,
+            @RequestParam(required = false) String clientId) {
         var principal = AuthContext.current();
         String subject = principal == null ? "" : principal.stableId();
         // 展示名走统一入口：displayName → username → sub，与审计字段口径一致。
         String userName = principal == null ? "" : principal.operatorName();
-        // 客户端自报 IP/MAC/profile/workspace 仅用于运维识别运行上下文，不受信任（不参与任何鉴权），故原样透传。
+        // 客户端自报 IP/MAC/profile/workspace/clientId 仅用于运维识别与通知路由，
+        // 不受信任（不参与任何鉴权），故原样透传。
         return ApiResult.success(centrifugoService.issueToken(
-                subject, userName, clientName, clientVersion, clientIp, clientMac, clientProfile, clientWorkspace));
+                subject, userName, clientName, clientVersion, clientIp, clientMac,
+                clientProfile, clientWorkspace, clientId));
     }
 }

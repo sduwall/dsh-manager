@@ -289,15 +289,17 @@ public class NoticeService {
     }
 
     /**
-     * 发布到 Centrifugo：ALL → notices#all，USER → notices#u:sub，CLIENT → notices#c:clientId。
+     * 发布到 Centrifugo：ALL → {@code notices:all}，USER → {@code notices:u:<sub>}，
+     * CLIENT → {@code notices:c:<clientId>}。频道常量集中在 {@link CentrifugoService}，
+     * 与签发 token 时的 channels claim 共用同一口径，避免两边各写一份字符串。
      * 未配置通道或发布失败只记 WARN，客户端还有轮询兜底。
      */
     private void publish(Notice n) {
         try {
             String channel = switch (n.getTargetType()) {
-                case "USER" -> "notices#u:" + n.getTargetKey();
-                case "CLIENT" -> "notices#c:" + n.getTargetKey();
-                default -> "notices#all";
+                case "USER" -> CentrifugoService.noticeUserChannel(n.getTargetKey());
+                case "CLIENT" -> CentrifugoService.noticeClientChannel(n.getTargetKey());
+                default -> CentrifugoService.NOTICE_ALL_CHANNEL;
             };
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("type", "NOTICE");

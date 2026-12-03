@@ -15,7 +15,9 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
@@ -82,6 +84,41 @@ class CentrifugoServiceTest {
         assertEquals("8C:17:59:4C:D7:1D", info.get("client_mac").asText());
         assertEquals("web", info.get("client_profile").asText());
         assertEquals("team-a", info.get("client_workspace").asText());
+    }
+
+    @Test
+    void issueTokenGrantsNoticeChannelsForUserAndClient() throws Exception {
+        CentrifugoService service = new CentrifugoService(props(), mapper, new RestTemplate());
+
+        CapabilityPushTokenVO vo = service.issueToken(
+                "u-123", "张三", "wall-harness-desk", "1.2.3",
+                "192.168.1.10", "8C:17:59:4C:D7:1D", "web", "team-a", "client-abc");
+
+        JsonNode channels = mapper.readTree(Base64.getUrlDecoder()
+                .decode(vo.getToken().split("\\.")[1])).get("channels");
+        List<String> names = new ArrayList<>();
+        channels.forEach(node -> names.add(node.asText()));
+        // 目录频道 + 全员公告 + 本人通知 + 本机通知；clientId 优先于 MAC。
+        assertEquals(
+                List.of("dsh:capability:catalog", "notices:all", "notices:u:u-123", "notices:c:client-abc"),
+                names);
+    }
+
+    @Test
+    void issueTokenFallsBackToMacForClientChannel() throws Exception {
+        CentrifugoService service = new CentrifugoService(props(), mapper, new RestTemplate());
+
+        CapabilityPushTokenVO vo = service.issueToken(
+                "", "", "", "", "", "8C:17:59:4C:D7:1D", "", "");
+
+        JsonNode channels = mapper.readTree(Base64.getUrlDecoder()
+                .decode(vo.getToken().split("\\.")[1])).get("channels");
+        List<String> names = new ArrayList<>();
+        channels.forEach(node -> names.add(node.asText()));
+        // 匿名连接只有目录频道 + 全员公告 + 本机（按 MAC）；没有个人频道。
+        assertEquals(
+                List.of("dsh:capability:catalog", "notices:all", "notices:c:8C:17:59:4C:D7:1D"),
+                names);
     }
 
     @Test

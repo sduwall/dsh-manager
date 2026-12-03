@@ -22,6 +22,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +42,28 @@ import java.util.Map;
 @Slf4j
 @Service
 public class CentrifugoService {
+
+    /**
+     * 通知频道 namespace。频道格式统一为 {@code notices:<目标>}：
+     * <ul>
+     *   <li>{@code notices:all}：全员公告；</li>
+     *   <li>{@code notices:u:<sub>}：发给某个账号；</li>
+     *   <li>{@code notices:c:<clientId>}：发给某台客户端。</li>
+     * </ul>
+     * namespace 必须在 Centrifugo 配置里显式声明，否则带该 claim 的连接
+     * 会以 102 unknown channel 订阅失败、publish 也会被拒——链路静默失效。
+     */
+    public static final String NOTICE_NAMESPACE = "notices";
+
+    public static final String NOTICE_ALL_CHANNEL = NOTICE_NAMESPACE + ":all";
+
+    public static String noticeUserChannel(String sub) {
+        return NOTICE_NAMESPACE + ":u:" + sub;
+    }
+
+    public static String noticeClientChannel(String clientId) {
+        return NOTICE_NAMESPACE + ":c:" + clientId;
+    }
 
     private final CentrifugoProperties props;
     private final CentrifugoSecretProvider secrets;
@@ -229,6 +252,19 @@ public class CentrifugoService {
                                              String clientName, String clientVersion,
                                              String clientIp, String clientMac,
                                              String clientProfile, String clientWorkspace) {
+        return issueToken(subject, userName, clientName, clientVersion, clientIp, clientMac,
+                clientProfile, clientWorkspace, "");
+    }
+
+    /**
+     * 最完整版：在八参基础上追加客户端 clientId（MAC 优先、回退设备 ID），
+     * 用于签发「本机通知」频道 {@code notices:c:<clientId>} 的订阅权。
+     */
+    public CapabilityPushTokenVO issueToken(String subject, String userName,
+                                             String clientName, String clientVersion,
+                                             String clientIp, String clientMac,
+                                             String clientProfile, String clientWorkspace,
+                                             String clientId) {
         if (!configured()) {
             return CapabilityPushTokenVO.builder().enabled(false).build();
         }
@@ -242,8 +278,20 @@ public class CentrifugoService {
         payload.put("sub", subject == null || subject.isBlank() ? "anonymous" : subject);
         payload.put("iat", now);
         payload.put("exp", exp);
-        // 连接即自动订阅该频道；客户端侧不再发 subscribe 请求，减少一次握手往返。
-        payload.put("channels", List.of(props.getChannel()));
+        // 连接即自动订阅这些频道；客户端侧不再发 subscribe 请求，减少一次握手往返。
+        // 三条通知频道按「谁能读」精确下发：全员公告给所有人，个人通知只给本人，
+        // 客户端定向通知只给这台机器（clientId 由客户端自报，仅用于路由，不参与鉴权）。
+        List<String> channels = new ArrayList<>();
+        channels.add(props.getChannel());
+        channels.add(NOTICE_ALL_CHANNEL);
+        if (StringUtils.hasText(subject) && !"anonymous".equals(subject)) {
+            channels.add(noticeUserChannel(subject));
+        }
+        String clientKey = StringUtils.hasText(clientId) ? clientId : clientMac;
+        if (StringUtils.hasText(clientKey)) {
+            channels.add(noticeClientChannel(clientKey));
+        }
+        payload.put("channels", channels);
         // 用户与客户端信息随 token 透传到 presence；空值不写入，避免无意义的空串字段。
         Map<String, Object> info = new LinkedHashMap<>();
         if (StringUtils.hasText(userName)) info.put("user_name", userName);
