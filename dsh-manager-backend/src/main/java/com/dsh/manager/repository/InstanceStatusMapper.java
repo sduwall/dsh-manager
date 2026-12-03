@@ -20,12 +20,13 @@ public interface InstanceStatusMapper extends BaseMapper<InstanceStatus> {
 
     @Insert("""
             INSERT INTO `tbl_instance_status`
-                (`instance_id`, `hostname`, `ip`, `port`, `version`,
+                (`instance_id`, `service_name`, `hostname`, `ip`, `port`, `version`,
                  `start_time`, `heartbeat_time`, `snapshot_json`, `create_time`)
             VALUES
-                (#{instanceId}, #{hostname}, #{ip}, #{port}, #{version},
+                (#{instanceId}, #{serviceName}, #{hostname}, #{ip}, #{port}, #{version},
                  #{startTime}, #{heartbeatTime}, #{snapshotJson}, #{createTime})
             ON DUPLICATE KEY UPDATE
+                `service_name` = VALUES(`service_name`),
                 `hostname` = VALUES(`hostname`),
                 `ip` = VALUES(`ip`),
                 `port` = VALUES(`port`),

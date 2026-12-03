@@ -2,6 +2,9 @@ package com.dsh.manager.domain.vo;
 
 import lombok.Data;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 依赖服务一行（聚合口径）。
  *
@@ -33,4 +36,7 @@ public class DependencyVO {
     private int warnInstances;
 
     private int downInstances;
+
+    /** 逐实例的探测结果，点开某一行时展示「谁报的、各自什么情况」。 */
+    private List<DependencyProbeVO> probes = new ArrayList<>();
 }

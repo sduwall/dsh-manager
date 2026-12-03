@@ -1,6 +1,7 @@
 package com.dsh.manager.service.system;
 
 import com.dsh.manager.domain.entity.InstanceStatus;
+import com.dsh.manager.domain.vo.DependencyProbeVO;
 import com.dsh.manager.domain.vo.DependencyVO;
 import com.dsh.manager.domain.vo.InstanceOverviewVO;
 import com.dsh.manager.domain.vo.InstanceStatusVO;
@@ -60,6 +61,8 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
             Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime()), ZoneId.systemDefault());
 
     private volatile String instanceId = "unknown";
+    /** 服务名：多类后端共用一个心跳表时，页面按它分组展示。 */
+    private volatile String serviceName = "dsh-manager-backend";
     private volatile String hostname = "unknown";
     private volatile String ip = "";
     private volatile int port;
@@ -90,6 +93,8 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
                 environment.getProperty("server.port", "8080"));
         port = parsePort(resolved);
         instanceId = hostname + ":" + port;
+        String appName = environment.getProperty("spring.application.name");
+        serviceName = StringUtils.hasText(appName) ? appName : "dsh-manager-backend";
         String jarVersion = getClass().getPackage() == null ? null
                 : getClass().getPackage().getImplementationVersion();
         version = StringUtils.hasText(environment.getProperty("dsh.instance.version"))
@@ -132,6 +137,7 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
 
     private void decorate(SystemStatusVO vo) {
         vo.setInstanceId(instanceId);
+        vo.setServiceName(serviceName);
         vo.setHostname(hostname);
         vo.setPort(port);
         vo.setVersion(version);
@@ -149,6 +155,7 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
             SystemStatusVO snapshot = localSnapshot();
             InstanceStatus row = new InstanceStatus();
             row.setInstanceId(instanceId);
+            row.setServiceName(serviceName);
             row.setHostname(hostname);
             row.setIp(ip);
             row.setPort(port);
@@ -266,6 +273,13 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
                     vo.setLatencyMs(dep.getLatencyMs());
                 }
                 vo.setInstances(vo.getInstances() + 1);
+                DependencyProbeVO probe = new DependencyProbeVO();
+                probe.setInstanceId(row.getInstanceId());
+                probe.setServiceName(row.getServiceName());
+                probe.setStatus(dep.getStatus());
+                probe.setDetail(dep.getDetail());
+                probe.setLatencyMs(dep.getLatencyMs());
+                vo.getProbes().add(probe);
                 if ("OK".equals(dep.getStatus())) {
                     vo.setOkInstances(vo.getOkInstances() + 1);
                 } else if ("WARN".equals(dep.getStatus())) {
@@ -322,6 +336,7 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
     private InstanceStatusVO toVO(InstanceStatus row) {
         InstanceStatusVO vo = new InstanceStatusVO();
         vo.setInstanceId(row.getInstanceId());
+        vo.setServiceName(row.getServiceName());
         vo.setHostname(row.getHostname());
         vo.setIp(row.getIp());
         vo.setPort(row.getPort());

@@ -15,6 +15,7 @@ public class SystemStatusVO {
      * 从心跳行还原历史快照时这几个字段同样用于标注。
      */
     private String instanceId;
+    private String serviceName;
     private String hostname;
     private Integer port;
     private String version;

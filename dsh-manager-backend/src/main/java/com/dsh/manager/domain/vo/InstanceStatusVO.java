@@ -16,6 +16,9 @@ public class InstanceStatusVO {
     /** 主机名:端口。 */
     private String instanceId;
 
+    /** 服务名（spring.application.name），页面按它分组，不把不同后端揉在一起。 */
+    private String serviceName;
+
     private String hostname;
 
     private String ip;

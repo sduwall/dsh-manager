@@ -47,6 +47,8 @@ export interface SystemStatus {
 /** 单个实例摘要（聚合列表的一行）。 */
 export interface InstanceStatusRow {
   instanceId: string
+  /** 服务名（spring.application.name），页面按它分组 */
+  serviceName?: string
   hostname?: string
   ip?: string
   port?: number
@@ -93,6 +95,16 @@ export interface DependencyRow {
   okInstances: number
   warnInstances: number
   downInstances: number
+  /** 逐实例探测明细，点开某节点时展示 */
+  probes?: DependencyProbe[]
+}
+
+export interface DependencyProbe {
+  instanceId: string
+  serviceName?: string
+  status: string
+  detail?: string
+  latencyMs?: number
 }
 
 export function getSystemStatus(): Promise<SystemStatus> {

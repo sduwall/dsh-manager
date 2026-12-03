@@ -6,7 +6,7 @@
  * 所以前端和后端分开部署、后端多台时也不会看错：首屏给整体结论，点某一行看那台的明细。
  * 心跳超过 60s 的实例标为离线，仍可查看它最后一帧快照，便于事后定位。
  */
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createMonitorNode,
@@ -15,6 +15,7 @@ import {
   listInstances,
   listMonitorNodes,
   updateMonitorNode,
+  type DependencyRow,
   type InstanceOverview,
   type InstanceStatusRow,
   type MonitorNode,
@@ -76,6 +77,51 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+/* ---------- 概览分组：依赖按类型分组，实例按服务名分组 ---------- */
+
+const DEPENDENCY_ORDER = ['MYSQL', 'REDIS', 'CENTRIFUGO', 'OIDC'] as const
+
+/** 数据库 / 缓存 / 实时通道 / 认证服务，各一块；没有数据的类型不占位。 */
+const dependencyGroups = computed(() => {
+  const rows = overview.value?.dependencies ?? []
+  return DEPENDENCY_ORDER.map((kind) => ({
+    kind,
+    label: KIND_LABEL[kind],
+    type: KIND_TYPE[kind],
+    rows: rows.filter((row) => row.kind === kind),
+  })).filter((group) => group.rows.length > 0)
+})
+
+/** 后端服务按服务名分组：dsh-manager-backend 与其它接入方各占一张表，不揉在一起。 */
+const serviceGroups = computed(() => {
+  const rows = overview.value?.instances ?? []
+  const map = new Map<string, InstanceStatusRow[]>()
+  for (const row of rows) {
+    const key = row.serviceName || 'dsh-manager-backend'
+    const list = map.get(key) ?? []
+    list.push(row)
+    map.set(key, list)
+  }
+  return Array.from(map.entries()).map(([serviceName, instances]) => ({
+    serviceName,
+    instances,
+    total: instances.length,
+    online: instances.filter((row) => row.online).length,
+    down: instances.filter((row) => row.status === 'DOWN').length,
+    warn: instances.filter((row) => row.status === 'WARN').length,
+  }))
+})
+
+/* ---------- 依赖详情：点开某一行，看各实例对它的探测结果 ---------- */
+
+const depVisible = ref(false)
+const depRow = ref<DependencyRow | null>(null)
+
+function openDependency(row: DependencyRow) {
+  depRow.value = row
+  depVisible.value = true
 }
 
 async function openDetail(row: InstanceStatusRow) {
@@ -277,54 +323,72 @@ onUnmounted(() => {
     <el-card shadow="never" class="checks">
       <div class="card-title">
         依赖服务
-        <span class="hint small"> · 平台依赖，跨实例合并；一台实例连不上即标红</span>
+        <span class="hint small"> · 每类依赖单独一块，点某一行看各实例对它的探测结果</span>
       </div>
-      <el-table :data="overview?.dependencies ?? []" border stripe size="small">
-        <el-table-column label="类型" width="100">
-          <template #default="{ row }">
-            <el-tag size="small" :type="KIND_TYPE[row.kind] || 'info'">
-              {{ KIND_LABEL[row.kind] || row.kind }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="服务 / 地址" min-width="280">
-          <template #default="{ row }">
-            <div>{{ row.name }}</div>
-            <div class="mono hint small">{{ row.address || '—' }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="90">
-          <template #default="{ row }">
-            <el-tag size="small" :type="STATUS_TYPE[row.status] || 'info'">
-              {{ STATUS_LABEL[row.status] || row.status }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="说明" min-width="240">
-          <template #default="{ row }">
-            <span :class="{ worst: row.status === 'DOWN' || row.status === 'WARN' }">{{ row.detail || '—' }}</span>
-            <span v-if="row.latencyMs != null" class="hint small"> · {{ row.latencyMs }} ms</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="实例覆盖" width="130">
-          <template #default="{ row }">
-            <span :class="{ danger: row.downInstances > 0 }">
-              {{ row.okInstances }}/{{ row.instances }} 台可达
-            </span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-if="!overview?.dependencies?.length" class="hint small" style="margin-top: 8px">
+
+      <template v-for="group in dependencyGroups" :key="group.kind">
+        <div class="group-title">
+          <el-tag size="small" :type="group.type">{{ group.label }}</el-tag>
+          <span class="hint small">{{ group.rows.length }} 个节点</span>
+        </div>
+        <el-table
+          :data="group.rows"
+          border
+          stripe
+          size="small"
+          class="clickable"
+          @row-click="openDependency"
+        >
+          <el-table-column label="地址" min-width="220">
+            <template #default="{ row }">
+              <span class="mono">{{ row.address || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="名称" min-width="200">
+            <template #default="{ row }">
+              <span>{{ row.name }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="STATUS_TYPE[row.status] || 'info'">
+                {{ STATUS_LABEL[row.status] || row.status }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="说明" min-width="240">
+            <template #default="{ row }">
+              <span :class="{ worst: row.status === 'DOWN' || row.status === 'WARN' }">{{ row.detail || '—' }}</span>
+              <span v-if="row.latencyMs != null" class="hint small"> · {{ row.latencyMs }} ms</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="可达实例" width="110">
+            <template #default="{ row }">
+              <span :class="{ danger: row.downInstances > 0 }">{{ row.okInstances }}/{{ row.instances }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="80" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click.stop="openDependency(row)">详情</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+
+      <div v-if="!dependencyGroups.length" class="hint small" style="margin-top: 8px">
         暂无依赖数据：实例重启后会在下一次心跳（约 8 秒）写入；数据库 / Redis 多节点请点右上角「节点配置」登记。
       </div>
     </el-card>
 
-    <el-card shadow="never" class="checks">
+    <el-card v-for="group in serviceGroups" :key="group.serviceName" shadow="never" class="checks">
       <div class="card-title">
-        后端实例
-        <span class="hint small"> · dsh-manager-backend，每个实例独立上报心跳</span>
+        {{ group.serviceName }}
+        <span class="hint small">
+          · {{ group.online }}/{{ group.total }} 台在线<template v-if="group.down || group.warn">
+            ，{{ group.down }} 台异常、{{ group.warn }} 台告警</template>
+        </span>
       </div>
-      <el-table :data="overview?.instances ?? []" border stripe size="small">
+      <el-table :data="group.instances" border stripe size="small">
         <el-table-column label="实例（主机:端口）" min-width="200">
           <template #default="{ row }">
             <div class="mono">{{ row.instanceId }}</div>
@@ -366,6 +430,61 @@ onUnmounted(() => {
         </el-table-column>
       </el-table>
     </el-card>
+
+    <!-- 依赖详情：一台节点在各实例眼里的样子 -->
+    <el-dialog
+      v-model="depVisible"
+      :title="depRow ? `${KIND_LABEL[depRow.kind] || depRow.kind} · ${depRow.address || depRow.name}` : '依赖详情'"
+      width="760px"
+      top="10vh"
+      append-to-body
+    >
+      <template v-if="depRow">
+        <div class="grid inner">
+          <el-card shadow="never" class="card">
+            <div class="card-title">汇总</div>
+            <div class="metric">
+              <span>状态</span>
+              <el-tag size="small" :type="STATUS_TYPE[depRow.status] || 'info'">
+                {{ STATUS_LABEL[depRow.status] || depRow.status }}
+              </el-tag>
+            </div>
+            <div class="metric"><span>地址</span><strong class="mono">{{ depRow.address || '—' }}</strong></div>
+            <div class="metric"><span>可达实例</span><strong>{{ depRow.okInstances }} / {{ depRow.instances }}</strong></div>
+            <div class="hint small">{{ depRow.detail || '—' }}</div>
+          </el-card>
+          <el-card shadow="never" class="card">
+            <div class="card-title">判定说明</div>
+            <div class="hint small">
+              同一个依赖会被每台实例各测一次，状态取最差的一条；「可达实例」指探测为正常的实例数。
+              数据库复用主数据源账号执行 SELECT 1，Redis 走 PING，认证服务探测 discovery 地址。
+            </div>
+          </el-card>
+        </div>
+        <el-table :data="depRow.probes ?? []" border stripe size="small" max-height="320">
+          <el-table-column label="实例" min-width="180">
+            <template #default="{ row }">
+              <div class="mono">{{ row.instanceId }}</div>
+              <div class="hint small">{{ row.serviceName || '—' }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="STATUS_TYPE[row.status] || 'info'">
+                {{ STATUS_LABEL[row.status] || row.status }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="detail" label="说明" min-width="260" />
+          <el-table-column label="耗时" width="90">
+            <template #default="{ row }">{{ row.latencyMs == null ? '—' : `${row.latencyMs} ms` }}</template>
+          </el-table-column>
+        </el-table>
+        <div v-if="!depRow.probes?.length" class="hint small">
+          没有实例上报该节点：请确认至少有一台实例仍在运行并完成了心跳。
+        </div>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="detailVisible"
@@ -534,6 +653,18 @@ onUnmounted(() => {
 .head-actions {
   display: flex;
   gap: 8px;
+}
+.group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+}
+.clickable {
+  cursor: pointer;
 }
 .node-form {
   padding: 8px 0 0;

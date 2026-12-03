@@ -27,6 +27,9 @@ public class InstanceStatus {
     /** 实例标识：主机名:端口，同一台机器多开不同端口视为不同实例。 */
     private String instanceId;
 
+    /** 服务名（spring.application.name）：多类后端接入时页面按它分组，不再揉成一张表。 */
+    private String serviceName;
+
     private String hostname;
 
     private String ip;

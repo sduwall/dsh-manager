@@ -69,6 +69,7 @@ class InstanceRegistryServiceTest {
         InstanceStatus row = captor.getValue();
         assertTrue(row.getInstanceId().endsWith(":18080"), "实例标识应带真实端口");
         assertEquals(18080, row.getPort());
+        assertEquals("dsh-manager-backend", row.getServiceName(), "服务名缺省取后端服务名，页面按它分组");
         assertNotNull(row.getHeartbeatTime());
         assertNotNull(row.getSnapshotJson());
         // 快照要能被还原，管控端展开明细靠它
@@ -172,6 +173,8 @@ class InstanceRegistryServiceTest {
         assertEquals(1, mysql.getOkInstances());
         assertEquals(1, mysql.getDownInstances());
         assertEquals("Connection refused", mysql.getDetail());
+        assertEquals(2, mysql.getProbes().size(), "点开节点要能看到各实例各自的探测结果");
+        assertEquals("host-b:8080", mysql.getProbes().get(1).getInstanceId());
         assertEquals("OIDC", deps.get(1).getKind());
     }
 

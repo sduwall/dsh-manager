@@ -1621,6 +1621,7 @@ INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
 CREATE TABLE IF NOT EXISTS `tbl_instance_status` (
     `id`             BIGINT       NOT NULL AUTO_INCREMENT,
     `instance_id`    VARCHAR(160) NOT NULL COMMENT '实例标识：主机名:端口',
+    `service_name`   VARCHAR(120) NOT NULL DEFAULT 'dsh-manager-backend' COMMENT '服务名（V48），用于按服务分组',
     `hostname`       VARCHAR(160) NOT NULL DEFAULT '' COMMENT '主机名',
     `ip`             VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '本机 IP',
     `port`           INT          NOT NULL DEFAULT 0 COMMENT '实际监听端口',
@@ -1631,7 +1632,8 @@ CREATE TABLE IF NOT EXISTS `tbl_instance_status` (
     `create_time`    DATETIME     NOT NULL COMMENT '首次注册时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_instance` (`instance_id`),
-    KEY `idx_heartbeat` (`heartbeat_time`)
+    KEY `idx_heartbeat` (`heartbeat_time`),
+    KEY `idx_service` (`service_name`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='后端实例心跳与运行快照';
 
 -- V47：依赖节点清单入库（MySQL 主从 / Redis 多节点逐节点探测；管控端维护，10s 内生效）
