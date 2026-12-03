@@ -39,7 +39,7 @@ import java.util.concurrent.Executors;
  *   <li>拿不到凭证时退回 TCP 连通性探测，明细里写明只验了端口。</li>
  * </ul>
  *
- * <p>清单为空时什么都不做，保持原有单入口检查的行为不变。
+ * <p>返回结构化 {@link SystemStatusVO.Dependency}：多实例聚合时按 kind+address 合并成一行业务视图。
  */
 @Slf4j
 @Service
@@ -67,45 +67,47 @@ public class DependencyProbeService {
         probePool.shutdownNow();
     }
 
-    /** 逐节点探测 MySQL；返回可直接拼进体检明细的检查项。 */
-    public List<SystemStatusVO.Check> probeDatabaseNodes() {
+    /** 逐节点探测 MySQL。 */
+    public List<SystemStatusVO.Dependency> probeDatabaseNodes() {
         return probe("MYSQL");
     }
 
     /** 逐节点探测 Redis。 */
-    public List<SystemStatusVO.Check> probeRedisNodes() {
+    public List<SystemStatusVO.Dependency> probeRedisNodes() {
         return probe("REDIS");
     }
 
-    private List<SystemStatusVO.Check> probe(String nodeType) {
+    private List<SystemStatusVO.Dependency> probe(String nodeType) {
         List<MonitorNode> nodes = nodeService.listEnabled();
         if (nodes == null || nodes.isEmpty()) {
             return List.of();
         }
-        List<CompletableFuture<SystemStatusVO.Check>> futures = new ArrayList<>();
+        List<CompletableFuture<SystemStatusVO.Dependency>> futures = new ArrayList<>();
         for (MonitorNode node : nodes) {
             if (!nodeType.equalsIgnoreCase(node.getNodeType())) {
                 continue;
             }
             futures.add(CompletableFuture.supplyAsync(() -> probeOne(node), probePool));
         }
-        List<SystemStatusVO.Check> checks = new ArrayList<>(futures.size());
-        for (CompletableFuture<SystemStatusVO.Check> future : futures) {
+        List<SystemStatusVO.Dependency> rows = new ArrayList<>(futures.size());
+        for (CompletableFuture<SystemStatusVO.Dependency> future : futures) {
             try {
-                checks.add(future.join());
+                rows.add(future.join());
             } catch (Exception e) {
-                checks.add(new SystemStatusVO.Check(nodeType + " 节点", "WARN", "探测任务异常：" + brief(e), null));
+                rows.add(new SystemStatusVO.Dependency(nodeType, nodeType + " 节点", "", "WARN",
+                        "探测任务异常：" + brief(e), null));
             }
         }
-        return checks;
+        return rows;
     }
 
-    private SystemStatusVO.Check probeOne(MonitorNode node) {
+    private SystemStatusVO.Dependency probeOne(MonitorNode node) {
         return "MYSQL".equalsIgnoreCase(node.getNodeType()) ? probeMySql(node) : probeRedis(node);
     }
 
-    private SystemStatusVO.Check probeMySql(MonitorNode node) {
+    private SystemStatusVO.Dependency probeMySql(MonitorNode node) {
         String name = name("MySQL", node);
+        String address = node.getHost() + ":" + node.getPort();
         HikariDataSource hikari = dataSource instanceof HikariDataSource h ? h : null;
         String user = hikari == null ? null : hikari.getUsername();
         String password = hikari == null ? null : hikari.getPassword();
@@ -113,7 +115,7 @@ public class DependencyProbeService {
         long start = System.currentTimeMillis();
         if (!StringUtils.hasText(user)) {
             // 拿不到凭证：只验端口，别假装验过鉴权和库
-            return tcpProbe(name, node, start, "未取到主数据源凭证，仅探测端口连通性");
+            return tcpProbe("MYSQL", name, address, node, start, "未取到主数据源凭证，仅探测端口连通性");
         }
         String url = buildJdbcUrl(jdbcUrl, node.getHost(), node.getPort());
         try (Connection conn = DriverManager.getConnection(url, user, password);
@@ -121,15 +123,16 @@ public class DependencyProbeService {
             st.setQueryTimeout(Math.max(1, PROBE_TIMEOUT_MS / 1000));
             st.execute("SELECT 1");
             long cost = System.currentTimeMillis() - start;
-            return new SystemStatusVO.Check(name, "OK", "SELECT 1 正常", cost);
+            return new SystemStatusVO.Dependency("MYSQL", name, address, "OK", "SELECT 1 正常", cost);
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
-            return new SystemStatusVO.Check(name, "DOWN", brief(e), cost);
+            return new SystemStatusVO.Dependency("MYSQL", name, address, "DOWN", brief(e), cost);
         }
     }
 
-    private SystemStatusVO.Check probeRedis(MonitorNode node) {
+    private SystemStatusVO.Dependency probeRedis(MonitorNode node) {
         String name = name("Redis", node);
+        String address = node.getHost() + ":" + node.getPort();
         long start = System.currentTimeMillis();
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(node.getHost(), node.getPort()), PROBE_TIMEOUT_MS);
@@ -142,30 +145,31 @@ public class DependencyProbeService {
             String line = reader.readLine();
             long cost = System.currentTimeMillis() - start;
             if (line == null) {
-                return new SystemStatusVO.Check(name, "WARN", "端口可达但未返回数据", cost);
+                return new SystemStatusVO.Dependency("REDIS", name, address, "WARN", "端口可达但未返回数据", cost);
             }
             if (line.startsWith("+PONG")) {
-                return new SystemStatusVO.Check(name, "OK", "PING 正常", cost);
+                return new SystemStatusVO.Dependency("REDIS", name, address, "OK", "PING 正常", cost);
             }
             if (line.startsWith("-NOAUTH") || line.startsWith("-ERR")) {
                 // 可达但凭证不在本服务范围内，属于「需要人工确认」而不是「挂了」
-                return new SystemStatusVO.Check(name, "WARN", "端口可达，需要认证：" + trim(line), cost);
+                return new SystemStatusVO.Dependency("REDIS", name, address, "WARN", "端口可达，需要认证：" + trim(line), cost);
             }
-            return new SystemStatusVO.Check(name, "WARN", "非预期响应：" + trim(line), cost);
+            return new SystemStatusVO.Dependency("REDIS", name, address, "WARN", "非预期响应：" + trim(line), cost);
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
-            return new SystemStatusVO.Check(name, "DOWN", brief(e), cost);
+            return new SystemStatusVO.Dependency("REDIS", name, address, "DOWN", brief(e), cost);
         }
     }
 
-    private SystemStatusVO.Check tcpProbe(String name, MonitorNode node, long start, String note) {
+    private SystemStatusVO.Dependency tcpProbe(String kind, String name, String address, MonitorNode node,
+                                               long start, String note) {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(node.getHost(), node.getPort()), PROBE_TIMEOUT_MS);
             long cost = System.currentTimeMillis() - start;
-            return new SystemStatusVO.Check(name, "WARN", note + "（端口可达）", cost);
+            return new SystemStatusVO.Dependency(kind, name, address, "WARN", note + "（端口可达）", cost);
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
-            return new SystemStatusVO.Check(name, "DOWN", brief(e), cost);
+            return new SystemStatusVO.Dependency(kind, name, address, "DOWN", brief(e), cost);
         }
     }
 

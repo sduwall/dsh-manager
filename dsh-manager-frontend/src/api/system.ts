@@ -75,6 +75,24 @@ export interface InstanceOverview {
   worstStatus: string
   versions: Record<string, number>
   instances: InstanceStatusRow[]
+  /** 依赖服务（MySQL/Redis 节点、Centrifugo、OIDC），按 kind+地址跨实例合并。 */
+  dependencies?: DependencyRow[]
+}
+
+/** 一行依赖服务：多台实例各测一次，这里合并成一行并按最差状态展示。 */
+export interface DependencyRow {
+  /** MYSQL / REDIS / CENTRIFUGO / OIDC */
+  kind: string
+  name: string
+  address?: string
+  status: string
+  detail?: string
+  latencyMs?: number
+  /** 上报该项的实例数 */
+  instances: number
+  okInstances: number
+  warnInstances: number
+  downInstances: number
 }
 
 export function getSystemStatus(): Promise<SystemStatus> {

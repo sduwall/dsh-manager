@@ -60,6 +60,40 @@ public class SystemStatusVO {
     /** 逐项体检结果，前端直接按顺序渲染。 */
     private List<Check> checks = new ArrayList<>();
 
+    /**
+     * 依赖服务清单（结构化）：MySQL / Redis 节点、Centrifugo、OIDC 认证服务。
+     *
+     * <p>与 {@link #checks} 的区别是「可归并」：多实例时同一个数据库节点会被每台实例各测一次，
+     * 聚合页按 kind+address 合并成一行，显示「几台实例可达」，而不是刷出 N 行同名检查项。
+     */
+    private List<Dependency> dependencies = new ArrayList<>();
+
+    @Data
+    public static class Dependency {
+        /** MYSQL / REDIS / CENTRIFUGO / OIDC。 */
+        private String kind;
+        /** 展示名，如「MySQL 节点 10.0.0.12:3306（只读副本）」。 */
+        private String name;
+        /** 连接地址：host:port 或 URL。 */
+        private String address;
+        /** OK / WARN / DOWN / SKIP。 */
+        private String status;
+        private String detail;
+        private Long latencyMs;
+
+        public Dependency() {
+        }
+
+        public Dependency(String kind, String name, String address, String status, String detail, Long latencyMs) {
+            this.kind = kind;
+            this.name = name;
+            this.address = address;
+            this.status = status;
+            this.detail = detail;
+            this.latencyMs = latencyMs;
+        }
+    }
+
     @Data
     public static class Check {
         private String name;

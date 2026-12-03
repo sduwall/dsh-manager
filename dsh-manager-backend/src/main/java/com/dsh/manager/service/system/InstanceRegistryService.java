@@ -1,6 +1,7 @@
 package com.dsh.manager.service.system;
 
 import com.dsh.manager.domain.entity.InstanceStatus;
+import com.dsh.manager.domain.vo.DependencyVO;
 import com.dsh.manager.domain.vo.InstanceOverviewVO;
 import com.dsh.manager.domain.vo.InstanceStatusVO;
 import com.dsh.manager.domain.vo.SystemStatusVO;
@@ -21,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -207,6 +209,7 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
             }
         }
         overview.setInstances(rows);
+        overview.setDependencies(aggregateDependencies(all));
         overview.setTotal(rows.size());
         overview.setOnline(online);
         overview.setOffline(rows.size() - online);
@@ -223,6 +226,76 @@ public class InstanceRegistryService implements ApplicationListener<WebServerIni
             overview.setWorstStatus("OK");
         }
         return overview;
+    }
+
+    /** 依赖类型的展示顺序：先数据存储，再实时通道，最后认证服务。 */
+    private static final List<String> KIND_ORDER = List.of("MYSQL", "REDIS", "CENTRIFUGO", "OIDC");
+
+    /**
+     * 把各实例快照里的依赖项合并成一份「平台依赖视图」。
+     *
+     * <p>同一个 MySQL 节点被 3 台实例各测一次，页面只该出现一行，并说明「3/3 台可达」；
+     * 状态取最差，说明取最差那条，延迟也取那条，保证点开看到的就是问题现场。
+     */
+    private List<DependencyVO> aggregateDependencies(List<InstanceStatus> rows) {
+        Map<String, DependencyVO> merged = new LinkedHashMap<>();
+        for (InstanceStatus row : rows) {
+            SystemStatusVO snapshot = parseSnapshot(row);
+            if (snapshot == null || snapshot.getDependencies() == null) {
+                continue;
+            }
+            for (SystemStatusVO.Dependency dep : snapshot.getDependencies()) {
+                if (dep == null || dep.getKind() == null) {
+                    continue;
+                }
+                String key = dep.getKind() + "|" + (dep.getAddress() == null ? "" : dep.getAddress())
+                        + "|" + (dep.getName() == null ? "" : dep.getName());
+                DependencyVO vo = merged.get(key);
+                if (vo == null) {
+                    vo = new DependencyVO();
+                    vo.setKind(dep.getKind());
+                    vo.setName(dep.getName() == null ? dep.getKind() : dep.getName());
+                    vo.setAddress(dep.getAddress() == null ? "" : dep.getAddress());
+                    vo.setStatus(dep.getStatus());
+                    vo.setDetail(dep.getDetail());
+                    vo.setLatencyMs(dep.getLatencyMs());
+                    merged.put(key, vo);
+                } else if (statusRank(dep.getStatus()) > statusRank(vo.getStatus())) {
+                    vo.setStatus(dep.getStatus());
+                    vo.setDetail(dep.getDetail());
+                    vo.setLatencyMs(dep.getLatencyMs());
+                }
+                vo.setInstances(vo.getInstances() + 1);
+                if ("OK".equals(dep.getStatus())) {
+                    vo.setOkInstances(vo.getOkInstances() + 1);
+                } else if ("WARN".equals(dep.getStatus())) {
+                    vo.setWarnInstances(vo.getWarnInstances() + 1);
+                } else if ("DOWN".equals(dep.getStatus())) {
+                    vo.setDownInstances(vo.getDownInstances() + 1);
+                }
+            }
+        }
+        List<DependencyVO> list = new ArrayList<>(merged.values());
+        list.sort((a, b) -> {
+            int ka = KIND_ORDER.indexOf(a.getKind());
+            int kb = KIND_ORDER.indexOf(b.getKind());
+            if (ka != kb) {
+                return Integer.compare(ka < 0 ? KIND_ORDER.size() : ka, kb < 0 ? KIND_ORDER.size() : kb);
+            }
+            return String.valueOf(a.getAddress()).compareTo(String.valueOf(b.getAddress()));
+        });
+        return list;
+    }
+
+    /** SKIP（可选依赖未启用）与 OK 同级，不参与「最差」竞争。 */
+    private static int statusRank(String status) {
+        if ("DOWN".equals(status)) {
+            return 2;
+        }
+        if ("WARN".equals(status)) {
+            return 1;
+        }
+        return 0;
     }
 
     /**

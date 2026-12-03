@@ -33,4 +33,11 @@ public class InstanceOverviewVO {
     private Map<String, Integer> versions = new LinkedHashMap<>();
 
     private List<InstanceStatusVO> instances = new ArrayList<>();
+
+    /**
+     * 依赖服务：MySQL / Redis 节点、Centrifugo、OIDC 认证服务。
+     *
+     * <p>页面上单独一块，避免「只有实例列表」时看不出后端到底依赖了什么、哪台挂了。
+     */
+    private List<DependencyVO> dependencies = new ArrayList<>();
 }

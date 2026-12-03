@@ -53,6 +53,20 @@ const STATUS_LABEL: Record<string, string> = {
   SKIP: '未启用',
 }
 
+/** 依赖类型的人话名字与颜色，避免页面只出现 MYSQL / OIDC 这种代码值。 */
+const KIND_LABEL: Record<string, string> = {
+  MYSQL: '数据库',
+  REDIS: '缓存',
+  CENTRIFUGO: '实时通道',
+  OIDC: '认证服务',
+}
+const KIND_TYPE: Record<string, 'primary' | 'warning' | 'success' | 'info'> = {
+  MYSQL: 'primary',
+  REDIS: 'warning',
+  CENTRIFUGO: 'success',
+  OIDC: 'info',
+}
+
 async function load() {
   loading.value = true
   try {
@@ -261,9 +275,57 @@ onUnmounted(() => {
     </div>
 
     <el-card shadow="never" class="checks">
-      <div class="card-title">实例列表</div>
+      <div class="card-title">
+        依赖服务
+        <span class="hint small"> · 平台依赖，跨实例合并；一台实例连不上即标红</span>
+      </div>
+      <el-table :data="overview?.dependencies ?? []" border stripe size="small">
+        <el-table-column label="类型" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="KIND_TYPE[row.kind] || 'info'">
+              {{ KIND_LABEL[row.kind] || row.kind }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="服务 / 地址" min-width="280">
+          <template #default="{ row }">
+            <div>{{ row.name }}</div>
+            <div class="mono hint small">{{ row.address || '—' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="STATUS_TYPE[row.status] || 'info'">
+              {{ STATUS_LABEL[row.status] || row.status }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="说明" min-width="240">
+          <template #default="{ row }">
+            <span :class="{ worst: row.status === 'DOWN' || row.status === 'WARN' }">{{ row.detail || '—' }}</span>
+            <span v-if="row.latencyMs != null" class="hint small"> · {{ row.latencyMs }} ms</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="实例覆盖" width="130">
+          <template #default="{ row }">
+            <span :class="{ danger: row.downInstances > 0 }">
+              {{ row.okInstances }}/{{ row.instances }} 台可达
+            </span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="!overview?.dependencies?.length" class="hint small" style="margin-top: 8px">
+        暂无依赖数据：实例重启后会在下一次心跳（约 8 秒）写入；数据库 / Redis 多节点请点右上角「节点配置」登记。
+      </div>
+    </el-card>
+
+    <el-card shadow="never" class="checks">
+      <div class="card-title">
+        后端实例
+        <span class="hint small"> · dsh-manager-backend，每个实例独立上报心跳</span>
+      </div>
       <el-table :data="overview?.instances ?? []" border stripe size="small">
-        <el-table-column label="实例" min-width="200">
+        <el-table-column label="实例（主机:端口）" min-width="200">
           <template #default="{ row }">
             <div class="mono">{{ row.instanceId }}</div>
             <div class="hint small">{{ row.ip || '—' }}<template v-if="row.port">:{{ row.port }}</template></div>

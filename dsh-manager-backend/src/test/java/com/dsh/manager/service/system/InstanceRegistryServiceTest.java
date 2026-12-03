@@ -1,6 +1,7 @@
 package com.dsh.manager.service.system;
 
 import com.dsh.manager.domain.entity.InstanceStatus;
+import com.dsh.manager.domain.vo.DependencyVO;
 import com.dsh.manager.domain.vo.InstanceOverviewVO;
 import com.dsh.manager.domain.vo.InstanceStatusVO;
 import com.dsh.manager.domain.vo.SystemStatusVO;
@@ -144,6 +145,34 @@ class InstanceRegistryServiceTest {
         vo.getChecks().add(new SystemStatusVO.Check("数据库", "DOWN", "连接超时", null));
         assertEquals("DOWN", InstanceRegistryService.worstStatus(vo));
         assertEquals("数据库", InstanceRegistryService.worstCheck(vo).getName());
+    }
+
+    @Test
+    void dependenciesMergeAcrossInstancesTakingWorst() {
+        // 同一个 MySQL 节点被两台实例各测一次：页面只应出现一行，状态取最差，并标出几台可达
+        SystemStatusVO a = snapshotWith("OK", "数据库", "连接正常");
+        a.getDependencies().add(new SystemStatusVO.Dependency(
+                "MYSQL", "MySQL 节点 10.0.0.12:3306", "10.0.0.12:3306", "OK", "SELECT 1 正常", 3L));
+        SystemStatusVO b = snapshotWith("OK", "数据库", "连接正常");
+        b.getDependencies().add(new SystemStatusVO.Dependency(
+                "MYSQL", "MySQL 节点 10.0.0.12:3306", "10.0.0.12:3306", "DOWN", "Connection refused", 2000L));
+        b.getDependencies().add(new SystemStatusVO.Dependency(
+                "OIDC", "OIDC 认证服务", "http://idp:9000", "OK", "discovery 正常", 5L));
+        when(mapper.selectAllOrderByHeartbeat()).thenReturn(List.of(
+                row("host-a:8080", "1.0.0", LocalDateTime.now().minusSeconds(5), a),
+                row("host-b:8080", "1.0.0", LocalDateTime.now().minusSeconds(5), b)));
+
+        List<DependencyVO> deps = service.overview().getDependencies();
+
+        assertEquals(2, deps.size());
+        DependencyVO mysql = deps.get(0);
+        assertEquals("MYSQL", mysql.getKind(), "数据存储排在实时通道/认证服务前面");
+        assertEquals("DOWN", mysql.getStatus(), "一台实例连不上就是 DOWN，不能因为另一台正常而报 OK");
+        assertEquals(2, mysql.getInstances());
+        assertEquals(1, mysql.getOkInstances());
+        assertEquals(1, mysql.getDownInstances());
+        assertEquals("Connection refused", mysql.getDetail());
+        assertEquals("OIDC", deps.get(1).getKind());
     }
 
     private InstanceStatus row(String id, String version, LocalDateTime heartbeat, SystemStatusVO snapshot) {

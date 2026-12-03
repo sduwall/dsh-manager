@@ -62,7 +62,7 @@ class DependencyProbeServiceTest {
 
     @Test
     void unreachableRedisNodeIsDown() {
-        List<SystemStatusVO.Check> checks = service(
+        List<SystemStatusVO.Dependency> checks = service(
                 List.of(node("REDIS", "127.0.0.1", 1, "dead")), mock(DataSource.class))
                 .probeRedisNodes();
         assertEquals(1, checks.size());
@@ -73,7 +73,7 @@ class DependencyProbeServiceTest {
     @Test
     void databaseNodeWithoutCredentialsOnlyChecksPort() {
         // 非 Hikari 数据源拿不到账号密码：不可连通的节点直接判 DOWN，可连通的只会标 WARN（仅验端口）
-        List<SystemStatusVO.Check> checks = service(
+        List<SystemStatusVO.Dependency> checks = service(
                 List.of(node("MYSQL", "127.0.0.1", 1, "db")), mock(DataSource.class))
                 .probeDatabaseNodes();
         assertEquals(1, checks.size());
@@ -88,9 +88,10 @@ class DependencyProbeServiceTest {
         ds.setUrl("jdbc:mysql://127.0.0.1:1/dsh?useSSL=false");
         ds.setUsername("u");
         ds.setPassword("p");
-        List<SystemStatusVO.Check> checks = service(List.of(node("MYSQL", "127.0.0.1", 1, "")), ds)
+        List<SystemStatusVO.Dependency> checks = service(List.of(node("MYSQL", "127.0.0.1", 1, "")), ds)
                 .probeDatabaseNodes();
         assertEquals(1, checks.size());
         assertTrue(List.of("OK", "DOWN", "WARN").contains(checks.get(0).getStatus()));
     }
 }
+
