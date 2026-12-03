@@ -3,6 +3,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { CircleCheckFilled, Folder, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
+  batchGrantUserRoles,
+  batchSetUserStatus,
   deleteUser,
   listAssignableRoles,
   listUsers,
@@ -274,8 +276,65 @@ async function onDelete(row: UserInfo) {
   await load()
 }
 
-/** 叶子菜单（有路由的）才对应一个 MENU_* 角色；分组只作为树的容器。 */
-function leafMenus(): MenuInfo[] {
+/* ---------------- 批量操作 ---------------- */
+/** 勾选行（自己不可勾，后端也会跳过自己避免误停用） */
+const selection = ref<UserInfo[]>([])
+function onSelectionChange(rows: UserInfo[]) {
+  selection.value = rows
+}
+function selectable(row: UserInfo): boolean {
+  return row.sub !== auth.user.sub
+}
+
+const batchBusy = ref(false)
+const batchRoleVisible = ref(false)
+const batchRoles = ref<string[]>([])
+
+async function batchSetStatus(enabled: boolean) {
+  const subs = selection.value.map((r) => r.sub)
+  if (!subs.length) return
+  const verb = enabled ? '启用' : '停用'
+  const confirmed = await ElMessageBox.confirm(
+    `确认${verb}选中的 ${subs.length} 个用户？${enabled ? '' : '停用后其刷新令牌立即失效，无法再登录。'}`,
+    `${verb}确认`,
+    { type: 'warning', confirmButtonText: verb, cancelButtonText: '取消' },
+  ).catch(() => false)
+  if (confirmed === false) return
+  batchBusy.value = true
+  try {
+    const affected = await batchSetUserStatus(subs, enabled)
+    ElMessage.success(`已${verb} ${affected} 个用户`)
+    await load()
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+function openBatchRoles() {
+  batchRoles.value = []
+  batchRoleVisible.value = true
+}
+
+async function submitBatchRoles() {
+  if (!batchRoles.value.length) {
+    ElMessage.warning('请选择要追加的角色')
+    return
+  }
+  batchBusy.value = true
+  try {
+    const affected = await batchGrantUserRoles(
+      selection.value.map((r) => r.sub),
+      batchRoles.value,
+    )
+    ElMessage.success(`已为 ${affected} 个用户追加角色，刷新令牌后生效`)
+    batchRoleVisible.value = false
+    await load()
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+/** 叶子菜单（有路由的）才对应一个 MENU_* 角色；分组只作为树的容器。 */function leafMenus(): MenuInfo[] {
   return allMenus.value.filter((m) => !!m.routePath)
 }
 
@@ -336,9 +395,24 @@ async function saveMenuGrant() {
     <div class="tab-actions">
       <el-button v-if="canManageAny" type="primary" :icon="Plus" @click="openCreate">新增用户</el-button>
       <el-button :icon="Refresh" @click="load">刷新</el-button>
+      <template v-if="canManageAny && selection.length">
+        <span class="batch-hint">已选 {{ selection.length }} 人</span>
+        <el-button :loading="batchBusy" @click="batchSetStatus(true)">批量启用</el-button>
+        <el-button :loading="batchBusy" @click="batchSetStatus(false)">批量停用</el-button>
+        <el-button :loading="batchBusy" @click="openBatchRoles">批量授权角色</el-button>
+      </template>
     </div>
 
-    <el-table v-loading="loading" :data="list" border stripe class="tab-table">
+    <el-table
+      v-loading="loading"
+      :data="list"
+      border
+      stripe
+      class="tab-table"
+      row-key="sub"
+      @selection-change="onSelectionChange"
+    >
+      <el-table-column type="selection" width="42" :selectable="selectable" />
       <el-table-column prop="username" label="登录名" min-width="130" />
       <el-table-column prop="displayName" label="显示名" min-width="120" />
       <el-table-column prop="email" label="邮箱" min-width="170" show-overflow-tooltip />
@@ -492,6 +566,31 @@ async function saveMenuGrant() {
         <el-button type="primary" :loading="menuSaving" @click="saveMenuGrant">保存授权</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="batchRoleVisible" title="批量授权角色" width="460px">
+      <p class="menu-hint">
+        给选中的 {{ selection.length }} 个用户追加角色（只追加、不清空原有角色）；菜单角色请到单人「菜单授权」里维护。
+        角色变更后该用户下次刷新令牌生效。
+      </p>
+      <el-select
+        v-model="batchRoles"
+        multiple
+        filterable
+        placeholder="选择要追加的角色"
+        style="width: 100%"
+      >
+        <el-option
+          v-for="r in functionalRoleOptions"
+          :key="r"
+          :label="roleLabel(r)"
+          :value="r"
+        />
+      </el-select>
+      <template #footer>
+        <el-button @click="batchRoleVisible = false">取消</el-button>
+        <el-button type="primary" :loading="batchBusy" @click="submitBatchRoles">确认追加</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -499,8 +598,7 @@ async function saveMenuGrant() {
 .tab-panel {
   padding: 0 4px 8px;
 }
-.tab-toolbar {
-  display: flex;
+.tab-toolbar {  display: flex;
   flex-wrap: wrap;
   gap: 0 8px;
   padding: 14px 16px 2px;
@@ -517,6 +615,11 @@ async function saveMenuGrant() {
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
+}
+.batch-hint {
+  color: #409eff;
+  font-size: 13px;
+  margin-left: 4px;
 }
 .tab-table {
   width: 100%;

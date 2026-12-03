@@ -33,6 +33,7 @@ import com.dsh.manager.exception.ParamValidateException;
 import com.dsh.manager.repository.FeedbackAttachmentMapper;
 import com.dsh.manager.repository.FeedbackMapper;
 import com.dsh.manager.repository.FeedbackReplyMapper;
+import com.dsh.manager.service.notice.NoticeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -49,7 +50,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-
 /**
  * 【设置 - 意见反馈】反馈服务。
  *
@@ -81,6 +81,7 @@ public class FeedbackService {
     private final FeedbackProperties feedbackProperties;
     private final FeedbackReplyMapper feedbackReplyMapper;
     private final FeedbackAttachmentMapper feedbackAttachmentMapper;
+    private final NoticeService noticeService;
 
     /**
      * 提交反馈。
@@ -462,6 +463,11 @@ public class FeedbackService {
         }
         FeedbackReply saved = insertReply(id, FeedbackSenderType.ADMIN, senderId, senderName, text);
         log.info("[Feedback] 管理员回复 id={}, replyId={}, operator={}", id, saved.getId(), senderName);
+        // 通知反馈提交人：他只在客户端/管控端里等，没有站内信就只能靠反复刷页面。
+        if (existing.getUserId() != null && !existing.getUserId().isBlank()) {
+            noticeService.notifyUser(existing.getUserId(), "你的反馈收到管理员回复",
+                    truncate(text, 200), "FEEDBACK", "INFO", "/feedback/detail/" + id);
+        }
         return toReplyVO(saved, senderId);
     }
 

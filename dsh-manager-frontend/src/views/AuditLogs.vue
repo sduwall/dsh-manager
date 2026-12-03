@@ -8,10 +8,19 @@
  */
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getAuditLog, listAuditLogs, type AuditLogItem } from '@/api/audit'
+import {
+  exportAuditLogs,
+  getAuditLog,
+  pageAuditLogs,
+  type AuditLogItem,
+} from '@/api/audit'
 
 const loading = ref(false)
 const rows = ref<AuditLogItem[]>([])
+const total = ref(0)
+const page = ref(1)
+const size = ref(20)
+const exporting = ref(false)
 const modules = [
   { label: '全部模块', value: 'ALL' },
   { label: '插件', value: 'plugin' },
@@ -55,7 +64,7 @@ function tagType(r?: string) {
 async function load() {
   loading.value = true
   try {
-    rows.value = await listAuditLogs({
+    const res = await pageAuditLogs({
       module: module.value,
       action: action.value,
       result: result.value,
@@ -63,12 +72,49 @@ async function load() {
       keyword: keyword.value.trim() || undefined,
       from: range.value?.[0],
       to: range.value?.[1],
-      limit: 300,
+      page: page.value,
+      size: size.value,
     })
+    rows.value = res.list
+    total.value = res.total
   } catch {
     /* 拦截器已提示 */
   } finally {
     loading.value = false
+  }
+}
+
+function search() {
+  page.value = 1
+  void load()
+}
+
+/** 导出当前筛选条件下的 CSV（最多 export-max-rows 条，后端限制）。 */
+async function exportCsv() {
+  exporting.value = true
+  try {
+    const blob = await exportAuditLogs({
+      module: module.value,
+      action: action.value,
+      result: result.value,
+      operator: operator.value.trim() || undefined,
+      keyword: keyword.value.trim() || undefined,
+      from: range.value?.[0],
+      to: range.value?.[1],
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `audit-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+    ElMessage.success('已开始下载')
+  } catch {
+    ElMessage.error('导出失败，请缩小时间范围后重试')
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -88,19 +134,19 @@ onMounted(load)
   <div class="page">
     <el-card shadow="never">
       <div class="toolbar">
-        <el-select v-model="module" style="width: 130px" @change="load">
+        <el-select v-model="module" style="width: 130px" @change="search">
           <el-option v-for="m in modules" :key="m.value" :label="m.label" :value="m.value" />
         </el-select>
-        <el-select v-model="action" style="width: 120px" @change="load">
+        <el-select v-model="action" style="width: 120px" @change="search">
           <el-option v-for="a in actions" :key="a.value" :label="a.label" :value="a.value" />
         </el-select>
-        <el-select v-model="result" style="width: 110px" @change="load">
+        <el-select v-model="result" style="width: 110px" @change="search">
           <el-option label="全部结果" value="ALL" />
           <el-option label="成功" value="SUCCESS" />
           <el-option label="失败" value="FAIL" />
         </el-select>
-        <el-input v-model="operator" style="width: 160px" placeholder="操作人" clearable @keyup.enter="load" />
-        <el-input v-model="keyword" style="width: 200px" placeholder="路径 / 请求体关键字" clearable @keyup.enter="load" />
+        <el-input v-model="operator" style="width: 160px" placeholder="操作人" clearable @keyup.enter="search" />
+        <el-input v-model="keyword" style="width: 200px" placeholder="路径 / 请求体关键字" clearable @keyup.enter="search" />
         <el-date-picker
           v-model="range"
           type="datetimerange"
@@ -109,7 +155,8 @@ onMounted(load)
           end-placeholder="结束"
           style="width: 340px"
         />
-        <el-button type="primary" @click="load">查询</el-button>
+        <el-button type="primary" @click="search">查询</el-button>
+        <el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button>
       </div>
 
       <el-table :data="rows" v-loading="loading" border stripe>
@@ -148,6 +195,17 @@ onMounted(load)
           </template>
         </el-table-column>
       </el-table>
+
+      <el-pagination
+        v-model:current-page="page"
+        v-model:page-size="size"
+        :total="total"
+        :page-sizes="[20, 50, 100, 200]"
+        layout="total, sizes, prev, pager, next, jumper"
+        style="margin-top: 12px; justify-content: flex-end"
+        @current-change="load"
+        @size-change="page = 1; load()"
+      />
     </el-card>
 
     <el-dialog v-model="detailVisible" title="审计详情" width="720px">

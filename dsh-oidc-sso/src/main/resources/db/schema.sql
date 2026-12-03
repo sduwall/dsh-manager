@@ -325,3 +325,29 @@ UPDATE `tbl_oidc_menu`
    SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/audit-logs',
        `permission_code` = 'audit:log:view'
  WHERE `menu_code` = 'audit-logs';
+
+-- ===== 通知公告 / 运行状态（V44）=====
+-- 两者都属于「系统管理」下的治理动作：通知公告是管理页（发布/删除/看已读），
+-- 运行状态是只读体检页；入口权限随菜单授权自动授予（auto_grant=1）。
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('notice:manage', '通知公告管理', '发布/删除系统公告，查看通知的已读情况'),
+('system:status:view', '运行状态查看', '查看数据库/Redis/Centrifugo/JVM/磁盘等运行状态');
+
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('notices', '通知公告', 'system-admin', 'system-admin/notices', '/notices', 'notice:manage', 'Bell', 49),
+('system-status', '运行状态', 'system-admin', 'system-admin/system-status', '/system-status', 'system:status:view', 'Odometer', 50);
+
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('notices', 'notice:manage', 1),
+('system-status', 'system:status:view', 1);
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('ADMIN', 'notice:manage'),
+('ADMIN', 'system:status:view'),
+('SYSTEM_CONFIG', 'system:status:view');
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('ADMIN', 'notices'),
+('ADMIN', 'system-status'),
+('SYSTEM_CONFIG', 'system-status');

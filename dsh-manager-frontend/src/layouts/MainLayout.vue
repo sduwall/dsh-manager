@@ -23,6 +23,9 @@ import {
   Management,
   Fold,
   Expand,
+  Bell,
+  Odometer,
+  Search,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useGeneralSettingStore } from '@/stores/generalSetting'
@@ -30,6 +33,8 @@ import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
 import { navigationPending, preloadViews } from '@/router'
 import { getMyMenus, type VisibleMenu } from '@/api/rbac'
 import { getPendingCompatFixCount } from '@/api/compatFix'
+import NoticeBell from '@/components/NoticeBell.vue'
+import GlobalSearch from '@/components/GlobalSearch.vue'
 
 interface MenuEntry {
   path: string
@@ -55,6 +60,7 @@ interface MenuGroup {
 const MENU_ICONS: Record<string, Component> = {
   Monitor, PieChart, Warning, Cpu, DataLine, UserFilled, ChatDotRound, ChatLineRound,
   Promotion, Timer, Aim, Box, Setting, Connection, Tickets, CircleCheck, Management,
+  Bell, Odometer, Search,
 }
 
 function iconOf(name?: string | null): Component {
@@ -403,7 +409,13 @@ async function switchAccount() {
       <el-header class="app-header">
         <span class="app-header-title">{{ route.meta.title ?? platformName }}</span>
         <div class="app-header-actions">
-          <div class="app-admin">
+          <GlobalSearch />
+          <NoticeBell />
+          <div
+            class="app-admin is-link"
+            title="个人中心：资料 / 改密 / 我的操作记录"
+            @click="router.push('/profile')"
+          >
             <el-avatar :size="28" class="app-admin-avatar">
               <el-icon><UserFilled /></el-icon>
             </el-avatar>
@@ -560,6 +572,7 @@ async function switchAccount() {
 .app-pill-icon { font-size: 14px; color: #4b5563; }
 /* 管理员是展示型胶囊，禁用鼠标指针 + hover 反馈 */
 .app-admin { cursor: default; padding: 0 10px 0 6px; }
+.app-admin.is-link { cursor: pointer; }
 .app-admin:hover { background: #f5f7fa; }
 .app-admin-avatar {
   background: linear-gradient(135deg, #2f6cff, #5aa1ff);

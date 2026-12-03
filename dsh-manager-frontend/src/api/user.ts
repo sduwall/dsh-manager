@@ -64,6 +64,16 @@ export function deleteUser(sub: string): Promise<void> {
   return post<void>(`/v1/users/delete/${encodeURIComponent(sub)}`)
 }
 
+/** 批量启用/停用：后端逐个走单人更新，最后一个管理员保护等约束照旧生效。 */
+export function batchSetUserStatus(subs: string[], enabled: boolean): Promise<number> {
+  return post<number>('/v1/users/batch-status', { subs, enabled })
+}
+
+/** 批量追加角色（不清空原有角色）。 */
+export function batchGrantUserRoles(subs: string[], roles: string[]): Promise<number> {
+  return post<number>('/v1/users/batch-roles', { subs, roles })
+}
+
 /** 管理页角色下拉（需 user:list 或 user:update:any） */
 export function listAssignableRoles(): Promise<string[]> {
   return get<string[]>('/v1/users/roles')

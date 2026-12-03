@@ -15,6 +15,7 @@ import com.dsh.manager.repository.CompatFixEventMapper;
 import com.dsh.manager.repository.CompatFixReporterMapper;
 import com.dsh.manager.repository.CompatFixRequestMapper;
 import com.dsh.manager.service.auth.OidcPrincipal;
+import com.dsh.manager.service.notice.NoticeService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,7 @@ public class CompatFixService {
     private final CompatFixReporterMapper reporterMapper;
     private final CompatFixApplyService applyService;
     private final ObjectMapper objectMapper;
+    private final NoticeService noticeService;
 
     // ===================== 客户端：上报 / 查询 / 撤单 =====================
 
@@ -395,6 +397,12 @@ public class CompatFixService {
             row.setReviewTime(LocalDateTime.now());
             row.setUpdateTime(LocalDateTime.now());
             requestMapper.updateById(row);
+            notifyReporters(row, "版本修正工单被驳回",
+                    "目标「" + row.getTargetCode() + "」的版本兼容修正被驳回"
+                            + (req.getComment() == null || req.getComment().isBlank()
+                            ? "。" : "：" + req.getComment() + "。")
+                            + " 可检查本机 dsh 版本后重新上报。",
+                    "WARN", "NONE");
             return toVO(row, true);
         }
         if (!"APPROVE".equals(action)) {
@@ -429,6 +437,10 @@ public class CompatFixService {
                     principal.operatorName(), "已生效：" + summary);
             row.setUpdateTime(LocalDateTime.now());
             requestMapper.updateById(row);
+            notifyReporters(row, "版本修正已生效",
+                    "目标「" + row.getTargetCode() + "」的兼容区间已更新（" + summary + "），"
+                            + "现在可以重新尝试安装。",
+                    "SUCCESS", "RETRY_INSTALL");
         } catch (RuntimeException e) {
             // 数据变更在 applyService 的独立事务里已回滚；这里把工单落 APPLY_FAILED 并提交，
             // 绝不把它伪装成「已批准」——管理员可在 /apply 重试。
@@ -438,6 +450,10 @@ public class CompatFixService {
             requestMapper.updateById(row);
             recordEvent(row.getId(), approved, CompatFixStatus.APPLY_FAILED, "SYSTEM", "",
                     "system", "生效失败：" + e.getMessage());
+            notifyReporters(row, "版本修正生效失败",
+                    "目标「" + row.getTargetCode() + "」已批准但写入目录失败，管理员会重试，"
+                            + "暂时不要重复上报。",
+                    "WARN", "NONE");
         }
         return toVO(row, true);
     }
@@ -459,6 +475,9 @@ public class CompatFixService {
             row.setApplyTime(LocalDateTime.now());
             transit(row, from, CompatFixStatus.APPLIED, "ADMIN", principal.stableId(), principal.operatorName(),
                     "重试生效成功：" + summary);
+            notifyReporters(row, "版本修正已生效",
+                    "目标「" + row.getTargetCode() + "」的兼容区间已更新，现在可以重新尝试安装。",
+                    "SUCCESS", "RETRY_INSTALL");
         } catch (RuntimeException e) {
             // 仍是 APPLY_FAILED，可继续重试；把最新失败原因写进摘要便于排查。
             row.setAppliedSummary("生效失败：" + e.getMessage());
@@ -487,9 +506,43 @@ public class CompatFixService {
             row.setUpdateTime(LocalDateTime.now());
             requestMapper.updateById(row);
             recordEvent(row.getId(), from, CompatFixStatus.EXPIRED, "SYSTEM", "", "system", "超时未审，自动作废");
+            notifyReporters(row, "版本修正工单已过期",
+                    "目标「" + row.getTargetCode() + "」的工单超过 7 天未审核，已自动作废；"
+                            + "如仍不兼容请重新上报。",
+                    "INFO", "NONE");
             n++;
         }
         return n;
+    }
+
+    /**
+     * 通知这张工单涉及的所有客户端。
+     *
+     * <p>同一个问题会被多台机器分别撞到（工单按语义指纹合并），所以不能只通知
+     * 主设备：所有在 {@code tbl_compat_fix_reporter} 里出现过的 clientId 都要收，
+     * 否则其余机器永远等不到「已生效」的提示。
+     */
+    private void notifyReporters(CompatFixRequest row, String title, String content,
+                                 String level, String clientAction) {
+        try {
+            List<CompatFixReporter> reporters = reporterMapper.selectList(
+                    new QueryWrapper<CompatFixReporter>().eq("request_id", row.getId()));
+            java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+            for (CompatFixReporter reporter : reporters) {
+                if (reporter.getClientId() != null && !reporter.getClientId().isBlank()) {
+                    ids.add(reporter.getClientId());
+                }
+            }
+            if (row.getClientId() != null && !row.getClientId().isBlank()) {
+                ids.add(row.getClientId());
+            }
+            for (String clientId : ids) {
+                noticeService.notifyClient(clientId, title, content, "COMPAT", level, clientAction,
+                        "COMPAT_FIX", String.valueOf(row.getId()));
+            }
+        } catch (Exception e) {
+            log.debug("[CompatFix] 通知上报设备失败 id={} err={}", row.getId(), e.getMessage());
+        }
     }
 
 

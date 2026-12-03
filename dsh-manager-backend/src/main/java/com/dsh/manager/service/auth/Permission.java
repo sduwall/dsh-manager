@@ -85,6 +85,12 @@ public final class Permission {
     /** 审计日志：查看所有变更操作记录（谁改了插件/配方/工作台/用户/配置，结果如何）。 */
     public static final String AUDIT_LOG_VIEW = "audit:log:view";
 
+    /** 通知公告：发布/删除站内公告，查看各通知的已读情况。 */
+    public static final String NOTICE_MANAGE = "notice:manage";
+
+    /** 运行状态：查看数据库/Redis/Centrifugo/JVM/磁盘等实时状态（只读）。 */
+    public static final String SYSTEM_STATUS_VIEW = "system:status:view";
+
     /** 内置角色编码，仅用于种子初始化与数据完整性保护，不用于鉴权。 */
     public static final String ROLE_ADMIN = "ADMIN";
     public static final String ROLE_USER = "USER";

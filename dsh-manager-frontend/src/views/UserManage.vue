@@ -2,6 +2,7 @@
 import { computed, ref, watch, type Component } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import UserListTab from '@/components/user/UserListTab.vue'
+import UserGroupTab from '@/components/user/UserGroupTab.vue'
 import RoleTab from '@/components/user/RoleTab.vue'
 import RoleMenuTab from '@/components/user/RoleMenuTab.vue'
 import PermissionTab from '@/components/user/PermissionTab.vue'
@@ -23,6 +24,7 @@ interface TabDef {
 const tabs = computed<TabDef[]>(() =>
   [
     { name: 'users', label: '用户管理', show: auth.can('user:list'), comp: UserListTab },
+    { name: 'groups', label: '人员分组', show: auth.can('user:list'), comp: UserGroupTab },
     { name: 'roles', label: '角色管理', show: auth.can('role:list'), comp: RoleTab },
     {
       name: 'role-menus',

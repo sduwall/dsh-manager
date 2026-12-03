@@ -18,6 +18,7 @@ import com.dsh.manager.repository.ReleaseNoteMapper;
 import com.dsh.manager.service.cache.ReleaseLatestCache;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.dsh.manager.service.notice.NoticeService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,6 +60,7 @@ public class ReleaseNoteService {
     private final ReleaseNoteMapper releaseNoteMapper;
     private final ReleaseProperties releaseProperties;
     private final ReleaseLatestCache latestCache;
+    private final NoticeService noticeService;
 
     /**
      * 版本列表（默认仅已发布版本；管理端可传 {@code includeDraft=true}）。
@@ -135,6 +137,9 @@ public class ReleaseNoteService {
         latestCache.evict();
         log.info("[Release] 新增版本 id={}, version={}, status={}, operator={}",
                 entity.getId(), version, entity.getStatus(), currentOperator());
+        if (publishNow) {
+            publishNotice(version, entity.getTitle());
+        }
         return detail(entity.getId());
     }
 
@@ -159,6 +164,7 @@ public class ReleaseNoteService {
         // 传 publishNow=true 且当前非发布态 → 立即发布（写 publish_time）
         if (Boolean.TRUE.equals(req.getPublishNow()) && !ReleaseStatus.PUBLISHED.name().equals(existing.getStatus())) {
             releaseNoteMapper.updateStatus(id, ReleaseStatus.PUBLISHED.name(), currentOperator());
+            publishNotice(version, entity.getTitle());
         }
 
         latestCache.evict();
@@ -173,9 +179,22 @@ public class ReleaseNoteService {
         if (!ReleaseStatus.PUBLISHED.name().equals(existing.getStatus())) {
             releaseNoteMapper.updateStatus(id, ReleaseStatus.PUBLISHED.name(), currentOperator());
             log.info("[Release] 发布版本 id={}, version={}", id, existing.getVersion());
+            publishNotice(existing.getVersion(), existing.getTitle());
         }
         latestCache.evict();
         return detail(id);
+    }
+
+    /**
+     * 发版公告：版本首次对外发布时广播一条通知。
+     *
+     * <p>只广播「首次发布」，下线/重新上线不重复打扰；通知失败不影响发版主流程
+     * （{@link NoticeService} 内部吞异常只记日志）。
+     */
+    private void publishNotice(String version, String title) {
+        String head = "新版本 " + version + " 已发布";
+        String content = (title == null || title.isBlank()) ? head : head + "：" + title;
+        noticeService.broadcast(head, content, "RELEASE", "SUCCESS", "/releases");
     }
 
     /** 下线版本（保留 publish_time 便于追溯与重新发布）。 */

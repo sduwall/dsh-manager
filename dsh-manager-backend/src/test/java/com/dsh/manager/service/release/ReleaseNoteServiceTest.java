@@ -53,7 +53,8 @@ class ReleaseNoteServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ReleaseNoteService(mapper, new ReleaseProperties(), latestCache);
+        service = new ReleaseNoteService(mapper, new ReleaseProperties(), latestCache,
+                org.mockito.Mockito.mock(com.dsh.manager.service.notice.NoticeService.class));
     }
 
     private ReleaseNote note(Long id, String version, ReleaseStatus status, LocalDateTime publishTime) {

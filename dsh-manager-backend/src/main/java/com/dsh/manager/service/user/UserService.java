@@ -1,6 +1,8 @@
 package com.dsh.manager.service.user;
 
 import com.dsh.manager.common.PasswordHash;
+import com.dsh.manager.domain.dto.BatchUserRolesRequest;
+import com.dsh.manager.domain.dto.BatchUserStatusRequest;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.dto.UserQueryCondition;
 import com.dsh.manager.domain.dto.UserRegisterRequest;
@@ -15,6 +17,7 @@ import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.auth.AuthContext;
 import com.dsh.manager.service.auth.OidcPrincipal;
 import com.dsh.manager.service.auth.Permission;
+import com.dsh.manager.service.notice.NoticeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -56,6 +59,8 @@ public class UserService {
 
     private final UserMapper userMapper;
     private final AccessGuard accessGuard;
+    private final NoticeService noticeService;
+    private final MenuService menuService;
 
     /** 管控端可分配的角色列表（列表页/编辑弹窗下拉用）；桌面客户端不开放。 */
     public List<String> listAssignableRoles() {
@@ -184,14 +189,99 @@ public class UserService {
             for (String code : rolesAfter) {
                 userMapper.insertUserRole(sub, code);
             }
+            // 角色变了，菜单可见性要立刻重算；否则最长 60s 内还会看到旧侧栏。
+            menuService.invalidate(sub);
         }
         log.info("[User] 更新用户 sub={}, operator={}, rolesChanged={}", sub,
                 principal.operatorName(), req.getRoleCodes() != null);
+
+        // 定向通知：被停用 / 角色或菜单被调整的人必须知道，否则只会以为自己「坏了」。
+        if (Boolean.TRUE.equals(current.getEnabled()) && !enabledAfter) {
+            noticeService.notifyUser(sub, "账号已被停用",
+                    "你的账号已被 " + principal.operatorName() + " 停用，如需恢复请联系管理员。",
+                    "ACCOUNT", "WARN", "");
+        } else if (req.getRoleCodes() != null) {
+            noticeService.notifyUser(sub, "你的角色已调整",
+                    "角色已由 " + principal.operatorName() + " 调整，菜单与权限会在下次刷新页面后生效。",
+                    "PERMISSION", "INFO", "/profile");
+        }
         return enrich(userMapper.selectBySub(sub));
     }
 
-    /** 删除用户：仅管控端 + user:delete，级联清理令牌/会话/授权码/角色关联。 */
+    /**
+     * 批量启用/停用：逐个走 {@link #update}，因此「最后一个管理员保护」「不能停自己」
+     * 这些约束天然复用，不需要在批量入口再写一遍。
+     *
+     * @return 实际处理的用户数（跳过自己）
+     */
     @Transactional(rollbackFor = Exception.class)
+    public int batchSetEnabled(BatchUserStatusRequest req) {
+        OidcPrincipal principal = accessGuard.requireConsole(Permission.USER_UPDATE_ANY);
+        if (req == null || req.getSubs() == null || req.getSubs().isEmpty()) {
+            throw new ParamValidateException("请先选择用户");
+        }
+        if (req.getEnabled() == null) {
+            throw new ParamValidateException("enabled 不能为空");
+        }
+        List<String> subs = req.getSubs().stream().filter(Objects::nonNull)
+                .map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
+        int done = 0;
+        for (String sub : subs) {
+            if (Objects.equals(sub, principal.sub())) {
+                // 允许「批量停用」时把自己排除，避免一次点击把自己锁在门外。
+                continue;
+            }
+            UserUpdateRequest update = new UserUpdateRequest();
+            update.setEnabled(req.getEnabled());
+            update(sub, update);
+            done++;
+        }
+        log.info("[User] 批量{}用户 {} 人，operator={}", Boolean.TRUE.equals(req.getEnabled()) ? "启用" : "停用",
+                done, principal.operatorName());
+        return done;
+    }
+
+    /**
+     * 批量追加角色：在每个人现有角色上做并集，不会清掉原有角色（含 MENU_* 菜单角色）。
+     *
+     * @return 实际处理的用户数
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int batchGrantRoles(BatchUserRolesRequest req) {
+        OidcPrincipal principal = accessGuard.requireConsole(Permission.USER_UPDATE_ANY);
+        if (req == null || req.getSubs() == null || req.getSubs().isEmpty()) {
+            throw new ParamValidateException("请先选择用户");
+        }
+        List<String> newRoles = (req.getRoles() == null ? List.<String>of() : req.getRoles())
+                .stream().filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty())
+                .distinct().toList();
+        if (newRoles.isEmpty()) {
+            throw new ParamValidateException("请先选择要授予的角色");
+        }
+        for (String code : newRoles) {
+            if (userMapper.countRole(code) == 0) {
+                throw new ParamValidateException("未知角色编码：" + code);
+            }
+        }
+        int done = 0;
+        for (String sub : req.getSubs().stream().filter(Objects::nonNull)
+                .map(String::trim).filter(s -> !s.isEmpty()).distinct().toList()) {
+            List<String> merged = new java.util.ArrayList<>(userMapper.listRolesBySub(sub));
+            for (String code : newRoles) {
+                if (!merged.contains(code)) {
+                    merged.add(code);
+                }
+            }
+            UserUpdateRequest update = new UserUpdateRequest();
+            update.setRoleCodes(merged);
+            update(sub, update);
+            done++;
+        }
+        log.info("[User] 批量授权 {} 人，角色={}，operator={}", done, newRoles, principal.operatorName());
+        return done;
+    }
+
+    /** 删除用户：仅管控端 + user:delete，级联清理令牌/会话/授权码/角色关联。 */    @Transactional(rollbackFor = Exception.class)
     public void delete(String sub) {
         OidcPrincipal principal = accessGuard.requireConsole(Permission.USER_DELETE);
         if (Objects.equals(principal.sub(), sub)) {

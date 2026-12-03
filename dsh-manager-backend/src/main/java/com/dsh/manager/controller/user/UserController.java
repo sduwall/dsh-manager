@@ -1,6 +1,8 @@
 package com.dsh.manager.controller.user;
 
 import com.dsh.manager.common.ApiResult;
+import com.dsh.manager.domain.dto.BatchUserRolesRequest;
+import com.dsh.manager.domain.dto.BatchUserStatusRequest;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.dto.UserQueryCondition;
 import com.dsh.manager.domain.dto.UserUpdateRequest;
@@ -63,6 +65,18 @@ public class UserController {
     public ApiResult<Void> delete(@PathVariable String sub) {
         userService.delete(sub);
         return ApiResult.success();
+    }
+
+    /** 批量启用/停用：用户列表勾选多行后一次提交，仅 user:update:any。 */
+    @PostMapping("/batch-status")
+    public ApiResult<Integer> batchStatus(@RequestBody BatchUserStatusRequest req) {
+        return ApiResult.success(userService.batchSetEnabled(req));
+    }
+
+    /** 批量追加角色：不清空原有角色，仅 user:update:any。 */
+    @PostMapping("/batch-roles")
+    public ApiResult<Integer> batchRoles(@RequestBody BatchUserRolesRequest req) {
+        return ApiResult.success(userService.batchGrantRoles(req));
     }
 
     /** 可分配角色下拉：需具备列表或管理权限。 */

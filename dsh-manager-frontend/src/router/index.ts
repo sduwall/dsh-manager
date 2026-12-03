@@ -194,6 +194,27 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '埋点配置', permission: 'track-config:manage' },
       },
       {
+        // 通知中心：全员可见的个人通知（阅读自己的、标记已读），发布/删除按 notice:manage 控制
+        path: 'notices',
+        name: 'notice-center',
+        component: lazy(() => import('@/views/NoticeCenter.vue')),
+        meta: { title: '通知公告' },
+      },
+      {
+        // 运行状态：DB/Redis/Centrifugo/JVM/审计积压 一体体检
+        path: 'system-status',
+        name: 'system-status',
+        component: lazy(() => import('@/views/SystemStatus.vue')),
+        meta: { title: '运行状态', permission: 'system:status:view' },
+      },
+      {
+        // 个人中心：不需要菜单授权，任何登录用户都能改自己的资料与密码
+        path: 'profile',
+        name: 'profile',
+        component: lazy(() => import('@/views/Profile.vue')),
+        meta: { title: '个人中心', alwaysAllowed: true },
+      },
+      {
         // 页面内部按 permissions 决定显示哪些 tab：管理员看到全部，普通用户只有个人资料
         path: 'users',
         name: 'user-manage',
@@ -228,6 +249,8 @@ router.beforeEach(async (to) => {
   }
   // 错误页自身放行，否则会重定向死循环
   if (to.path === '/403') return true
+  // 个人中心等「与菜单无关」的页面：不参与菜单可见性校验
+  if (to.meta.alwaysAllowed === true) return true
   // 菜单级权限：没有对应权限点时也不渲染页面，提示无权访问。
   const required = to.meta.permission
   if (typeof required === 'string' && required && !auth.can(required)) {

@@ -48,7 +48,8 @@ class FeedbackServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new FeedbackService(mapper, new FeedbackProperties(), replyMapper, attachmentMapper);
+        service = new FeedbackService(mapper, new FeedbackProperties(), replyMapper, attachmentMapper,
+                org.mockito.Mockito.mock(com.dsh.manager.service.notice.NoticeService.class));
     }
 
     private FeedbackSubmitRequest request(Integer rating, String content, List<String> issueTypes) {

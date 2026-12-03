@@ -45,6 +45,24 @@ public class MenuService {
     private final MenuMapper menuMapper;
     private final AccessGuard accessGuard;
 
+    /** 个人菜单缓存：侧栏每次进页面都会拉，但角色/菜单变更很低频。 */
+    private static final long CACHE_TTL_MS = 60_000;
+    private final Map<String, CacheEntry> myMenuCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record CacheEntry(List<MenuVO> menus, long expireAt) {
+    }
+
+    /** 角色/菜单/用户授权变更后调用：下一次请求重新计算。 */
+    public void invalidateAll() {
+        myMenuCache.clear();
+    }
+
+    public void invalidate(String sub) {
+        if (sub != null) {
+            myMenuCache.remove(sub);
+        }
+    }
+
     /** 菜单树（含每个菜单直接关联的角色）。读操作需 role:list。 */
     public List<MenuVO> listMenus() {
         accessGuard.requireConsole(Permission.ROLE_LIST);
@@ -75,6 +93,11 @@ public class MenuService {
      */
     public List<MenuVO> listMyMenus() {
         OidcPrincipal principal = AuthContext.require();
+        long now = System.currentTimeMillis();
+        CacheEntry cached = myMenuCache.get(principal.sub());
+        if (cached != null && cached.expireAt() > now) {
+            return cached.menus();
+        }
         List<MenuVO> all = menuMapper.listMenus();
         Map<String, MenuVO> byCode = new LinkedHashMap<>();
         for (MenuVO menu : all) {
@@ -116,6 +139,11 @@ public class MenuService {
         for (MenuVO root : roots) {
             root.getChildren().sort(order);
         }
+        if (myMenuCache.size() > 1000) {
+            myMenuCache.clear();
+        }
+        // 只缓存不可变快照：调用方（Controller 序列化）不得再修改返回对象。
+        myMenuCache.put(principal.sub(), new CacheEntry(List.copyOf(roots), now + CACHE_TTL_MS));
         return roots;
     }
 
@@ -140,6 +168,8 @@ public class MenuService {
         for (String code : codes) {
             menuMapper.insertRoleMenu(roleCode, code);
         }
+        // 该角色的所有成员都要重新计算菜单，直接全清最省心（菜单变更本身很稀疏）。
+        invalidateAll();
         return codes;
     }
 
