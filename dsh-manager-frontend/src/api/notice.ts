@@ -14,7 +14,7 @@ export interface NoticeItem {
   category: string
   categoryLabel?: string
   level: 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR'
-  targetType: 'ALL' | 'USER' | 'CLIENT'
+  targetType: 'ALL' | 'USER' | 'CLIENT' | 'GROUP'
   targetKey?: string
   linkPath?: string
   clientAction?: string
@@ -36,7 +36,7 @@ export interface NoticeCreatePayload {
   content: string
   category?: string
   level?: string
-  targetType?: 'ALL' | 'USER' | 'CLIENT'
+  targetType?: 'ALL' | 'USER' | 'CLIENT' | 'GROUP'
   targetKey?: string
   linkPath?: string
   clientAction?: string

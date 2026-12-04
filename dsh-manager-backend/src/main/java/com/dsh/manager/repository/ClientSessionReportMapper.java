@@ -9,6 +9,7 @@ import com.dsh.manager.domain.vo.OnlineSummaryVO;
 import com.dsh.manager.domain.vo.VersionStatVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -62,6 +63,16 @@ public interface ClientSessionReportMapper extends BaseMapper<ClientSessionRepor
     /** 按 clientId + loginTime 查询会话（命中 uk_client_login）。 */
     ClientSessionReport selectByClientLogin(@Param("clientId") String clientId,
                                             @Param("loginTime") LocalDateTime loginTime);
+
+    /**
+     * 组内成员用过的设备：按组投递通知时，除了给每个人的 {@code notices:u:<sub>} 推一份，
+     * 还要给他们登录过的设备推 {@code notices:c:<clientId>}，否则客户端只能等 5 分钟轮询。
+     */
+    @Select("<script>SELECT DISTINCT s.`client_id` FROM `tbl_client_session_report` s "
+            + "WHERE s.`user_id` IN "
+            + "<foreach collection='subs' item='item' open='(' separator=',' close=')'>#{item}</foreach>"
+            + "</script>")
+    List<String> listClientIdsBySubs(@Param("subs") List<String> subs);
 
     /**
      * 查询同一 clientId 下除本次 loginTime 外的其他 ONLINE 会话（命中 idx_client_id）。

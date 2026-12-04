@@ -10,8 +10,11 @@ import com.dsh.manager.domain.vo.NoticeVO;
 import com.dsh.manager.exception.BizException;
 import com.dsh.manager.exception.ErrorCode;
 import com.dsh.manager.exception.ParamValidateException;
+import com.dsh.manager.repository.ClientSessionReportMapper;
 import com.dsh.manager.repository.NoticeMapper;
 import com.dsh.manager.repository.NoticeReadMapper;
+import com.dsh.manager.repository.UserGroupMapper;
+import com.dsh.manager.repository.UserGroupMemberMapper;
 import com.dsh.manager.service.auth.OidcPrincipal;
 import com.dsh.manager.service.push.CentrifugoService;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +61,10 @@ public class NoticeService {
     private final NoticeMapper noticeMapper;
     private final NoticeReadMapper readMapper;
     private final CentrifugoService centrifugoService;
+    /** GROUP 范围：按组码取成员 sub，再展开到成员当前登录的设备。 */
+    private final UserGroupMapper userGroupMapper;
+    private final UserGroupMemberMapper userGroupMemberMapper;
+    private final ClientSessionReportMapper clientSessionReportMapper;
 
     // ===== 管理端 =====
 
@@ -68,12 +75,15 @@ public class NoticeService {
             throw new ParamValidateException("通知标题不能为空");
         }
         String targetType = normalize(req.getTargetType(), "ALL").toUpperCase(Locale.ROOT);
-        if (!List.of("ALL", "USER", "CLIENT").contains(targetType)) {
-            throw new ParamValidateException("targetType 只能是 ALL/USER/CLIENT");
+        if (!List.of("ALL", "USER", "CLIENT", "GROUP").contains(targetType)) {
+            throw new ParamValidateException("targetType 只能是 ALL/USER/CLIENT/GROUP");
         }
         String targetKey = req.getTargetKey() == null ? "" : req.getTargetKey().trim();
         if (!"ALL".equals(targetType) && targetKey.isEmpty()) {
-            throw new ParamValidateException("定向通知必须指定 targetKey（用户 sub 或 clientId）");
+            throw new ParamValidateException("定向通知必须指定 targetKey（用户 sub / clientId / 分组编码）");
+        }
+        if ("GROUP".equals(targetType) && userGroupMapper.selectByCode(targetKey) == null) {
+            throw new ParamValidateException("分组不存在：" + targetKey);
         }
         Notice n = new Notice();
         n.setTitle(req.getTitle().trim());
@@ -303,6 +313,11 @@ public class NoticeService {
             w.eq("target_type", "ALL");
             if (hasSub) {
                 w.or(o -> o.eq("target_type", "USER").eq("target_key", sub));
+                // 分组通知：读者账号在该组成员里才可见。客户端也走这条分支——它的 sub 来自登录令牌。
+                w.or(o -> o.eq("target_type", "GROUP")
+                        .apply("EXISTS (SELECT 1 FROM tbl_user_group g JOIN tbl_user_group_member m"
+                                + " ON m.group_id = g.id WHERE g.group_code = tbl_notice.target_key"
+                                + " AND m.sub = {0})", sub));
             }
             if (hasClient) {
                 w.or(o -> o.eq("target_type", "CLIENT").eq("target_key", clientId));
@@ -357,17 +372,13 @@ public class NoticeService {
 
     /**
      * 发布到 Centrifugo：ALL → {@code notices:all}，USER → {@code notices:u:<sub>}，
-     * CLIENT → {@code notices:c:<clientId>}。频道常量集中在 {@link CentrifugoService}，
-     * 与签发 token 时的 channels claim 共用同一口径，避免两边各写一份字符串。
+     * CLIENT → {@code notices:c:<clientId>}，GROUP → 组内每个成员的 {@code notices:u:<sub>}
+     * 加上他们登录过的设备 {@code notices:c:<clientId>}（一人一账号频道 + 每台设备一路）。
+     * 频道常量集中在 {@link CentrifugoService}，与签发 token 时的 channels claim 共用同一口径。
      * 未配置通道或发布失败只记 WARN，客户端还有轮询兜底。
      */
     private void publish(Notice n) {
         try {
-            String channel = switch (n.getTargetType()) {
-                case "USER" -> CentrifugoService.noticeUserChannel(n.getTargetKey());
-                case "CLIENT" -> CentrifugoService.noticeClientChannel(n.getTargetKey());
-                default -> CentrifugoService.NOTICE_ALL_CHANNEL;
-            };
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("type", "NOTICE");
             data.put("id", n.getId());
@@ -380,10 +391,49 @@ public class NoticeService {
             data.put("bizId", n.getBizId());
             data.put("linkPath", n.getLinkPath());
             data.put("createTime", n.getCreateTime() == null ? "" : n.getCreateTime().toString());
-            centrifugoService.publish(channel, data);
+            for (String channel : channelsOf(n)) {
+                centrifugoService.publish(channel, data);
+            }
         } catch (Exception e) {
             log.debug("[Notice] 推送失败（客户端轮询兜底）id={} err={}", n.getId(), e.getMessage());
         }
+    }
+
+    /** 一条通知要推哪些频道。GROUP 会展开成多条，其余是一条。 */
+    private List<String> channelsOf(Notice n) {
+        switch (n.getTargetType() == null ? "ALL" : n.getTargetType()) {
+            case "USER":
+                return List.of(CentrifugoService.noticeUserChannel(n.getTargetKey()));
+            case "CLIENT":
+                return List.of(CentrifugoService.noticeClientChannel(n.getTargetKey()));
+            case "GROUP":
+                return groupChannels(n.getTargetKey());
+            default:
+                return List.of(CentrifugoService.NOTICE_ALL_CHANNEL);
+        }
+    }
+
+    /**
+     * 分组通知的频道展开：成员账号频道 + 成员设备的客户端频道。
+     * 组内没人、组里没人登录过客户端都属正常（只是没人收），不报错。
+     */
+    private List<String> groupChannels(String groupCode) {
+        List<String> subs = userGroupMemberMapper.listSubsByGroupCode(groupCode);
+        if (subs == null || subs.isEmpty()) {
+            log.debug("[Notice] 分组 {} 没有成员，通知只入库不推送", groupCode);
+            return List.of();
+        }
+        List<String> channels = new ArrayList<>(subs.size() * 2);
+        for (String sub : subs) {
+            channels.add(CentrifugoService.noticeUserChannel(sub));
+        }
+        List<String> clientIds = clientSessionReportMapper.listClientIdsBySubs(subs);
+        if (clientIds != null) {
+            for (String clientId : clientIds) {
+                channels.add(CentrifugoService.noticeClientChannel(clientId));
+            }
+        }
+        return channels;
     }
 
     private NoticeVO toVO(Notice n, Boolean read, ReadCounts counts) {

@@ -14,9 +14,18 @@ import java.util.List;
  */
 public interface NoticeReadMapper {
 
-    /** 目标范围谓词：与他人无关，只描述「这条通知应不应该给这个读者看」。 */
+    /**
+     * 目标范围谓词：与他人无关，只描述「这条通知应不应该给这个读者看」。
+     *
+     * <p>GROUP 范围按「读者账号是否在该组成员里」判断，管控端和客户端共用同一套规则：
+     * 管控端 reader=sub，客户端 reader=clientId 但 sub 取自其登录令牌，
+     * 所以同一个人两端的可见范围一致，已读却各记各的。
+     */
     String VISIBLE = "(n.expire_time IS NULL OR n.expire_time > NOW()) AND (n.target_type = 'ALL'"
-            + "<if test=\"sub != null and sub != ''\"> OR (n.target_type = 'USER' AND n.target_key = #{sub})</if>"
+            + "<if test=\"sub != null and sub != ''\"> OR (n.target_type = 'USER' AND n.target_key = #{sub})"
+            + " OR (n.target_type = 'GROUP' AND EXISTS (SELECT 1 FROM `tbl_user_group` g"
+            + " JOIN `tbl_user_group_member` m ON m.`group_id` = g.`id`"
+            + " WHERE g.`group_code` = n.target_key AND m.`sub` = #{sub}))</if>"
             + "<if test=\"clientId != null and clientId != ''\"> OR (n.target_type = 'CLIENT' AND n.target_key = #{clientId})</if>"
             + ")";
 

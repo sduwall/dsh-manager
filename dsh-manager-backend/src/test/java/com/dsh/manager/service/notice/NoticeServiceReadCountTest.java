@@ -47,7 +47,10 @@ class NoticeServiceReadCountTest {
         when(noticeMapper.countReads(any())).thenReturn(List.of(
                 Map.of("noticeId", 7L, "consoleCnt", 3L, "clientCnt", 5L)));
 
-        NoticeService service = new NoticeService(noticeMapper, readMapper, mock(CentrifugoService.class));
+        NoticeService service = new NoticeService(noticeMapper, readMapper, mock(CentrifugoService.class),
+                mock(com.dsh.manager.repository.UserGroupMapper.class),
+                mock(com.dsh.manager.repository.UserGroupMemberMapper.class),
+                mock(com.dsh.manager.repository.ClientSessionReportMapper.class));
         NoticeVO vo = service.page(new NoticeQueryCondition()).getList().get(0);
 
         assertEquals(3L, vo.getReadCountConsole(), "管控端按账号去重，单位是人");
@@ -74,7 +77,10 @@ class NoticeServiceReadCountTest {
                         "userName", "李四", "department", "运维部", "ip", "10.0.0.8",
                         "dshStatus", "ONLINE", "lastHeartbeatTime", readAt)));
 
-        NoticeReadersVO vo = new NoticeService(noticeMapper, readMapper, mock(CentrifugoService.class))
+        NoticeReadersVO vo = new NoticeService(noticeMapper, readMapper, mock(CentrifugoService.class),
+                mock(com.dsh.manager.repository.UserGroupMapper.class),
+                mock(com.dsh.manager.repository.UserGroupMemberMapper.class),
+                mock(com.dsh.manager.repository.ClientSessionReportMapper.class))
                 .readers(9L);
 
         assertEquals(1, vo.getConsoleTotal());

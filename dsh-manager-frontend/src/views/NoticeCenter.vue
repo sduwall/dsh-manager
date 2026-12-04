@@ -18,6 +18,7 @@ import {
   type NoticeItem,
   type NoticeReaders,
 } from '@/api/notice'
+import { listUserGroups, type UserGroupInfo } from '@/api/userGroup'
 
 const loading = ref(false)
 const rows = ref<NoticeItem[]>([])
@@ -102,7 +103,26 @@ function openCreate() {
     expireDays: 0,
   })
   dialogVisible.value = true
+  void loadGroups()
 }
+
+/** 分组下拉：组码是投递目标，名字给人看。 */
+const groups = ref<UserGroupInfo[]>([])
+const groupsLoading = ref(false)
+
+async function loadGroups() {
+  if (groups.value.length || groupsLoading.value) return
+  groupsLoading.value = true
+  try {
+    groups.value = await listUserGroups()
+  } catch {
+    /* 没有 user:list 权限时拉不到，退化成手填组码 */
+  } finally {
+    groupsLoading.value = false
+  }
+}
+
+const groupNameOf = (code: string) => groups.value.find((g) => g.groupCode === code)?.groupName || code
 
 async function submit() {
   if (!form.title.trim()) {
@@ -110,7 +130,9 @@ async function submit() {
     return
   }
   if (form.targetType !== 'ALL' && !form.targetKey?.trim()) {
-    ElMessage.warning('定向通知需要填写用户 sub 或客户端 clientId')
+    ElMessage.warning(
+      form.targetType === 'GROUP' ? '请选择要投递的分组' : '定向通知需要填写用户 sub 或客户端 clientId',
+    )
     return
   }
   saving.value = true
@@ -144,7 +166,11 @@ async function remove(row: NoticeItem) {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  // 列表里「分组 · 名称」需要组名，进页面就拉一次，别等打开弹窗才拉
+  void loadGroups()
+})
 </script>
 
 <template>
@@ -187,6 +213,9 @@ onMounted(load)
         <el-table-column label="范围" width="150">
           <template #default="{ row }">
             <span v-if="row.targetType === 'ALL'">全员</span>
+            <el-tooltip v-else-if="row.targetType === 'GROUP'" :content="`组码 ${row.targetKey}`" placement="top">
+              <span>分组 · {{ groupNameOf(row.targetKey) }}</span>
+            </el-tooltip>
             <span v-else-if="row.targetType === 'USER'">用户 {{ row.targetKey }}</span>
             <span v-else>客户端 {{ row.targetKey }}</span>
           </template>
@@ -251,13 +280,33 @@ onMounted(load)
           </el-radio-group>
         </el-form-item>
         <el-form-item label="投递范围">
-          <el-radio-group v-model="form.targetType">
+          <el-radio-group v-model="form.targetType" @change="form.targetKey = ''">
             <el-radio-button value="ALL">全员</el-radio-button>
             <el-radio-button value="USER">指定用户</el-radio-button>
             <el-radio-button value="CLIENT">指定客户端</el-radio-button>
+            <el-radio-button value="GROUP">分组</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="form.targetType !== 'ALL'" label="目标标识">
+        <el-form-item v-if="form.targetType === 'GROUP'" label="目标分组">
+          <el-select
+            v-model="form.targetKey"
+            :loading="groupsLoading"
+            placeholder="选一个人员分组"
+            style="width: 100%"
+            filterable
+          >
+            <el-option
+              v-for="g in groups"
+              :key="g.groupCode"
+              :label="`${g.groupName}（${g.memberCount} 人）`"
+              :value="g.groupCode"
+            />
+          </el-select>
+          <div class="hint small" style="margin-top: 6px">
+            组内每个成员都会收到：管控端账号一条，他登录过的客户端也各收一条。
+          </div>
+        </el-form-item>
+        <el-form-item v-else-if="form.targetType !== 'ALL'" label="目标标识">
           <el-input
             v-model="form.targetKey"
             :placeholder="form.targetType === 'USER' ? 'OIDC sub（u-xxx）' : '客户端 clientId（MAC）'"
