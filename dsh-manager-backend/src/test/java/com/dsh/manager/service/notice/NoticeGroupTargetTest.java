@@ -86,6 +86,8 @@ class NoticeGroupTargetTest {
 
         assertEquals("GROUP", vo.getTargetType());
         assertEquals(GROUP_CODE, vo.getTargetKey(), "组码要 trim 后落库");
+        assertEquals(2, vo.getPushUserCount(), "投递口径：组内 2 个账号");
+        assertEquals(1, vo.getPushClientCount(), "投递口径：这些账号名下有 1 台设备");
 
         ArgumentCaptor<String> channels = ArgumentCaptor.forClass(String.class);
         verify(centrifugo, org.mockito.Mockito.times(3)).publish(channels.capture(), any());
@@ -113,10 +115,12 @@ class NoticeGroupTargetTest {
         req.setTargetType("GROUP");
         req.setTargetKey(GROUP_CODE);
 
-        service(noticeMapper, mock(NoticeReadMapper.class), centrifugo,
+        com.dsh.manager.domain.vo.NoticeVO vo = service(noticeMapper, mock(NoticeReadMapper.class), centrifugo,
                 groupMapper, memberMapper, mock(ClientSessionReportMapper.class)).create(req, null);
 
         verify(noticeMapper).insert(any(Notice.class));
+        assertEquals(0, vo.getPushUserCount(), "空组：0 个账号");
+        assertEquals(0, vo.getPushClientCount(), "空组：0 台设备");
         verify(centrifugo, never()).publish(any(), any());
     }
 }

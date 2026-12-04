@@ -124,6 +124,15 @@ async function loadGroups() {
 
 const groupNameOf = (code: string) => groups.value.find((g) => g.groupCode === code)?.groupName || code
 
+/** 投递范围的人话说法：该送到多少账号 / 多少台设备。 */
+function pushScopeText(row: NoticeItem): string {
+  if (row.targetType === 'ALL') return '全员（所有登录账号 + 所有客户端）'
+  const users = row.pushUserCount ?? 0
+  const clients = row.pushClientCount ?? 0
+  const head = row.targetType === 'GROUP' ? `分组 ${groupNameOf(row.targetKey || '')}` : ''
+  return `${head ? head + '，' : ''}${users} 个账号 / ${clients} 台设备`
+}
+
 async function submit() {
   if (!form.title.trim()) {
     ElMessage.warning('请填写标题')
@@ -218,6 +227,14 @@ onMounted(() => {
             </el-tooltip>
             <span v-else-if="row.targetType === 'USER'">用户 {{ row.targetKey }}</span>
             <span v-else>客户端 {{ row.targetKey }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="投递" width="150">
+          <template #default="{ row }">
+            <el-tooltip :content="pushScopeText(row)" placement="top">
+              <span v-if="row.targetType === 'ALL'" class="hint">全员</span>
+              <span v-else>{{ row.pushUserCount ?? 0 }} 账号 · {{ row.pushClientCount ?? 0 }} 台</span>
+            </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column label="已读" width="110">
@@ -343,6 +360,9 @@ onMounted(() => {
       append-to-body
     >
       <div v-loading="readersLoading">
+        <div v-if="readersNotice" class="hint" style="margin-bottom: 8px">
+          投递范围：{{ pushScopeText(readersNotice) }}
+        </div>
         <div v-if="readers" class="hint" style="margin-bottom: 12px">
           管控端 {{ readers.consoleTotal }} 个账号读过（按账号去重），
           客户端 {{ readers.clientTotal }} 台设备读过（按 clientId 去重）

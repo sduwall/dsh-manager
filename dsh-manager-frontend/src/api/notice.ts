@@ -16,6 +16,10 @@ export interface NoticeItem {
   level: 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR'
   targetType: 'ALL' | 'USER' | 'CLIENT' | 'GROUP'
   targetKey?: string
+  /** 发布时目标账号数（ALL 恒为 0，表示全员） */
+  pushUserCount?: number
+  /** 发布时目标设备数 */
+  pushClientCount?: number
   linkPath?: string
   clientAction?: string
   bizType?: string

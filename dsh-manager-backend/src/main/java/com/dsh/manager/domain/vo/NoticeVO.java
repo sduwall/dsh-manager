@@ -18,6 +18,10 @@ public class NoticeVO {
     private String level;
     private String targetType;
     private String targetKey;
+    /** 发布时目标账号数；ALL 恒为 0，前端按 targetType 显示「全员」。 */
+    private Integer pushUserCount;
+    /** 发布时目标设备数。 */
+    private Integer pushClientCount;
     private String linkPath;
     private String clientAction;
     private String bizType;

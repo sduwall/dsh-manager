@@ -104,8 +104,13 @@ public class NoticeService {
             n.setPublisherSub(publisher.sub() == null ? "" : publisher.sub());
             n.setPublisherName(publisher.operatorName() == null ? "" : publisher.operatorName());
         }
+        // 投递范围在入库前算一次：既用于推送频道展开，也落库成「该送到多少」，
+        // 这样列表上的「已读 N 人 / M 台」有对照，能区分「没人读」和「没送到」。
+        Delivery delivery = deliveryOf(targetType, n.getTargetKey());
+        n.setPushUserCount(delivery.users());
+        n.setPushClientCount(delivery.clients());
         noticeMapper.insert(n);
-        publish(n);
+        publish(n, delivery);
         return toVO(n, null, null);
     }
 
@@ -291,8 +296,11 @@ public class NoticeService {
             n.setBizType(bizType == null ? "" : bizType);
             n.setBizId(bizId == null ? "" : bizId);
             n.setCreateTime(LocalDateTime.now());
+            Delivery delivery = deliveryOf(targetType, targetKey == null ? "" : targetKey);
+            n.setPushUserCount(delivery.users());
+            n.setPushClientCount(delivery.clients());
             noticeMapper.insert(n);
-            publish(n);
+            publish(n, delivery);
         } catch (Exception e) {
             log.warn("[Notice] 写入通知失败（不影响业务）type={} key={} title={} err={}",
                     targetType, targetKey, title, e.getMessage());
@@ -371,13 +379,62 @@ public class NoticeService {
     }
 
     /**
+     * 一条通知要推哪些频道、本来该覆盖多少账号与设备。
+     *
+     * @param channels 频道列表：ALL 一条、USER/CLIENT 一条、GROUP 是成员账号频道 + 成员设备频道
+     * @param users    目标账号数（USER=1、GROUP=成员数、ALL=0 表示全员）
+     * @param clients  目标设备数（CLIENT=1、GROUP=成员登录过的设备数）
+     */
+    private record Delivery(List<String> channels, int users, int clients) {
+    }
+
+    /**
      * 发布到 Centrifugo：ALL → {@code notices:all}，USER → {@code notices:u:<sub>}，
      * CLIENT → {@code notices:c:<clientId>}，GROUP → 组内每个成员的 {@code notices:u:<sub>}
      * 加上他们登录过的设备 {@code notices:c:<clientId>}（一人一账号频道 + 每台设备一路）。
      * 频道常量集中在 {@link CentrifugoService}，与签发 token 时的 channels claim 共用同一口径。
-     * 未配置通道或发布失败只记 WARN，客户端还有轮询兜底。
      */
-    private void publish(Notice n) {
+    private Delivery deliveryOf(String targetType, String targetKey) {
+        String key = targetKey == null ? "" : targetKey;
+        switch (targetType == null ? "ALL" : targetType) {
+            case "USER":
+                return new Delivery(List.of(CentrifugoService.noticeUserChannel(key)), 1, 0);
+            case "CLIENT":
+                return new Delivery(List.of(CentrifugoService.noticeClientChannel(key)), 0, 1);
+            case "GROUP":
+                return groupDelivery(key);
+            default:
+                return new Delivery(List.of(CentrifugoService.NOTICE_ALL_CHANNEL), 0, 0);
+        }
+    }
+
+    /**
+     * 分组投递：成员账号频道 + 成员设备的客户端频道。
+     * 组内没人、组里没人登录过客户端都属正常（只是没人收），不报错。
+     */
+    private Delivery groupDelivery(String groupCode) {
+        List<String> subs = userGroupMemberMapper.listSubsByGroupCode(groupCode);
+        if (subs == null || subs.isEmpty()) {
+            log.debug("[Notice] 分组 {} 没有成员，通知只入库不推送", groupCode);
+            return new Delivery(List.of(), 0, 0);
+        }
+        List<String> clientIds = clientSessionReportMapper.listClientIdsBySubs(subs);
+        List<String> clients = clientIds == null ? List.of() : clientIds;
+        List<String> channels = new ArrayList<>(subs.size() + clients.size());
+        for (String sub : subs) {
+            channels.add(CentrifugoService.noticeUserChannel(sub));
+        }
+        for (String clientId : clients) {
+            channels.add(CentrifugoService.noticeClientChannel(clientId));
+        }
+        return new Delivery(channels, subs.size(), clients.size());
+    }
+
+    /** 推送失败只记 DEBUG：客户端还有轮询兜底，不能因为推不出去把发布搞失败。 */
+    private void publish(Notice n, Delivery delivery) {
+        if (delivery.channels().isEmpty()) {
+            return;
+        }
         try {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("type", "NOTICE");
@@ -391,49 +448,14 @@ public class NoticeService {
             data.put("bizId", n.getBizId());
             data.put("linkPath", n.getLinkPath());
             data.put("createTime", n.getCreateTime() == null ? "" : n.getCreateTime().toString());
-            for (String channel : channelsOf(n)) {
+            for (String channel : delivery.channels()) {
                 centrifugoService.publish(channel, data);
             }
+            log.debug("[Notice] 已推送 id={} 频道 {} 个（账号 {}、设备 {}）",
+                    n.getId(), delivery.channels().size(), delivery.users(), delivery.clients());
         } catch (Exception e) {
             log.debug("[Notice] 推送失败（客户端轮询兜底）id={} err={}", n.getId(), e.getMessage());
         }
-    }
-
-    /** 一条通知要推哪些频道。GROUP 会展开成多条，其余是一条。 */
-    private List<String> channelsOf(Notice n) {
-        switch (n.getTargetType() == null ? "ALL" : n.getTargetType()) {
-            case "USER":
-                return List.of(CentrifugoService.noticeUserChannel(n.getTargetKey()));
-            case "CLIENT":
-                return List.of(CentrifugoService.noticeClientChannel(n.getTargetKey()));
-            case "GROUP":
-                return groupChannels(n.getTargetKey());
-            default:
-                return List.of(CentrifugoService.NOTICE_ALL_CHANNEL);
-        }
-    }
-
-    /**
-     * 分组通知的频道展开：成员账号频道 + 成员设备的客户端频道。
-     * 组内没人、组里没人登录过客户端都属正常（只是没人收），不报错。
-     */
-    private List<String> groupChannels(String groupCode) {
-        List<String> subs = userGroupMemberMapper.listSubsByGroupCode(groupCode);
-        if (subs == null || subs.isEmpty()) {
-            log.debug("[Notice] 分组 {} 没有成员，通知只入库不推送", groupCode);
-            return List.of();
-        }
-        List<String> channels = new ArrayList<>(subs.size() * 2);
-        for (String sub : subs) {
-            channels.add(CentrifugoService.noticeUserChannel(sub));
-        }
-        List<String> clientIds = clientSessionReportMapper.listClientIdsBySubs(subs);
-        if (clientIds != null) {
-            for (String clientId : clientIds) {
-                channels.add(CentrifugoService.noticeClientChannel(clientId));
-            }
-        }
-        return channels;
     }
 
     private NoticeVO toVO(Notice n, Boolean read, ReadCounts counts) {
@@ -446,6 +468,8 @@ public class NoticeService {
         vo.setLevel(n.getLevel());
         vo.setTargetType(n.getTargetType());
         vo.setTargetKey(n.getTargetKey());
+        vo.setPushUserCount(n.getPushUserCount() == null ? 0 : n.getPushUserCount());
+        vo.setPushClientCount(n.getPushClientCount() == null ? 0 : n.getPushClientCount());
         vo.setLinkPath(n.getLinkPath());
         vo.setClientAction(n.getClientAction());
         vo.setBizType(n.getBizType());

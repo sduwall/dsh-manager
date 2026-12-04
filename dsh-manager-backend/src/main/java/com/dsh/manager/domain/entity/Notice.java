@@ -36,11 +36,17 @@ public class Notice {
     /** INFO / SUCCESS / WARN / ERROR —— 前端据此决定颜色与图标。 */
     private String level;
 
-    /** ALL / USER / CLIENT。 */
+    /** ALL / USER / CLIENT / GROUP。 */
     private String targetType;
 
-    /** USER 时是 OIDC sub，CLIENT 时是 clientId，ALL 时为空。 */
+    /** USER 时是 OIDC sub，CLIENT 时是 clientId，GROUP 时是分组编码，ALL 时为空。 */
     private String targetKey;
+
+    /** 发布时目标账号数：USER=1、GROUP=组内成员数、ALL=0（表示全员，按 target_type 判断）。 */
+    private Integer pushUserCount;
+
+    /** 发布时目标设备数：CLIENT=1、GROUP=组内成员登录过的设备数。 */
+    private Integer pushClientCount;
 
     /** 管控端跳转路径，如 /compat-fixes。 */
     private String linkPath;
