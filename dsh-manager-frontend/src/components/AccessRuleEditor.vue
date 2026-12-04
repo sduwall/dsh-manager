@@ -75,15 +75,19 @@ applyFromJson(props.modelValue)
 
 async function loadOptions() {
   try {
-    const [clients, tenants, workspaces] = await Promise.all([
-      listCapabilityClients({ page: 1, size: 200 }).catch(() => null),
+    // size 上限是 100（后端 PageQuery 硬校验，超了直接 40001），要更多就翻页。
+    // 之前一次要 200 会被拒，catch 一吞，MAC/IP/账号候选值就全空，看着像"没有数据"。
+    const [page1, page2, tenants, workspaces] = await Promise.all([
+      listCapabilityClients({ page: 1, size: 100 }).catch(() => null),
+      listCapabilityClients({ page: 2, size: 100 }).catch(() => null),
       listCapabilityTenants().catch(() => null),
       listWorkspaces().catch(() => null),
     ])
+    const clientRows = [...(page1?.list ?? []), ...(page2?.list ?? [])]
     const macs = new Set<string>()
     const ips = new Set<string>()
     const users = new Set<string>()
-    for (const c of clients?.list ?? []) {
+    for (const c of clientRows) {
       if (c.clientMac) macs.add(c.clientMac)
       if (c.clientIp) ips.add(c.clientIp)
       if (c.userName) users.add(c.userName)

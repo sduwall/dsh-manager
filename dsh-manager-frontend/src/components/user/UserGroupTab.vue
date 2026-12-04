@@ -113,13 +113,26 @@ async function remove(row: UserGroupInfo) {
   await load()
 }
 
-/** 用户下拉：分组成员选择器用，取前 500 个足够覆盖内部团队规模。 */
+/**
+ * 用户下拉：分组成员选择器用。
+ *
+ * <p>后端分页 size 上限是 100（PageQuery 里硬校验，超了直接 40001「size 必须在 1~100 之间」），
+ * 所以这里按 100 一页翻到底，而不是一次要 500 —— 之前一次要 500 会让整个弹窗弹红报错、成员列表也勾不出来。
+ */
+const USERS_PAGE_SIZE = 100
+const USERS_MAX = 1000
+
 async function ensureUsers() {
   if (userOptions.value.length) return
   userLoading.value = true
   try {
-    const page = await listUsers({ page: 1, size: 500 })
-    userOptions.value = page.list
+    const all: UserInfo[] = []
+    for (let p = 1; p * USERS_PAGE_SIZE <= USERS_MAX + USERS_PAGE_SIZE; p += 1) {
+      const res = await listUsers({ page: p, size: USERS_PAGE_SIZE })
+      all.push(...res.list)
+      if (res.list.length < USERS_PAGE_SIZE || all.length >= res.total) break
+    }
+    userOptions.value = all
   } catch {
     userOptions.value = []
   } finally {
