@@ -425,7 +425,7 @@ function onSubmitted(): void {
         v-model:current-page="page"
         v-model:page-size="size"
         :total="total"
-        :page-sizes="[20, 50, 100]"
+        :page-sizes="[10, 20, 50, 100]"
         layout="total, sizes, prev, pager, next"
         style="margin-top: 12px; justify-content: flex-end"
         @size-change="handleSizeChange"

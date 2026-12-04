@@ -529,7 +529,7 @@ watch(activeType, () => {
                 :page-size="dailyPageSize"
                 :total="dailyTotal"
                 :current-page="dailyPage"
-                :page-sizes="[5, 10, 20, 50]"
+                :page-sizes="[10, 20, 50, 100]"
                 small
                 @current-change="onDailyPageChange"
                 @size-change="onDailySizeChange"

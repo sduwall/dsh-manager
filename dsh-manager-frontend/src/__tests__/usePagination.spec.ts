@@ -6,10 +6,10 @@ describe('composables/usePagination', () => {
   // usePagination 内部读取 generalSetting store 的默认 page size，需先激活 Pinia
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('初始 page=1 size=20', () => {
+  it('初始 page=1 size=10', () => {
     const { page, size } = usePagination(() => undefined)
     expect(page.value).toBe(1)
-    expect(size.value).toBe(20)
+    expect(size.value).toBe(10)
   })
 
   it('load 调用 fetch 并传入当前分页', async () => {

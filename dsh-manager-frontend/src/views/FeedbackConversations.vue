@@ -106,7 +106,7 @@ const flowLoading = ref(false)
 const flowList = ref<FeedbackReplyRow[]>([])
 const flowTotal = ref(0)
 const flowPage = ref(1)
-const flowSize = ref(20)
+const flowSize = ref(10)
 
 async function loadFlow(): Promise<void> {
   flowLoading.value = true
@@ -137,7 +137,7 @@ const userLoading = ref(false)
 const userList = ref<FeedbackUserAgg[]>([])
 const userTotal = ref(0)
 const userPage = ref(1)
-const userSize = ref(20)
+const userSize = ref(10)
 const selectedUserId = ref<string | null>(null)
 
 const timelineLoading = ref(false)

@@ -6,12 +6,12 @@ import lombok.Data;
 /**
  * 分页查询基类。
  *
- * <p>page 从 1 起；size 默认 20、上限 100（超上限返回 40001）。
+ * <p>page 从 1 起；size 默认 10、上限 100（超上限返回 40001）。
  */
 @Data
 public class PageQuery {
 
-    private static final int DEFAULT_SIZE = 20;
+    private static final int DEFAULT_SIZE = 10;
     private static final int MAX_SIZE = 100;
 
     private Integer page;

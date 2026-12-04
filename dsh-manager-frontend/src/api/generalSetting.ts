@@ -32,7 +32,7 @@ export interface GeneralSetting {
 export const DEFAULT_GENERAL_SETTING: GeneralSetting = {
   platformName: '客户端管控台',
   defaultHome: '/online',
-  pageSize: '20',
+  pageSize: '10',
   refreshInterval: '30',
   themeHue: '210',
   showReleaseDot: 'true',
@@ -130,6 +130,14 @@ const HOME_OPTIONS: Array<{ label: string; value: string }> = [
   { label: '埋点配置', value: '/track-config' },
 ]
 
+/** 每页条数只给这四档：默认 10，上限 100（后端 PageQuery.MAX_SIZE 也是 100）。 */
+const PAGE_SIZE_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: '10 条 / 页（默认）', value: '10' },
+  { label: '20 条 / 页', value: '20' },
+  { label: '50 条 / 页', value: '50' },
+  { label: '100 条 / 页', value: '100' },
+]
+
 /** 预置配置项的显示与校验规则；表里新增的行若未在此登记，页面降级为文本框。 */
 export const GENERAL_SCHEMA: Record<string, DictSchema> = {
   platformName: {
@@ -141,8 +149,8 @@ export const GENERAL_SCHEMA: Record<string, DictSchema> = {
     hint: '访问根路径 / 时跳转的页面',
   },
   pageSize: {
-    label: '默认每页条数', valueType: 'number', min: 10, max: 200,
-    hint: '已打开的页面在下次进入时生效',
+    label: '默认每页条数', valueType: 'select', options: PAGE_SIZE_OPTIONS,
+    hint: '列表页的默认每页条数，下拉可选 10 / 20 / 50 / 100（上限 100）；已打开的页面在下次进入时生效',
   },
   refreshInterval: {
     label: '默认轮询间隔（秒）', valueType: 'number', min: 5, max: 3600,

@@ -904,7 +904,7 @@ SELECT 'defaultHome','/online','平台与导航','system',NOW(),NOW(),0 FROM DUA
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='平台与导航' AND `dict_type_code`='defaultHome' AND `deleted`=0);
 
 INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
-SELECT 'pageSize','20','列表与刷新','system',NOW(),NOW(),0 FROM DUAL
+SELECT 'pageSize','10','列表与刷新','system',NOW(),NOW(),0 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='列表与刷新' AND `dict_type_code`='pageSize' AND `deleted`=0);
 
 INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)

@@ -80,7 +80,8 @@ export const useGeneralSettingStore = defineStore('generalSetting', () => {
 
   const platformName = computed(() => data.value.platformName || DEFAULT_GENERAL_SETTING.platformName)
   const defaultHome = computed(() => data.value.defaultHome || DEFAULT_GENERAL_SETTING.defaultHome)
-  const pageSize = computed(() => toInt(data.value.pageSize, 20, 10, 200))
+  // 默认每页 10 条：100 条一屏可读性差，且后端 PageQuery 上限就是 100
+  const pageSize = computed(() => toInt(data.value.pageSize, 10, 10, 100))
   const refreshInterval = computed(() => toInt(data.value.refreshInterval, 30, 5, 3600))
   const themeHue = computed(() => toInt(data.value.themeHue, 210, 0, 360))
   const showReleaseDot = computed(() => String(data.value.showReleaseDot).toLowerCase() !== 'false')

@@ -19,7 +19,7 @@ const loading = ref(false)
 const rows = ref<AuditLogItem[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = ref(20)
+const size = ref(10)
 const exporting = ref(false)
 const modules = [
   { label: '全部模块', value: 'ALL' },
@@ -200,7 +200,7 @@ onMounted(load)
         v-model:current-page="page"
         v-model:page-size="size"
         :total="total"
-        :page-sizes="[20, 50, 100, 200]"
+        :page-sizes="[10, 20, 50, 100]"
         layout="total, sizes, prev, pager, next, jumper"
         style="margin-top: 12px; justify-content: flex-end"
         @current-change="load"

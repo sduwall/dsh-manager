@@ -100,7 +100,7 @@ class RoleServiceTest {
     void pagePermissionsPushesKeywordAndOffsetToSql() {
         PermissionVO row = new PermissionVO();
         row.setPermissionCode("role:list");
-        when(roleMapper.selectPermissionsPage("role", 0, 20)).thenReturn(List.of(row));
+        when(roleMapper.selectPermissionsPage("role", 0, 10)).thenReturn(List.of(row));
         when(roleMapper.countPermissionsPage("role")).thenReturn(3L);
         when(roleMapper.listRolesOfPermission("role:list")).thenReturn(List.of("ADMIN"));
 
@@ -111,9 +111,9 @@ class RoleServiceTest {
 
         assertEquals(3L, result.getTotal());
         assertEquals(1, result.getPage());
-        assertEquals(20, result.getSize());
+        assertEquals(10, result.getSize());
         assertEquals(List.of("ADMIN"), result.getList().get(0).getRoles());
-        verify(roleMapper).selectPermissionsPage("role", 0, 20);
+        verify(roleMapper).selectPermissionsPage("role", 0, 10);
         verify(roleMapper, never()).listPermissions();
     }
 
