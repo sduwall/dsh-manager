@@ -20,6 +20,8 @@ export interface GeneralSetting {
   defaultHome: string
   /** 每页候选行数（逗号分隔，如 10,20,50,100），第一个为默认每页条数 */
   pageSize: string
+  /** 最大每页条数：后端 PageQuery 的硬上限，各页下拉也不超过它 */
+  maxPageSize: string
   /** 页面默认轮询间隔（秒） */
   refreshInterval: string
   /** 内容区背景色相 0~360 */
@@ -33,14 +35,15 @@ export const DEFAULT_GENERAL_SETTING: GeneralSetting = {
   platformName: '客户端管控台',
   defaultHome: '/online',
   pageSize: '10,20,50,100',
+  maxPageSize: '100',
   refreshInterval: '30',
   themeHue: '210',
   showReleaseDot: 'true',
 }
 
-/** 全局 store 只需要这 6 个核心配置，避免每次拉全量字典。 */
+/** 全局 store 只需要这几个核心配置，避免每次拉全量字典。 */
 export const CORE_SETTING_KEYS = [
-  'platformName', 'defaultHome', 'pageSize', 'refreshInterval', 'themeHue', 'showReleaseDot',
+  'platformName', 'defaultHome', 'pageSize', 'maxPageSize', 'refreshInterval', 'themeHue', 'showReleaseDot',
 ]
 
 /** 一行字典记录（后端 DictBlockVO.Item）。 */
@@ -135,37 +138,49 @@ const HOME_OPTIONS: Array<{ label: string; value: string }> = [
 /** 「每页候选行数」的内置兜底：10 / 20 / 50 / 100，第一个即默认每页条数。 */
 export const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 
-/** 单页条数的硬上限：后端 PageQuery.MAX_SIZE 也是 100，超过会被 40001 拒掉。 */
-export const MAX_PAGE_SIZE = 100
+/**
+ * 「最大每页条数」的默认值，与后端 PageSizePolicy.DEFAULT_MAX 一致。
+ * 这个值本身可以在通用配置里改（「最大每页条数」那一项），后端 PageQuery 直接按它校验。
+ */
+export const DEFAULT_MAX_PAGE_SIZE = 100
+
+/**
+ * 「最大每页条数」允许设到多大：再大就接近全表扫描了，留这个天花板防止误配把库拖死。
+ * 想放开得同时改后端 PageSizePolicy.CEILING。
+ */
+export const MAX_PAGE_SIZE_CEILING = 1000
 
 /** 候选行数的分隔符：半角/全角逗号、分号、顿号、空白都算，管理员手输不用切输入法。 */
 const PAGE_SIZE_SPLIT = /[,，;；、\s]+/
 
 /**
  * 解析「每页候选行数」配置：逗号 / 分号 / 空格 / 换行分隔的正整数。
- * 去重升序，越界（1~100）与非数字项直接丢弃；全空时退回内置档位。
+ * 去重升序，超出「最大每页条数」与非数字项直接丢弃；全空时退回内置档位。
  * 页面下拉直接吃这个结果，所以管理员新增档位后各页立即多出一个选项。
  */
-export function parsePageSizeOptions(raw: string | null | undefined): number[] {
+export function parsePageSizeOptions(
+  raw: string | null | undefined,
+  max: number = DEFAULT_MAX_PAGE_SIZE,
+): number[] {
   const out = new Set<number>()
   for (const seg of String(raw ?? '').split(PAGE_SIZE_SPLIT)) {
     if (!seg) continue
     const n = Number(seg)
-    if (!Number.isInteger(n) || n < 1 || n > MAX_PAGE_SIZE) continue
+    if (!Number.isInteger(n) || n < 1 || n > max) continue
     out.add(n)
   }
   const list = [...out].sort((a, b) => a - b)
   return list.length ? list : [...DEFAULT_PAGE_SIZE_OPTIONS]
 }
 
-/** 保存前校验「每页候选行数」：至少一项、每项为 1~100 的整数。 */
-export function validatePageSizeOptions(raw: string): string | null {
+/** 保存前校验「每页候选行数」：至少一项、每项为不超过上限的整数。 */
+export function validatePageSizeOptions(raw: string, max: number = MAX_PAGE_SIZE_CEILING): string | null {
   const segs = String(raw ?? '').split(PAGE_SIZE_SPLIT).filter(Boolean)
   if (!segs.length) return '每页候选行数至少要填一项，如 10,20,50,100'
   for (const seg of segs) {
     const n = Number(seg)
-    if (!Number.isInteger(n) || n < 1 || n > MAX_PAGE_SIZE) {
-      return `每页候选行数含非法项「${seg}」：只能是 1~${MAX_PAGE_SIZE} 的整数`
+    if (!Number.isInteger(n) || n < 1 || n > max) {
+      return `每页候选行数含非法项「${seg}」：只能是 1~${max} 的整数，且不能超过「最大每页条数」`
     }
   }
   return null
@@ -184,7 +199,12 @@ export const GENERAL_SCHEMA: Record<string, DictSchema> = {
   pageSize: {
     label: '每页候选行数', valueType: 'text', check: validatePageSizeOptions,
     hint: '逗号分隔，如 10,20,50,100（默认）；各列表页「每页条数」下拉就按这里展示，'
-      + '新增一个值各页就多一个可选档位；第一个是默认每页条数，单项取值 1~100',
+      + '新增一个值各页就多一个可选档位；第一个是默认每页条数，单项不能超过「最大每页条数」',
+  },
+  maxPageSize: {
+    label: '最大每页条数', valueType: 'number', min: 10, max: MAX_PAGE_SIZE_CEILING,
+    hint: '后端分页校验的硬上限，也是各页「每页条数」下拉的最大档位；改它会立刻影响所有接口，'
+      + '保存时需要二次确认。调大前先评估列表查询与导出的压力',
   },
   refreshInterval: {
     label: '默认轮询间隔（秒）', valueType: 'number', min: 5, max: 3600,

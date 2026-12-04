@@ -6,13 +6,13 @@ import lombok.Data;
 /**
  * 分页查询基类。
  *
- * <p>page 从 1 起；size 默认 10、上限 100（超上限返回 40001）。
+ * <p>page 从 1 起；size 默认 10，上限取「通用配置 · 最大每页条数」（{@link PageSizePolicy}，
+ * 默认 100，可在管控端改），超上限返回 40001。
  */
 @Data
 public class PageQuery {
 
     private static final int DEFAULT_SIZE = 10;
-    private static final int MAX_SIZE = 100;
 
     private Integer page;
     private Integer size;
@@ -22,8 +22,11 @@ public class PageQuery {
         if (page != null && page < 1) {
             throw new ParamValidateException("page 必须 ≥ 1");
         }
-        if (size != null && (size < 1 || size > MAX_SIZE)) {
-            throw new ParamValidateException("size 必须在 1~100 之间");
+        if (size != null) {
+            int max = PageSizePolicy.max();
+            if (size < 1 || size > max) {
+                throw new ParamValidateException("size 必须在 1~" + max + " 之间");
+            }
         }
     }
 

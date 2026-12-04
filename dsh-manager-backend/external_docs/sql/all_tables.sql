@@ -908,6 +908,10 @@ SELECT 'pageSize','10,20,50,100','列表与刷新','system',NOW(),NOW(),0 FROM D
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='列表与刷新' AND `dict_type_code`='pageSize' AND `deleted`=0);
 
 INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'maxPageSize','100','列表与刷新','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='列表与刷新' AND `dict_type_code`='maxPageSize' AND `deleted`=0);
+
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
 SELECT 'refreshInterval','30','列表与刷新','system',NOW(),NOW(),0 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='列表与刷新' AND `dict_type_code`='refreshInterval' AND `deleted`=0);
 

@@ -26,6 +26,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import com.dsh.manager.domain.dto.PageSizePolicy;
+
 import java.io.File;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -87,11 +89,18 @@ public class GeneralSettingService {
     /** 单次 IN 查询的 code 数量上限，避免 SQL 过长。 */
     private static final int IN_BATCH_SIZE = 500;
 
+    /** 分页相关的两个配置项：候选档位清单、单页条数上限（PageQuery 读上限做校验）。 */
+    private static final String PAGE_SIZE_KEY = "pageSize";
+    private static final String MAX_PAGE_SIZE_KEY = "maxPageSize";
+    /** 上限能设的最小值：比默认每页 10 还小就没法用了。 */
+    private static final int MIN_MAX_PAGE_SIZE = 10;
+
     /** 表缺失 / 首次启动时的内置兜底值，保证前端始终能拿到一套完整配置。 */
     private static final Map<String, String> FALLBACK = Map.of(
             "platformName", "客户端管控台",
             "defaultHome", "/online",
             "pageSize", "10,20,50,100",
+            "maxPageSize", "100",
             "refreshInterval", "30",
             "themeHue", "210",
             "showReleaseDot", "true");
@@ -407,8 +416,11 @@ public class GeneralSettingService {
             }
             validateCentrifugoValue(code, v);
             validateFeedbackAttachmentDir(code, v);
+            validatePageSizeValue(code, v);
             normalized.put(code, v);
         }
+        // 候选行数与最大每页条数联动校验：候选档位超过上限的话，用户一选就被 40001 拒
+        validatePageSizeAgainstMax(current, normalized);
 
         List<Change> changes = new ArrayList<>();
         for (Map.Entry<String, String> e : normalized.entrySet()) {
@@ -467,6 +479,62 @@ public class GeneralSettingService {
         }
         if (normalized.contains("//")) {
             throw new IllegalArgumentException("附件存储路径不能包含连续分隔符");
+        }
+    }
+
+    /**
+     * 「最大每页条数」校验：必须是 10~{@link PageSizePolicy#CEILING} 的整数。
+     * 上限本身可改，但改大等于放开所有列表接口的单次返回量，页面侧还要求二次确认。
+     */
+    private static void validatePageSizeValue(String code, String value) {
+        if (!MAX_PAGE_SIZE_KEY.equals(code)) {
+            return;
+        }
+        int v;
+        try {
+            v = Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("最大每页条数必须是整数");
+        }
+        if (v < MIN_MAX_PAGE_SIZE || v > PageSizePolicy.CEILING) {
+            throw new IllegalArgumentException("最大每页条数必须在 " + MIN_MAX_PAGE_SIZE
+                    + "~" + PageSizePolicy.CEILING + " 之间");
+        }
+    }
+
+    /**
+     * 候选行数与最大每页条数联动：候选清单里不能有超过上限的值，
+     * 否则用户在下拉里选中就被后端 40001 拒（报文里的上限也是新值）。
+     * 只校验其中一个变更时，另一个取当前生效值。
+     */
+    private static void validatePageSizeAgainstMax(Snapshot current, Map<String, String> normalized) {
+        String maxRaw = normalized.getOrDefault(MAX_PAGE_SIZE_KEY,
+                current.values.getOrDefault(MAX_PAGE_SIZE_KEY, String.valueOf(PageSizePolicy.DEFAULT_MAX)));
+        String listRaw = normalized.getOrDefault(PAGE_SIZE_KEY,
+                current.values.getOrDefault(PAGE_SIZE_KEY, "10,20,50,100"));
+        int max;
+        try {
+            max = Integer.parseInt(maxRaw.trim());
+        } catch (NumberFormatException e) {
+            max = PageSizePolicy.DEFAULT_MAX;
+        }
+        for (String seg : listRaw.split("[,，;；、\\s]+")) {
+            if (seg.isEmpty()) {
+                continue;
+            }
+            int n;
+            try {
+                n = Integer.parseInt(seg);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("每页候选行数含非法项: " + seg);
+            }
+            if (n < 1) {
+                throw new IllegalArgumentException("每页候选行数含非法项: " + seg + "（必须 ≥ 1）");
+            }
+            if (n > max) {
+                throw new IllegalArgumentException("每页候选行数里的 " + n
+                        + " 超过最大每页条数 " + max + "，请先调大最大每页条数或去掉该档位");
+            }
         }
     }
 
@@ -659,6 +727,8 @@ public class GeneralSettingService {
     /** 替换快照并异步落本地文件；Redis 副本只在管理端写入后刷新，避免每个节点重复写。 */
     private void applySnapshot(Snapshot next, boolean writeRedis) {
         snapshot = next;
+        // 上限随配置一起生效：PageQuery 校验读的是这个静态值，换完快照所有接口立刻按新上限走
+        PageSizePolicy.apply(next.values.get(MAX_PAGE_SIZE_KEY));
         writeLocalSnapshotAsync(next);
         if (writeRedis) {
             redis.writeSnapshot(next.version, snapshotJson(next));

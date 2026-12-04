@@ -25,6 +25,7 @@ import {
   getGeneralChanges,
   rollbackGeneralSetting,
   schemaFor,
+  validatePageSizeOptions,
   type BlockMeta,
   type DictBlock,
   type DictChange,
@@ -284,7 +285,39 @@ function validate(payload: Record<string, string>): string | null {
     const customError = schema.check?.(v)
     if (customError) return customError
   }
+  // 候选行数与「最大每页条数」联动：候选档位不能超过上限，否则用户选了会被后端 400 拒
+  const effectiveMax = Number(payload.maxPageSize ?? general.maxPageSize)
+  if (Number.isInteger(effectiveMax)) {
+    const candidates = payload.pageSize ?? String(values.pageSize ?? DEFAULT_GENERAL_SETTING.pageSize)
+    const candidateError = validatePageSizeOptions(candidates, effectiveMax)
+    if (candidateError) return `「最大每页条数」是 ${effectiveMax}，${candidateError}`
+  }
   return null
+}
+
+/**
+ * 「最大每页条数」改动会让所有接口的分页上限一起变，属于高影响配置：
+ * 保存前必须二次确认；取消则整批不保存（不静默跳过这一项）。
+ */
+async function confirmMaxPageSize(payload: Record<string, string>): Promise<boolean> {
+  if (!('maxPageSize' in payload)) return true
+  const next = Number(payload.maxPageSize)
+  const prev = general.maxPageSize
+  if (next === prev) return true
+  const direction = next > prev ? '调大' : '调小'
+  try {
+    await ElMessageBox.confirm(
+      `最大每页条数将从 ${prev} 改为 ${next}（${direction}）。\n`
+      + '这是后端分页校验的硬上限，保存后所有列表接口立即按新值生效：'
+      + '调小会让超出上限的「每页候选行数」档位失效、历史请求被拒；调大则单页可能返回更多数据，'
+      + '列表查询与导出的内存、耗时都会上涨。\n确认修改？',
+      '修改最大每页条数',
+      { type: 'warning', confirmButtonText: '确认修改', cancelButtonText: '不改了' },
+    )
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -302,6 +335,7 @@ async function onSaveBlock(block: DictBlock): Promise<void> {
     ElMessage.warning(error)
     return
   }
+  if (!(await confirmMaxPageSize(payload))) return
   savingBlock.value = block.type
   try {
     await general.save(payload)
@@ -326,6 +360,7 @@ async function onSaveAll(): Promise<void> {
     ElMessage.warning(error)
     return
   }
+  if (!(await confirmMaxPageSize(payload))) return
   saving.value = true
   try {
     await general.save(payload)
