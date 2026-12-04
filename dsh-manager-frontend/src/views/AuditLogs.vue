@@ -115,6 +115,10 @@ function clearSelection() {
 
 /** 把导出的二进制落成下载，两条导出路径共用。 */
 function downloadCsv(blob: Blob, prefix: string) {
+  // 兜底：拿到空值（例如取错响应体）时给一句能看懂的话，而不是 createObjectURL 的原始异常。
+  if (!(blob instanceof Blob) || blob.size === 0) {
+    throw new Error('导出接口没有返回文件内容')
+  }
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -140,8 +144,8 @@ async function exportCsv() {
     })
     downloadCsv(blob, 'audit')
     ElMessage.success('已开始下载')
-  } catch {
-    ElMessage.error('导出失败，请缩小时间范围后重试')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? `导出失败：${e.message}` : '导出失败，请缩小时间范围后重试')
   } finally {
     exporting.value = false
   }
@@ -159,8 +163,8 @@ async function exportSelected() {
     const blob = await exportAuditLogs({ ids })
     downloadCsv(blob, 'audit-selected')
     ElMessage.success(`已导出 ${selectedCount.value} 条`)
-  } catch {
-    ElMessage.error('导出选中记录失败')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? `导出选中记录失败：${e.message}` : '导出选中记录失败')
   } finally {
     exportingSelected.value = false
   }

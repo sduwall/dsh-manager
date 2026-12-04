@@ -4,7 +4,7 @@
  * 后端由 AuditFilter 统一记录所有非 GET 的 /api 变更请求（插件/技能/配方/工作台/
  * 模型/发版/用户/角色/菜单/通用配置等），本页只做只读检索；没有删除接口。
  */
-import { get } from './request'
+import instance, { get } from './request'
 import type { PageResult } from '@/types/api'
 
 export interface AuditLogItem {
@@ -82,7 +82,12 @@ export function exportAuditLogs(params: {
    */
   ids?: string
 }): Promise<Blob> {
-  return get<Blob>('/v1/audit/export', { params, responseType: 'blob' })
+  // 二进制响应不能用 `get<T>()`：拦截器对 blob 原样放行，返回值就是 AxiosResponse，
+  // 再取 `.data.data` 会拿到 undefined（`URL.createObjectURL(undefined)` 直接抛错，
+  // 页面只看到「导出失败」而网络面板里其实是 200）。这里直接取 `.data`。
+  return instance
+    .get('/v1/audit/export', { params, responseType: 'blob' })
+    .then((response) => response.data as Blob)
 }
 
 /** 我的操作记录（任何登录用户可用，按本人 sub 过滤）。 */
