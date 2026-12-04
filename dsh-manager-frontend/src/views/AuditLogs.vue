@@ -14,12 +14,15 @@ import {
   pageAuditLogs,
   type AuditLogItem,
 } from '@/api/audit'
+import { usePageSizeOptions } from '@/composables/usePagination'
 
 const loading = ref(false)
 const rows = ref<AuditLogItem[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = ref(10)
+/** 每页候选行数取通用配置，默认 10 */
+const pageSizes = usePageSizeOptions()
+const size = ref(pageSizes.value[0] ?? 10)
 const exporting = ref(false)
 const modules = [
   { label: '全部模块', value: 'ALL' },
@@ -200,7 +203,7 @@ onMounted(load)
         v-model:current-page="page"
         v-model:page-size="size"
         :total="total"
-        :page-sizes="[10, 20, 50, 100]"
+        :page-sizes="pageSizes"
         layout="total, sizes, prev, pager, next, jumper"
         style="margin-top: 12px; justify-content: flex-end"
         @current-change="load"

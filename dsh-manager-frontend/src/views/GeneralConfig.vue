@@ -280,6 +280,9 @@ function validate(payload: Record<string, string>): string | null {
         && !schema.options.some(o => o.value === v)) {
       return `${schema.label} 的取值不在允许列表中`
     }
+    // 多值类配置（如每页候选行数）自带校验函数，返回文案即拦截
+    const customError = schema.check?.(v)
+    if (customError) return customError
   }
   return null
 }

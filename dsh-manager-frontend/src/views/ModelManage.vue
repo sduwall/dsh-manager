@@ -57,7 +57,7 @@ const rules: FormRules = {
 
 const dialogTitle = computed(() => (editingId.value == null ? '新增模型' : '编辑模型'))
 
-const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePagination(async (p, s) => {
+const { page, size, total, pageSizes, load, handleSizeChange, handleCurrentChange } = usePagination(async (p, s) => {
   loading.value = true
   try {
     const res = await listModels({
@@ -229,7 +229,7 @@ async function onDelete(row: ModelInfo) {
         v-model:current-page="page"
         v-model:page-size="size"
         :total="total"
-        :page-sizes="[10, 20, 50, 100]"
+        :page-sizes="pageSizes"
         layout="total, sizes, prev, pager, next"
         style="margin-top: 12px; justify-content: flex-end"
         @size-change="handleSizeChange"

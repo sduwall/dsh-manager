@@ -19,12 +19,15 @@ import {
   type NoticeReaders,
 } from '@/api/notice'
 import { listUserGroups, type UserGroupInfo } from '@/api/userGroup'
+import { usePageSizeOptions } from '@/composables/usePagination'
 
 const loading = ref(false)
 const rows = ref<NoticeItem[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = ref(10)
+/** 每页候选行数取通用配置，默认 10 */
+const pageSizes = usePageSizeOptions()
+const size = ref(pageSizes.value[0] ?? 10)
 const keyword = ref('')
 const category = ref('ALL')
 
@@ -260,7 +263,7 @@ onMounted(() => {
         v-model:current-page="page"
         v-model:page-size="size"
         :total="total"
-        :page-sizes="[10, 20, 50, 100]"
+        :page-sizes="pageSizes"
         layout="total, sizes, prev, pager, next"
         style="margin-top: 12px; justify-content: flex-end"
         @current-change="load"

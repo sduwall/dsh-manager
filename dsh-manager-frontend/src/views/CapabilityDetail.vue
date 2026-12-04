@@ -15,6 +15,7 @@ import {
   type ProfileOption,
 } from '@/api/capability'
 import type { CapabilityDetailRow, CapabilityDetailInfo } from '@/types/api'
+import { usePageSizeOptions } from '@/composables/usePagination'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,7 +47,9 @@ const list = ref<CapabilityDetailRow[]>([])
 const total = ref(0)
 const loading = ref(false)
 const page = ref(1)
-const size = ref(10)
+/** 每页候选行数取通用配置，默认 10 */
+const pageSizes = usePageSizeOptions()
+const size = ref(pageSizes.value[0] ?? 10)
 
 /** 列表排序字段：与左侧表格列一致（调用次数 / 使用用户 / 安装成功率 / 调用成功率 / 名称），
  *  方向由 sortDir 控制；两者变化都回到第 1 页重新拉取。
@@ -529,7 +532,7 @@ watch(activeType, () => {
                 :page-size="dailyPageSize"
                 :total="dailyTotal"
                 :current-page="dailyPage"
-                :page-sizes="[10, 20, 50, 100]"
+                :page-sizes="pageSizes"
                 small
                 @current-change="onDailyPageChange"
                 @size-change="onDailySizeChange"

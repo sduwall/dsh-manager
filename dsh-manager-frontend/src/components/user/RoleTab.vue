@@ -71,7 +71,7 @@ const recipeRows = ref<RoleRecipeGrant[]>([])
 /** recipeId → 授权档位；''=未授权。用 Record 而不是改写 row，避免把只读回显和编辑状态混在一起。 */
 const recipeChoices = reactive<Record<number, '' | 'USE' | 'MANAGE'>>({})
 
-const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePagination(
+const { page, size, total, pageSizes, load, handleSizeChange, handleCurrentChange } = usePagination(
   async (p, s) => {
     loading.value = true
     try {
@@ -330,7 +330,7 @@ async function submitRecipeGrants() {
       :current-page="page"
       :page-size="size"
       :total="total"
-      :page-sizes="[10, 20, 50, 100]"
+      :page-sizes="pageSizes"
       @size-change="handleSizeChange"
       @current-change="handleCurrentChange"
     />

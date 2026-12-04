@@ -11,6 +11,7 @@ import {
   DEFAULT_GENERAL_SETTING,
   getGeneralSetting,
   getGeneralVersion,
+  parsePageSizeOptions,
   patchGeneralSetting,
 } from '@/api/generalSetting'
 
@@ -80,8 +81,10 @@ export const useGeneralSettingStore = defineStore('generalSetting', () => {
 
   const platformName = computed(() => data.value.platformName || DEFAULT_GENERAL_SETTING.platformName)
   const defaultHome = computed(() => data.value.defaultHome || DEFAULT_GENERAL_SETTING.defaultHome)
-  // 默认每页 10 条：100 条一屏可读性差，且后端 PageQuery 上限就是 100
-  const pageSize = computed(() => toInt(data.value.pageSize, 10, 10, 100))
+  // 「每页候选行数」：管理员在通用配置里写成 10,20,50,100 这类清单，各页下拉直接用它
+  const pageSizeOptions = computed(() => parsePageSizeOptions(data.value.pageSize))
+  // 默认每页取候选第一项（内置档位是 10）：100 条一屏可读性差，且后端上限就是 100
+  const pageSize = computed(() => pageSizeOptions.value[0] ?? 10)
   const refreshInterval = computed(() => toInt(data.value.refreshInterval, 30, 5, 3600))
   const themeHue = computed(() => toInt(data.value.themeHue, 210, 0, 360))
   const showReleaseDot = computed(() => String(data.value.showReleaseDot).toLowerCase() !== 'false')
@@ -122,6 +125,7 @@ export const useGeneralSettingStore = defineStore('generalSetting', () => {
     platformName,
     defaultHome,
     pageSize,
+    pageSizeOptions,
     refreshInterval,
     themeHue,
     showReleaseDot,

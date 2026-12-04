@@ -91,7 +91,7 @@ public class GeneralSettingService {
     private static final Map<String, String> FALLBACK = Map.of(
             "platformName", "客户端管控台",
             "defaultHome", "/online",
-            "pageSize", "10",
+            "pageSize", "10,20,50,100",
             "refreshInterval", "30",
             "themeHue", "210",
             "showReleaseDot", "true");

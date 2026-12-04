@@ -28,7 +28,7 @@ const filters = reactive<OnlineQueryParams>({
   status: 'ONLINE', // 默认在线；可选 全部/已关闭/超时 查看历史会话
 })
 
-const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePagination(async (p, s) => {
+const { page, size, total, pageSizes, load, handleSizeChange, handleCurrentChange } = usePagination(async (p, s) => {
   loading.value = true
   try {
     const res = await listOnline({ ...filters, page: p, size: s })
@@ -189,7 +189,7 @@ function goDetail(row: OnlineSession) {
         v-model:current-page="page"
         v-model:page-size="size"
         :total="total"
-        :page-sizes="[10, 20, 50, 100]"
+        :page-sizes="pageSizes"
         layout="total, sizes, prev, pager, next"
         style="margin-top: 12px; justify-content: flex-end"
         @size-change="handleSizeChange"

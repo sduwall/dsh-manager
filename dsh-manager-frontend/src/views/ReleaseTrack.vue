@@ -49,7 +49,7 @@ const auth = useAuthStore()
 /** 发版记录写操作统一由 release:record:manage 控制；查询与展开对普通用户开放。 */
 const canManageRecords = computed(() => auth.can('release:record:manage'))
 
-const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePagination(async (p, s) => {
+const { page, size, total, pageSizes, load, handleSizeChange, handleCurrentChange } = usePagination(async (p, s) => {
   loading.value = true
   try {
     const res = await listReleases({
@@ -272,7 +272,7 @@ async function onDelete(release: ReleaseNote): Promise<void> {
         v-model:current-page="page"
         v-model:page-size="size"
         :total="total"
-        :page-sizes="[10, 20, 50, 100]"
+        :page-sizes="pageSizes"
         layout="total, sizes, prev, pager, next"
         style="margin-top: 16px; justify-content: flex-end"
         @size-change="handleSizeChange"

@@ -136,7 +136,7 @@ const rules = computed<FormRules>(() => ({
   email: [{ type: 'email', message: '邮箱格式不正确', trigger: 'blur' }],
 }))
 
-const { page, size, total, load, handleSizeChange, handleCurrentChange } = usePagination(
+const { page, size, total, pageSizes, load, handleSizeChange, handleCurrentChange } = usePagination(
   async (p, s) => {
     loading.value = true
     try {
@@ -507,7 +507,7 @@ async function saveMenuGrant() {
       :current-page="page"
       :page-size="size"
       :total="total"
-      :page-sizes="[10, 20, 50, 100]"
+      :page-sizes="pageSizes"
       @size-change="handleSizeChange"
       @current-change="handleCurrentChange"
     />
