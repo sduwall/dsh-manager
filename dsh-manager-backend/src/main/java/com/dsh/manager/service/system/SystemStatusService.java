@@ -122,7 +122,7 @@ public class SystemStatusService {
             }
             String detail = "连接正常" + (vo.getDbPoolMax() == null ? ""
                     : "；连接池 " + vo.getDbPoolActive() + "/" + vo.getDbPoolMax());
-            vo.getChecks().add(new SystemStatusVO.Check("数据库（本实例入口）", "OK", detail, cost));
+            vo.getChecks().add(dep("数据库（本实例入口）", "OK", detail, cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("MYSQL", "MySQL（本实例入口）",
                     conn.getMetaData().getURL() == null ? "" : hostPortOf(conn.getMetaData().getURL()),
                     "OK", detail, cost));
@@ -130,7 +130,7 @@ public class SystemStatusService {
             long cost = System.currentTimeMillis() - start;
             vo.setDbOk(false);
             vo.setDbLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("数据库（本实例入口）", "DOWN", e.getMessage(), cost));
+            vo.getChecks().add(dep("数据库（本实例入口）", "DOWN", e.getMessage(), cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("MYSQL", "MySQL（本实例入口）",
                     dataSource instanceof HikariDataSource h ? hostPortOf(h.getJdbcUrl()) : "",
                     "DOWN", e.getMessage(), cost));
@@ -142,7 +142,7 @@ public class SystemStatusService {
         boolean configured = template != null;
         vo.setRedisConfigured(configured);
         if (!configured) {
-            vo.getChecks().add(new SystemStatusVO.Check("Redis（本实例入口）", "SKIP", "未启用 Redis（可选依赖）", null));
+            vo.getChecks().add(dep("Redis（本实例入口）", "SKIP", "未启用 Redis（可选依赖）", null));
             vo.getDependencies().add(new SystemStatusVO.Dependency("REDIS", "Redis（本实例入口）", "",
                     "SKIP", "未启用 Redis（可选依赖）", null));
             return;
@@ -154,14 +154,14 @@ public class SystemStatusService {
             long cost = System.currentTimeMillis() - start;
             vo.setRedisOk(true);
             vo.setRedisLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("Redis（本实例入口）", "OK", "PING → " + pong, cost));
+            vo.getChecks().add(dep("Redis（本实例入口）", "OK", "PING → " + pong, cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("REDIS", "Redis（本实例入口）",
                     redisAddress, "OK", "PING → " + pong, cost));
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
             vo.setRedisOk(false);
             vo.setRedisLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("Redis（本实例入口）", "DOWN", e.getMessage(), cost));
+            vo.getChecks().add(dep("Redis（本实例入口）", "DOWN", e.getMessage(), cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("REDIS", "Redis（本实例入口）",
                     redisAddress, "DOWN", e.getMessage(), cost));
         }
@@ -171,7 +171,7 @@ public class SystemStatusService {
         boolean configured = centrifugoProperties.isConfigured();
         vo.setCentrifugoConfigured(configured);
         if (!configured) {
-            vo.getChecks().add(new SystemStatusVO.Check("实时通道", "SKIP", "未配置 Centrifugo（可选依赖）", null));
+            vo.getChecks().add(dep("实时通道", "SKIP", "未配置 Centrifugo（可选依赖）", null));
             vo.getDependencies().add(new SystemStatusVO.Dependency("CENTRIFUGO", "Centrifugo 实时通道", "",
                     "SKIP", "未配置 Centrifugo（可选依赖）", null));
             return;
@@ -183,7 +183,7 @@ public class SystemStatusService {
             long cost = System.currentTimeMillis() - start;
             vo.setCentrifugoOk(ok);
             vo.setCentrifugoLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("实时通道", ok ? "OK" : "WARN",
+            vo.getChecks().add(dep("实时通道", ok ? "OK" : "WARN",
                     ok ? "Centrifugo /api/info 正常" : "Centrifugo 未返回数据（客户端将退化为轮询）", cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("CENTRIFUGO", "Centrifugo 实时通道", address,
                     ok ? "OK" : "WARN",
@@ -192,7 +192,7 @@ public class SystemStatusService {
             long cost = System.currentTimeMillis() - start;
             vo.setCentrifugoOk(false);
             vo.setCentrifugoLatencyMs(cost);
-            vo.getChecks().add(new SystemStatusVO.Check("实时通道", "WARN", e.getMessage(), cost));
+            vo.getChecks().add(dep("实时通道", "WARN", e.getMessage(), cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("CENTRIFUGO", "Centrifugo 实时通道", address,
                     "WARN", e.getMessage(), cost));
         }
@@ -205,7 +205,7 @@ public class SystemStatusService {
     private void checkOidc(SystemStatusVO vo) {
         String issuer = oidcProperties.getIssuer();
         if (!StringUtils.hasText(issuer)) {
-            vo.getChecks().add(new SystemStatusVO.Check("认证服务（OIDC）", "SKIP", "未配置 issuer", null));
+            vo.getChecks().add(dep("认证服务（OIDC）", "SKIP", "未配置 issuer", null));
             vo.getDependencies().add(new SystemStatusVO.Dependency("OIDC", "OIDC 认证服务", "",
                     "SKIP", "未配置 issuer", null));
             return;
@@ -226,22 +226,26 @@ public class SystemStatusService {
             boolean ok = response.statusCode() / 100 == 2;
             String detail = ok ? "discovery 正常（HTTP " + response.statusCode() + "）"
                     : "discovery 返回 HTTP " + response.statusCode();
-            vo.getChecks().add(new SystemStatusVO.Check("认证服务（OIDC）", ok ? "OK" : "WARN", detail, cost));
+            vo.getChecks().add(dep("认证服务（OIDC）", ok ? "OK" : "WARN", detail, cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("OIDC", "OIDC 认证服务", issuer,
                     ok ? "OK" : "WARN", detail, cost));
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
-            vo.getChecks().add(new SystemStatusVO.Check("认证服务（OIDC）", "DOWN", e.getMessage(), cost));
+            vo.getChecks().add(dep("认证服务（OIDC）", "DOWN", e.getMessage(), cost));
             vo.getDependencies().add(new SystemStatusVO.Dependency("OIDC", "OIDC 认证服务", issuer,
                     "DOWN", e.getMessage(), cost));
         }
     }
 
+    /** 依赖类检查项：与「依赖服务」视图同源，带 DEPENDENCY 标记，前端不再把它算进实例自身。 */
+    private static SystemStatusVO.Check dep(String name, String status, String detail, Long latencyMs) {
+        return new SystemStatusVO.Check(name, status, detail, latencyMs, "DEPENDENCY");
+    }
+
     /** 把节点探测结果同时落进「检查项」（明细用）与「依赖视图」（聚合用），避免两处各测一遍。 */
     private void addNodeChecks(SystemStatusVO vo, java.util.List<SystemStatusVO.Dependency> nodes) {
         for (SystemStatusVO.Dependency node : nodes) {
-            vo.getChecks().add(new SystemStatusVO.Check(node.getName(), node.getStatus(), node.getDetail(),
-                    node.getLatencyMs()));
+            vo.getChecks().add(dep(node.getName(), node.getStatus(), node.getDetail(), node.getLatencyMs()));
             vo.getDependencies().add(node);
         }
     }

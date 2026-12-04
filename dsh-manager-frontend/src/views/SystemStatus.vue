@@ -124,6 +124,15 @@ function openDependency(row: DependencyRow) {
   depVisible.value = true
 }
 
+/**
+ * 实例明细里的检查项只留「这台实例自身」的（JVM / 磁盘 / 审计队列）。
+ * 数据库 / Redis / 实时通道 / 认证服务这些外部依赖已在「依赖服务」里逐节点展示，
+ * 不在这里重复出现，免得两个弹窗互相夹杂。旧快照没有 category 字段，按自身处理。
+ */
+const detailChecks = computed(() =>
+  (detail.value?.checks ?? []).filter((check) => check.category !== 'DEPENDENCY'),
+)
+
 async function openDetail(row: InstanceStatusRow) {
   detailRow.value = row
   detailVisible.value = true
@@ -462,10 +471,9 @@ onUnmounted(() => {
           </el-card>
         </div>
         <el-table :data="depRow.probes ?? []" border stripe size="small" max-height="320">
-          <el-table-column label="实例" min-width="180">
+          <el-table-column label="探测实例" min-width="180">
             <template #default="{ row }">
               <div class="mono">{{ row.instanceId }}</div>
-              <div class="hint small">{{ row.serviceName || '—' }}</div>
             </template>
           </el-table-column>
           <el-table-column label="状态" width="90">
@@ -480,6 +488,9 @@ onUnmounted(() => {
             <template #default="{ row }">{{ row.latencyMs == null ? '—' : `${row.latencyMs} ms` }}</template>
           </el-table-column>
         </el-table>
+        <div class="hint small" style="margin-top: 8px">
+          表里只是「这个节点在各后端实例眼里的探测结果」，不含后端服务自身的信息。
+        </div>
         <div v-if="!depRow.probes?.length" class="hint small">
           没有实例上报该节点：请确认至少有一台实例仍在运行并完成了心跳。
         </div>
@@ -516,24 +527,6 @@ onUnmounted(() => {
             </el-card>
 
             <el-card shadow="never" class="card">
-              <div class="card-title">数据库</div>
-              <div class="metric">
-                <span>连通性</span>
-                <el-tag size="small" :type="detail.dbOk ? 'success' : 'danger'">
-                  {{ detail.dbOk ? '正常' : '异常' }}
-                </el-tag>
-              </div>
-              <div class="metric"><span>探测耗时</span><strong>{{ detail.dbLatencyMs }} ms</strong></div>
-              <div v-if="detail.dbPoolMax" class="metric">
-                <span>连接池</span>
-                <strong>{{ detail.dbPoolActive }} 活跃 / {{ detail.dbPoolIdle }} 空闲 / {{ detail.dbPoolMax }} 上限</strong>
-              </div>
-              <div class="hint small">
-                仅代表该实例连的库入口；其它 MySQL / Redis 节点在右上角「节点配置」里登记后逐节点探测
-              </div>
-            </el-card>
-
-            <el-card shadow="never" class="card">
               <div class="card-title">审计与磁盘</div>
               <div class="metric"><span>异步队列积压</span><strong>{{ detail.auditQueueBacklog }} 条</strong></div>
               <div class="metric"><span>近 24h 失败请求</span><strong>{{ detail.auditFail24h }} 次</strong></div>
@@ -546,7 +539,7 @@ onUnmounted(() => {
             </el-card>
           </div>
 
-          <el-table :data="detail.checks" border stripe size="small">
+          <el-table :data="detailChecks" border stripe size="small">
             <el-table-column prop="name" label="检查项" width="150" />
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
@@ -560,6 +553,9 @@ onUnmounted(() => {
               <template #default="{ row }">{{ row.latencyMs == null ? '—' : `${row.latencyMs} ms` }}</template>
             </el-table-column>
           </el-table>
+          <div class="hint small" style="margin-top: 8px">
+            这里只列这台实例自身（JVM / 磁盘 / 审计队列）。数据库、缓存、实时通道、认证服务的连通性请到上面「依赖服务」按节点看。
+          </div>
         </template>
       </div>
     </el-dialog>

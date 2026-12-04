@@ -102,15 +102,32 @@ public class SystemStatusVO {
         private String status;
         private String detail;
         private Long latencyMs;
+        /**
+         * 检查项归属：INSTANCE = 该实例自身（JVM / 磁盘 / 审计队列），
+         * DEPENDENCY = 它连的外部依赖（MySQL / Redis / Centrifugo / OIDC / 库表登记的节点）。
+         * 前端据此把"实例自身"和"依赖"分开展示，两处不再互相夹杂。
+         * 旧快照缺该字段时按 INSTANCE 处理。
+         */
+        private String category;
 
         public Check() {
+            this.category = "INSTANCE";
         }
 
         public Check(String name, String status, String detail, Long latencyMs) {
+            this.category = "INSTANCE";
             this.name = name;
             this.status = status;
             this.detail = detail;
             this.latencyMs = latencyMs;
+        }
+
+        public Check(String name, String status, String detail, Long latencyMs, String category) {
+            this.name = name;
+            this.status = status;
+            this.detail = detail;
+            this.latencyMs = latencyMs;
+            this.category = category;
         }
     }
 }

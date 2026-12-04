@@ -13,6 +13,8 @@ export interface SystemCheck {
   status: 'OK' | 'WARN' | 'DOWN' | 'SKIP'
   detail?: string
   latencyMs?: number
+  /** INSTANCE = 该实例自身；DEPENDENCY = 它连的外部依赖（已在「依赖服务」里单独展示）。旧快照可能为空。 */
+  category?: 'INSTANCE' | 'DEPENDENCY'
 }
 
 export interface SystemStatus {
