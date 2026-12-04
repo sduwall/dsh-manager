@@ -80,6 +80,31 @@ public class AuditService {
         return toVOList(auditLogMapper.selectList(qw));
     }
 
+    /**
+     * 导出用：按页面勾选的 id 精确取，不套筛选条件（勾选就是最终口径）。
+     *
+     * <p>上限与「导出全部」同源（{@code audit.export-max-rows}）：超过就明确拒绝，
+     * 不静默截断——拿出去的 CSV 少了几行，比导出失败更难发现。
+     */
+    public List<AuditLogVO> exportByIds(List<Long> ids, int maxRows) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<Long> picked = ids.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        int limit = Math.max(1, Math.min(maxRows, 50000));
+        if (picked.size() > limit) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "一次最多导出 " + limit + " 条，请分批勾选后再导出");
+        }
+        QueryWrapper<AuditLog> qw = new QueryWrapper<>();
+        qw.in("id", picked);
+        qw.orderByDesc("id");
+        return toVOList(auditLogMapper.selectList(qw));
+    }
+
     /** 我的操作记录：本人 sub 维度，不需要审计查看权限（只看自己）。 */
     public List<AuditLogVO> listByOperator(String operatorSub, int limit) {
         if (operatorSub == null || operatorSub.isBlank()) {

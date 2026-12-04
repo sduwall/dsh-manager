@@ -6,9 +6,11 @@
  * 以及上下架、上传、审核、生效这些具体动作。记录由后端过滤器统一产生，
  * 本页不提供删除/修改——审计必须只追加。
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import {
+  auditIdsParam,
   exportAuditLogs,
   getAuditLog,
   pageAuditLogs,
@@ -24,6 +26,12 @@ const page = ref(1)
 const pageSizes = usePageSizeOptions()
 const size = ref(pageSizes.value[0] ?? 10)
 const exporting = ref(false)
+const exportingSelected = ref(false)
+const tableRef = ref<TableInstance>()
+/** 勾选行（跨页保留，row-key=id + reserve-selection 生效）。 */
+const selection = ref<AuditLogItem[]>([])
+const selectedIds = computed(() => selection.value.map((row) => row.id))
+const selectedCount = computed(() => selectedIds.value.length)
 const modules = [
   { label: '全部模块', value: 'ALL' },
   { label: '插件', value: 'plugin' },
@@ -89,10 +97,35 @@ async function load() {
 
 function search() {
   page.value = 1
+  // 筛选口径变了，旧的勾选不再属于同一批数据：清掉，避免「看着是新条件、
+  // 导出的却是上一批勾选」。
+  tableRef.value?.clearSelection()
+  selection.value = []
   void load()
 }
 
-/** 导出当前筛选条件下的 CSV（最多 export-max-rows 条，后端限制）。 */
+function onSelectionChange(picked: AuditLogItem[]) {
+  selection.value = picked
+}
+
+function clearSelection() {
+  tableRef.value?.clearSelection()
+  selection.value = []
+}
+
+/** 把导出的二进制落成下载，两条导出路径共用。 */
+function downloadCsv(blob: Blob, prefix: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${prefix}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+/** 导出当前筛选条件下的全部记录（最多 export-max-rows 条，后端限制）。 */
 async function exportCsv() {
   exporting.value = true
   try {
@@ -105,19 +138,31 @@ async function exportCsv() {
       from: range.value?.[0],
       to: range.value?.[1],
     })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `audit-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    downloadCsv(blob, 'audit')
     ElMessage.success('已开始下载')
   } catch {
     ElMessage.error('导出失败，请缩小时间范围后重试')
   } finally {
     exporting.value = false
+  }
+}
+
+/** 只导出勾选的记录（勾选即最终口径，忽略筛选条件）。 */
+async function exportSelected() {
+  const ids = auditIdsParam(selectedIds.value)
+  if (!ids) {
+    ElMessage.warning('请先勾选要导出的记录')
+    return
+  }
+  exportingSelected.value = true
+  try {
+    const blob = await exportAuditLogs({ ids })
+    downloadCsv(blob, 'audit-selected')
+    ElMessage.success(`已导出 ${selectedCount.value} 条`)
+  } catch {
+    ElMessage.error('导出选中记录失败')
+  } finally {
+    exportingSelected.value = false
   }
 }
 
@@ -159,10 +204,34 @@ onMounted(load)
           style="width: 340px"
         />
         <el-button type="primary" @click="search">查询</el-button>
-        <el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button>
+        <el-button :loading="exporting" @click="exportCsv">导出全部（当前筛选）</el-button>
+        <el-button
+          type="success"
+          plain
+          :loading="exportingSelected"
+          :disabled="selectedCount === 0"
+          @click="exportSelected"
+        >
+          导出选中{{ selectedCount > 0 ? `（${selectedCount}）` : '' }}
+        </el-button>
+        <span v-if="selectedCount > 0" class="selection-hint">
+          已勾选 {{ selectedCount }} 条
+          <el-button link type="primary" @click="clearSelection">清空</el-button>
+        </span>
       </div>
 
-      <el-table :data="rows" v-loading="loading" border stripe>
+      <el-table
+        ref="tableRef"
+        :data="rows"
+        v-loading="loading"
+        border
+        stripe
+        row-key="id"
+        @selection-change="onSelectionChange"
+      >
+        <!-- 勾选列：表头复选框 = 全选当前页；配合 row-key + reserve-selection，
+             翻页勾选会累积，跨页选好一次导出。 -->
+        <el-table-column type="selection" width="44" fixed="left" reserve-selection />
         <el-table-column prop="createTime" label="时间" width="170" />
         <el-table-column label="模块" width="110">
           <template #default="{ row }">{{ row.moduleLabel || row.module }}</template>
@@ -262,6 +331,13 @@ onMounted(load)
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.selection-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #606266;
   font-size: 12px;
 }
 .sub {
