@@ -5,6 +5,7 @@ import com.dsh.manager.common.DshVersionRange;
 import com.dsh.manager.domain.dto.CompatFixProposal;
 import com.dsh.manager.domain.dto.CompatFixReviewRequest;
 import com.dsh.manager.domain.dto.CompatFixSubmitRequest;
+import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.entity.CompatFixEvent;
 import com.dsh.manager.domain.entity.CompatFixReporter;
 import com.dsh.manager.domain.entity.CompatFixRequest;
@@ -326,6 +327,47 @@ public class CompatFixService {
         qw.last("LIMIT 1");
         CompatFixRequest row = requestMapper.selectOne(qw);
         return row == null ? null : toVO(row, false);
+    }
+
+    /**
+     * 本机上报过的工单（分页），供客户端「我的版本修正工单」面板使用。
+     *
+     * <p>口径是「本机是上报方之一」而不是「这张单只有本机」：同一工单可能由多台设备
+     * 合并而来，本机报过就该看到它的处理进度，也才能在自己已经能处理时撤单。
+     * 按 {@code update_time} 倒序，最近有动静的排前面。
+     */
+    public PageResult<CompatFixVO> pageMine(String clientId, String status, int page, int size) {
+        String cid = clientId == null ? "" : clientId.trim();
+        if (cid.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "clientId 不能为空");
+        }
+        expireStale();
+        int pageNo = Math.max(1, page);
+        int pageSize = Math.max(1, Math.min(size <= 0 ? 10 : size, 100));
+        QueryWrapper<CompatFixReporter> rqw = new QueryWrapper<>();
+        rqw.select("DISTINCT request_id").eq("client_id", cid);
+        List<Long> ids = new ArrayList<>();
+        for (CompatFixReporter reporter : reporterMapper.selectList(rqw)) {
+            if (reporter.getRequestId() != null) {
+                ids.add(reporter.getRequestId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return new PageResult<>(new ArrayList<>(), 0, pageNo, pageSize);
+        }
+        QueryWrapper<CompatFixRequest> qw = new QueryWrapper<>();
+        qw.in("id", ids);
+        if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
+            qw.eq("status", status.trim().toUpperCase(Locale.ROOT));
+        }
+        long total = requestMapper.selectCount(qw);
+        qw.orderByDesc("update_time").orderByDesc("id");
+        qw.last("LIMIT " + pageSize + " OFFSET " + ((long) (pageNo - 1) * pageSize));
+        List<CompatFixVO> out = new ArrayList<>();
+        for (CompatFixRequest row : requestMapper.selectList(qw)) {
+            out.add(toVO(row, false));
+        }
+        return new PageResult<>(out, total, pageNo, pageSize);
     }
 
     /** 客户端撤单：只有 PENDING 能撤，避免撤掉已生效的变更。 */

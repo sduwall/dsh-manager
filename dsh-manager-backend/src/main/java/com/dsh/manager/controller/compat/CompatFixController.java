@@ -3,6 +3,7 @@ package com.dsh.manager.controller.compat;
 import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.dto.CompatFixReviewRequest;
 import com.dsh.manager.domain.dto.CompatFixSubmitRequest;
+import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.vo.CompatFixVO;
 import com.dsh.manager.service.auth.AccessGuard;
 import com.dsh.manager.service.auth.Permission;
@@ -46,6 +47,20 @@ public class CompatFixController {
     public ApiResult<CompatFixVO> mine(@RequestParam String targetType,
                                        @RequestParam String targetCode) {
         return ApiResult.success(fixService.findLatestForClient(targetType, targetCode));
+    }
+
+    /**
+     * 本机上报过的工单（分页，按 clientId 认设备）。
+     *
+     * <p>客户端「我的版本修正工单」面板的数据源：一次只取一页，避免设备上历史工单多时
+     * 一屏拉几百条。{@code status} 传 ALL 或不传表示全部状态。
+     */
+    @GetMapping("/mine/page")
+    public ApiResult<PageResult<CompatFixVO>> minePage(@RequestParam String clientId,
+                                                       @RequestParam(required = false) String status,
+                                                       @RequestParam(defaultValue = "1") int page,
+                                                       @RequestParam(defaultValue = "10") int size) {
+        return ApiResult.success(fixService.pageMine(clientId, status, page, size));
     }
 
     /** 客户端撤单（例如已自行升级了运行时）。 */
