@@ -25,6 +25,7 @@ import {
   getGeneralChanges,
   rollbackGeneralSetting,
   schemaFor,
+  normalizePageSizeOptions,
   validatePageSizeOptions,
   type BlockMeta,
   type DictBlock,
@@ -330,6 +331,8 @@ async function onSaveBlock(block: DictBlock): Promise<void> {
     ElMessage.info('本块没有修改')
     return
   }
+  // 候选行数先按数值去重升序规范化，入库与输入框都保持同一顺序
+  if ('pageSize' in payload) payload.pageSize = normalizePageSizeOptions(payload.pageSize)
   const error = validate(payload)
   if (error) {
     ElMessage.warning(error)
@@ -339,7 +342,10 @@ async function onSaveBlock(block: DictBlock): Promise<void> {
   savingBlock.value = block.type
   try {
     await general.save(payload)
-    for (const [key, v] of Object.entries(payload)) initialValues[key] = v
+    for (const [key, v] of Object.entries(payload)) {
+      values[key] = v
+      initialValues[key] = v
+    }
     ElMessage.success(`「${block.title}」已保存 ${Object.keys(payload).length} 项变更，其它块的修改仍保留`)
   } catch {
     /* 拦截器已提示 */
@@ -355,6 +361,8 @@ async function onSaveAll(): Promise<void> {
     ElMessage.info('没有修改任何配置项')
     return
   }
+  // 候选行数先按数值去重升序规范化，入库与输入框都保持同一顺序
+  if ('pageSize' in payload) payload.pageSize = normalizePageSizeOptions(payload.pageSize)
   const error = validate(payload)
   if (error) {
     ElMessage.warning(error)
@@ -364,7 +372,10 @@ async function onSaveAll(): Promise<void> {
   saving.value = true
   try {
     await general.save(payload)
-    for (const [key, v] of Object.entries(payload)) initialValues[key] = v
+    for (const [key, v] of Object.entries(payload)) {
+      values[key] = v
+      initialValues[key] = v
+    }
     ElMessage.success(`已保存全部 ${Object.keys(payload).length} 项变更，各节点按版本即时同步`)
   } catch {
     /* 拦截器已提示 */

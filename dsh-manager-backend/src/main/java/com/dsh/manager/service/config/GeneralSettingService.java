@@ -45,6 +45,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
@@ -417,6 +419,10 @@ public class GeneralSettingService {
             validateCentrifugoValue(code, v);
             validateFeedbackAttachmentDir(code, v);
             validatePageSizeValue(code, v);
+            if (PAGE_SIZE_KEY.equals(code)) {
+                // 入库前规范化：按数值去重升序，避免「10,20,50,100,40」这种追加出来的乱序
+                v = normalizePageSizeList(v);
+            }
             normalized.put(code, v);
         }
         // 候选行数与最大每页条数联动校验：候选档位超过上限的话，用户一选就被 40001 拒
@@ -480,6 +486,29 @@ public class GeneralSettingService {
         if (normalized.contains("//")) {
             throw new IllegalArgumentException("附件存储路径不能包含连续分隔符");
         }
+    }
+
+    /**
+     * 规范化「每页候选行数」：按数值去重升序后重新拼接（如 10,20,50,100,40 → 10,20,40,50,100）。
+     * 存进去的就是展示顺序，列表页下拉、变更历史、回滚都看到同一份顺好的清单。
+     */
+    /** 包内可见，便于单测直接验证规范化结果。 */
+    static String normalizePageSizeList(String value) {
+        TreeSet<Integer> nums = new TreeSet<>();
+        for (String seg : value.split("[,，;；、\\s]+")) {
+            if (seg.isEmpty()) {
+                continue;
+            }
+            try {
+                nums.add(Integer.parseInt(seg));
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("每页候选行数含非法项: " + seg);
+            }
+        }
+        if (nums.isEmpty()) {
+            throw new IllegalArgumentException("每页候选行数至少要填一项，如 10,20,50,100");
+        }
+        return nums.stream().map(String::valueOf).collect(Collectors.joining(","));
     }
 
     /**

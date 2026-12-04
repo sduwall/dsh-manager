@@ -4,6 +4,7 @@ import {
   DEFAULT_MAX_PAGE_SIZE,
   DEFAULT_PAGE_SIZE_OPTIONS,
   MAX_PAGE_SIZE_CEILING,
+  normalizePageSizeOptions,
   parsePageSizeOptions,
   validatePageSizeOptions,
 } from '@/api/generalSetting'
@@ -36,6 +37,14 @@ describe('api/generalSetting 每页候选行数', () => {
     expect(validatePageSizeOptions('10,200', 300)).toBeNull()
     expect(validatePageSizeOptions('10,200')).toBeNull()
     expect(validatePageSizeOptions('10,2000', MAX_PAGE_SIZE_CEILING)).toContain('非法项「2000」')
+  })
+
+  it('保存前规范化：去重并按数值升序', () => {
+    expect(normalizePageSizeOptions('10,20,50,100,40')).toBe('10,20,40,50,100')
+    expect(normalizePageSizeOptions('50, 10，30；10')).toBe('10,30,50')
+    expect(normalizePageSizeOptions(' 10 ')).toBe('10')
+    // 有非法项时原样返回，交给校验报错
+    expect(normalizePageSizeOptions('10,abc')).toBe('10,abc')
   })
 
   it('store 的候选档位受「最大每页条数」约束，默认每页取第一档', () => {

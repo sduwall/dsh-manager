@@ -173,6 +173,22 @@ export function parsePageSizeOptions(
   return list.length ? list : [...DEFAULT_PAGE_SIZE_OPTIONS]
 }
 
+/**
+ * 规范化「每页候选行数」：按数值去重升序后重新拼接。
+ * 保存前就调一遍，入库和输入框里都是 10,20,40,50,100 这种顺眼的顺序，
+ * 免得管理员随手往后追加 40、30 之后越看越乱。含非整数项时原样返回，交给校验报错。
+ */
+export function normalizePageSizeOptions(raw: string): string {
+  const nums = new Set<number>()
+  for (const seg of String(raw ?? '').split(PAGE_SIZE_SPLIT)) {
+    if (!seg) continue
+    const n = Number(seg)
+    if (!Number.isInteger(n)) return String(raw ?? '').trim()
+    nums.add(n)
+  }
+  return [...nums].sort((a, b) => a - b).join(',')
+}
+
 /** 保存前校验「每页候选行数」：至少一项、每项为不超过上限的整数。 */
 export function validatePageSizeOptions(raw: string, max: number = MAX_PAGE_SIZE_CEILING): string | null {
   const segs = String(raw ?? '').split(PAGE_SIZE_SPLIT).filter(Boolean)
