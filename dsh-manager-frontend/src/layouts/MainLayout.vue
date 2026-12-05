@@ -32,7 +32,7 @@ import { useGeneralSettingStore } from '@/stores/generalSetting'
 import { useReleaseUpdate } from '@/composables/useReleaseUpdate'
 import { navigationPending, preloadViews } from '@/router'
 import { getMyMenus, type VisibleMenu } from '@/api/rbac'
-import { getPendingCompatFixCount } from '@/api/compatFix'
+import { useCompatReviewBadgeStore } from '@/stores/compatReviewBadge'
 import NoticeBell from '@/components/NoticeBell.vue'
 import GlobalSearch from '@/components/GlobalSearch.vue'
 
@@ -68,22 +68,10 @@ function iconOf(name?: string | null): Component {
 }
 
 /** 「版本修正审核」待办数：菜单红色角标；无权限或查询失败时保持 0（不显示）。 */
-const pendingReview = ref(0)
+const compatBadge = useCompatReviewBadgeStore()
 /** 角标轮询（60s）：审批是低频动作，没必要实时长连接。 */
 const REVIEW_POLL_MS = 60_000
 let reviewTimer: number | null = null
-
-async function loadPendingReview() {
-  if (!authStore.can('compat:fix:review')) {
-    pendingReview.value = 0
-    return
-  }
-  try {
-    pendingReview.value = await getPendingCompatFixCount()
-  } catch {
-    // 角标是增强信息，失败静默，不影响菜单可用性
-  }
-}
 
 /** 详情页路径归属：这些前缀没有独立菜单项，高亮回落到所属父菜单。 */
 const DETAIL_ALIASES: Array<{ prefix: string; path: string }> = [
@@ -100,6 +88,20 @@ const menuNodes = ref<VisibleMenu[]>([])
 const menuLoading = ref(true)
 
 const authStore = useAuthStore()
+
+/**
+ * 待审数量角标读共享 store：审核页批准/驳回成功后就地 refresh，
+ * 菜单角标立刻归零，不必等下一轮 60s 轮询。
+ */
+const pendingReview = computed(() => (authStore.can('compat:fix:review') ? compatBadge.pending : 0))
+
+async function loadPendingReview() {
+  if (!authStore.can('compat:fix:review')) {
+    compatBadge.reset()
+    return
+  }
+  await compatBadge.refresh()
+}
 
 /**
  * 后端菜单树 → 侧栏结构。

@@ -17,6 +17,10 @@ import {
   reviewCompatFix,
   type CompatFixItem,
 } from '@/api/compatFix'
+import { useCompatReviewBadgeStore } from '@/stores/compatReviewBadge'
+
+/** 侧栏角标：审核/驳回/重试成功后立刻重算，不必等 60s 轮询。 */
+const compatBadge = useCompatReviewBadgeStore()
 
 const loading = ref(false)
 const rows = ref<CompatFixItem[]>([])
@@ -92,6 +96,7 @@ async function approve() {
     }
     const result = await reviewCompatFix(detail.value.id, payload)
     detail.value = result
+    void compatBadge.refresh()
     if (result.status === 'APPLY_FAILED') {
       // 审批成功但数据变更失败：停在弹窗，让管理员看到原因并直接重试。
       ElMessage.warning('已批准，但生效失败：' + (result.appliedSummary || '请重试'))
@@ -113,6 +118,7 @@ async function reject() {
       action: 'REJECT',
       comment: reviewComment.value.trim() || undefined,
     })
+    void compatBadge.refresh()
     ElMessage.success('已驳回，未改动任何配置')
     detailVisible.value = false
     await load()
