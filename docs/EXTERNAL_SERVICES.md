@@ -119,7 +119,7 @@ Therefore:
 
 - Using the official image / Langfuse Cloud without modification or redistribution follows its official terms;
 - Without an enterprise license key, the EE modules do not run. Per Langfuse's official FAQ, self-hosting the OSS image without a key does not execute EE features; there is no risk of accidentally using them unless the license checks are modified or bypassed;
-- This project consumes the official images with external configuration (`.env`, compose overrides) and does not build, modify, or redistribute Langfuse source or images;
+- This project uses the official images via external configuration such as `.env` and does not build, modify, or redistribute Langfuse source or images. Maintainers' local Compose override files (for example image mirrors or port adjustments) are development-only and are **not** published with this open-source project; they are not required for deployment, and the official Langfuse Compose file is sufficient;
 - Do **not** publicly distribute a Langfuse source snapshot that includes the `ee/` directories, or a self-built image containing them. The maintainers keep their own Langfuse source fork (including the EE directories) in a **private** repository for local debugging; it must not be open-sourced together with dsh-manager;
 - If you modify Langfuse and distribute it, or enable EE commercial features, confirm the required authorization first and retain the MIT copyright and permission notices for the core parts.
 
