@@ -12,6 +12,7 @@ import {
   updateUser,
   type RegisterPayload,
   type UserInfo,
+  type UserRoleGrant,
   type UserUpdatePayload,
 } from '@/api/user'
 import { useAuthStore } from '@/stores/auth'
@@ -28,14 +29,38 @@ const list = ref<UserInfo[]>([])
 const roleOptions = ref<string[]>([])
 /** 功能角色（排除 MENU_* 自动菜单角色），编辑资料时不让菜单角色混进角色下拉。 */
 const functionalRoleOptions = computed(() => roleOptions.value.filter((r) => !r.startsWith('MENU_')))
+/**
+ * 授权状态选项：选定具体角色时只看该角色的有效/过期（单角色无“部分”）；
+ * 未选角色时按用户整体授权状态给互斥三态，避免“仅有效/仅过期”在混合用户上有交集。
+ */
+const grantStatusOptions = computed(() => {
+  if (filters.roleCode) {
+    return [
+      { value: 'all', label: '全部' },
+      { value: 'active', label: '该角色有效' },
+      { value: 'expired', label: '该角色已过期' },
+    ]
+  }
+  return [
+    { value: 'all', label: '全部授权' },
+    { value: 'active_all', label: '全部有效' },
+    { value: 'partial', label: '部分过期' },
+    { value: 'expired_all', label: '全部过期' },
+  ]
+})
 /** 角色编码 → 中文名；列表和下拉优先显示中文，编码只在次要位置出现。 */
 const roleNames = ref<Record<string, string>>({})
 function roleLabel(code: string): string {
   return roleNames.value[code] || code
 }
-/** 表格里把自动菜单角色折叠成「菜单 N」，避免一屏 MENU_* 英文码。 */
-function functionalRolesOf(row: UserInfo): string[] {
-  return (row.roles || []).filter((r) => !r.startsWith('MENU_'))
+/** 功能角色授权明细（排除 MENU_*），含到期时间与过期标记；表格据此渲染到期状态。 */
+function functionalGrantsOf(row: UserInfo): UserRoleGrant[] {
+  return (row.roleGrants || []).filter((g) => !g.roleCode.startsWith('MENU_'))
+}
+/** 到期时间的紧凑展示：永久 / 已过期 / 月-日 时:分。 */
+function expireText(g: UserRoleGrant): string {
+  if (!g.expireTime) return '永久'
+  return g.expired ? `已过期 ${g.expireTime.slice(5, 16)}` : g.expireTime.slice(5, 16)
 }
 function menuRoleCountOf(row: UserInfo): number {
   return (row.roles || []).filter((r) => r.startsWith('MENU_')).length
@@ -103,7 +128,13 @@ const allMenus = ref<MenuInfo[]>([])
 const menuLoading = ref(false)
 /** 权限点编码 → 中文名，用于菜单树上的「需功能授权」提示。 */
 const permissionNames = ref<Record<string, string>>({})
-const filters = reactive({ keyword: '', roleCode: '', enabled: '' })
+const filters = reactive({
+  keyword: '',
+  roleCode: '',
+  enabled: '',
+  grantStatus: 'all' as
+    | 'all' | 'active' | 'expired' | 'active_all' | 'partial' | 'expired_all',
+})
 
 const dialogVisible = ref(false)
 const submitting = ref(false)
@@ -117,6 +148,10 @@ const form = reactive({
   roleCodes: [] as string[],
   enabled: true,
 })
+/** 功能角色 code → 到期时间（yyyy-MM-dd HH:mm:ss）；null/缺省=永久。 */
+const roleExpire = reactive<Record<string, string | null>>({})
+/** MENU_* 角色的到期时间；菜单授权保存时原样带回，避免全量覆盖冲掉。 */
+const menuExpire = reactive<Record<string, string | null>>({})
 
 const dialogTitle = computed(() => (editing.value ? '编辑用户' : '新增用户'))
 const rules = computed<FormRules>(() => ({
@@ -146,6 +181,7 @@ const { page, size, total, pageSizes, load, handleSizeChange, handleCurrentChang
         keyword: filters.keyword.trim() || undefined,
         roleCode: filters.roleCode || undefined,
         enabled: filters.enabled === '' ? undefined : filters.enabled === 'true',
+        grantStatus: filters.grantStatus || 'all',
       })
       list.value = res.list
       total.value = res.total
@@ -192,6 +228,7 @@ function onReset() {
   filters.keyword = ''
   filters.roleCode = ''
   filters.enabled = ''
+  filters.grantStatus = 'all'
   onSearch()
 }
 
@@ -202,8 +239,23 @@ function resetForm() {
   form.email = ''
   form.roleCodes = ['USER']
   hiddenMenuRoles.value = []
+  Object.keys(roleExpire).forEach((k) => delete roleExpire[k])
+  Object.keys(menuExpire).forEach((k) => delete menuExpire[k])
   form.enabled = true
   formRef.value?.clearValidate()
+}
+
+/** 把功能角色（带到期）与 MENU_* 角色（保留原到期）组装成提交给后端的授权列表。 */
+function buildRoleGrants(): UserRoleGrant[] {
+  const functional = [...new Set(form.roleCodes)].map((code) => ({
+    roleCode: code,
+    expireTime: roleExpire[code] ?? null,
+  }))
+  const menus = [...new Set(hiddenMenuRoles.value)].map((code) => ({
+    roleCode: code,
+    expireTime: menuExpire[code] ?? null,
+  }))
+  return [...functional, ...menus]
 }
 
 function openCreate() {
@@ -218,8 +270,18 @@ function openEdit(row: UserInfo) {
   form.password = ''
   form.displayName = row.displayName || ''
   form.email = row.email || ''
-  form.roleCodes = (row.roles || []).filter((r) => !r.startsWith('MENU_'))
-  hiddenMenuRoles.value = (row.roles || []).filter((r) => r.startsWith('MENU_'))
+  // 优先用含到期时间的 roleGrants；旧后端缺该字段时回退 roles（全部按永久）。
+  const grants: UserRoleGrant[] = row.roleGrants?.length
+    ? row.roleGrants
+    : (row.roles || []).map((code) => ({ roleCode: code, expireTime: null }))
+  form.roleCodes = grants.filter((g) => !g.roleCode.startsWith('MENU_')).map((g) => g.roleCode)
+  hiddenMenuRoles.value = grants.filter((g) => g.roleCode.startsWith('MENU_')).map((g) => g.roleCode)
+  Object.keys(roleExpire).forEach((k) => delete roleExpire[k])
+  Object.keys(menuExpire).forEach((k) => delete menuExpire[k])
+  for (const g of grants) {
+    if (g.roleCode.startsWith('MENU_')) menuExpire[g.roleCode] = g.expireTime
+    else roleExpire[g.roleCode] = g.expireTime
+  }
   form.enabled = row.enabled
   dialogVisible.value = true
   formRef.value?.clearValidate()
@@ -237,8 +299,8 @@ async function onSubmit() {
       }
       if (form.password) payload.password = form.password
       if (canManageAny.value) {
-        // 菜单授权树维护的 MENU_* 角色原样保留；编辑资料不改菜单
-        payload.roleCodes = [...new Set([...form.roleCodes, ...hiddenMenuRoles.value])]
+        // 功能角色带各自到期时间；MENU_* 角色原样保留（含其到期时间），编辑资料不改菜单
+        payload.roleGrants = buildRoleGrants()
         payload.enabled = form.enabled
       }
       await updateUser(editing.value.sub, payload)
@@ -250,10 +312,11 @@ async function onSubmit() {
         displayName: form.displayName || undefined,
         email: form.email || undefined,
       }
-      // 注册恒授予 USER；管理员在新增表单里选了别的角色/停用时，再按管理权限覆盖一次。
+      // 注册恒授予 USER；管理员在新增表单里选了别的角色/停用/设了到期时，再按管理权限覆盖一次。
       const created = await registerUser(payload)
-      if (canManageAny.value && (form.roleCodes.join(',') !== 'USER' || !form.enabled)) {
-        await updateUser(created.sub, { roleCodes: form.roleCodes, enabled: form.enabled })
+      const hasExpire = form.roleCodes.some((c) => !!roleExpire[c])
+      if (canManageAny.value && (form.roleCodes.join(',') !== 'USER' || !form.enabled || hasExpire)) {
+        await updateUser(created.sub, { roleGrants: buildRoleGrants(), enabled: form.enabled })
       }
       ElMessage.success('用户创建成功')
     }
@@ -289,6 +352,8 @@ function selectable(row: UserInfo): boolean {
 const batchBusy = ref(false)
 const batchRoleVisible = ref(false)
 const batchRoles = ref<string[]>([])
+/** 批量追加角色的统一到期时间；null=永久，仅对本次新授予的角色生效。 */
+const batchExpire = ref<string | null>(null)
 
 async function batchSetStatus(enabled: boolean) {
   const subs = selection.value.map((r) => r.sub)
@@ -312,6 +377,7 @@ async function batchSetStatus(enabled: boolean) {
 
 function openBatchRoles() {
   batchRoles.value = []
+  batchExpire.value = null
   batchRoleVisible.value = true
 }
 
@@ -325,6 +391,7 @@ async function submitBatchRoles() {
     const affected = await batchGrantUserRoles(
       selection.value.map((r) => r.sub),
       batchRoles.value,
+      batchExpire.value,
     )
     ElMessage.success(`已为 ${affected} 个用户追加角色，刷新令牌后生效`)
     batchRoleVisible.value = false
@@ -356,10 +423,18 @@ async function saveMenuGrant() {
     const checked = new Set(menuChecked.value)
     // 勾父菜单时 el-tree 会把叶子一起勾上，所以按叶子换算角色即可
     const menuRoles = leaves.filter((m) => checked.has(m.menuCode)).map((m) => menuRoleCode(m.menuCode))
-    const functional = (menuTarget.value.roles || []).filter((r) => !r.startsWith('MENU_'))
-    const roleCodes = [...new Set([...functional, ...menuRoles])]
-    await updateUser(menuTarget.value.sub, { roleCodes })
-    menuTarget.value.roles = roleCodes
+    // 功能角色保留各自到期时间；菜单角色已存在则保留原到期，新勾选的默认永久。
+    const existingGrants: UserRoleGrant[] = menuTarget.value.roleGrants?.length
+      ? menuTarget.value.roleGrants
+      : (menuTarget.value.roles || []).map((code) => ({ roleCode: code, expireTime: null }))
+    const functionalGrants = existingGrants.filter((g) => !g.roleCode.startsWith('MENU_'))
+    const menuGrants: UserRoleGrant[] = menuRoles.map((code) => ({
+      roleCode: code,
+      expireTime: existingGrants.find((g) => g.roleCode === code)?.expireTime ?? null,
+    }))
+    const roleGrants = [...functionalGrants, ...menuGrants]
+    await updateUser(menuTarget.value.sub, { roleGrants })
+    menuTarget.value.roles = [...functionalGrants.map((g) => g.roleCode), ...menuRoles]
     ElMessage.success('菜单授权已保存，该用户下次刷新令牌后生效')
     menuDialogVisible.value = false
     await load()
@@ -376,8 +451,24 @@ async function saveMenuGrant() {
         <el-input v-model="filters.keyword" placeholder="按前缀搜索" clearable style="width: 180px" />
       </el-form-item>
       <el-form-item label="角色">
-        <el-select v-model="filters.roleCode" placeholder="全部" clearable style="width: 150px">
+        <el-select
+          v-model="filters.roleCode"
+          placeholder="全部"
+          clearable
+          style="width: 150px"
+          @change="filters.grantStatus = 'all'"
+        >
           <el-option v-for="r in roleOptions" :key="r" :label="r" :value="r" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="授权状态">
+        <el-select v-model="filters.grantStatus" style="width: 150px">
+          <el-option
+            v-for="o in grantStatusOptions"
+            :key="o.value"
+            :label="o.label"
+            :value="o.value"
+          />
         </el-select>
       </el-form-item>
       <el-form-item label="状态">
@@ -419,12 +510,17 @@ async function saveMenuGrant() {
       <el-table-column label="角色" min-width="150">
         <template #default="{ row }">
           <el-tag
-            v-for="r in functionalRolesOf(row)"
-            :key="r"
+            v-for="g in functionalGrantsOf(row)"
+            :key="g.roleCode"
             size="small"
+            :type="g.expired ? 'info' : ''"
             class="role-tag"
+            :title="g.expireTime ? `到期时间：${g.expireTime}` : '永久授权'"
           >
-            {{ roleLabel(r) }}
+            {{ roleLabel(g.roleCode) }}
+            <span v-if="g.expireTime" class="role-expire" :class="{ 'is-expired': g.expired }">
+              {{ expireText(g) }}
+            </span>
           </el-tag>
           <el-popover
             v-if="canListMenus && menuRoleCountOf(row)"
@@ -477,7 +573,7 @@ async function saveMenuGrant() {
           >
             菜单 {{ menuRoleCountOf(row) }}
           </el-tag>
-          <span v-if="!row.roles?.length">-</span>
+          <span v-if="!functionalGrantsOf(row).length && !menuRoleCountOf(row)">-</span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="90">
@@ -534,7 +630,23 @@ async function saveMenuGrant() {
               <span class="role-code">{{ r }}</span>
             </el-option>
           </el-select>
-          <div class="role-hint">菜单入口请用列表里的「菜单授权」单独勾选，不再混在角色里。</div>
+          <div v-for="code in form.roleCodes" :key="code" class="role-expire-row">
+            <span class="role-expire-label">{{ roleLabel(code) }}</span>
+            <el-date-picker
+              v-model="roleExpire[code]"
+              type="datetime"
+              size="small"
+              format="YYYY-MM-DD HH:mm"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="留空 = 永久"
+              clearable
+              style="width: 230px"
+            />
+          </div>
+          <div class="role-hint">
+            到期时间留空表示永久；到期后该角色自动失效（已签发令牌最长 1 小时内仍有效），可在此续期。
+            菜单入口请用列表里的「菜单授权」单独勾选，不再混在角色里。
+          </div>
         </el-form-item>
         <el-form-item v-if="canManageAny" label="状态">
           <el-switch v-model="form.enabled" active-text="启用" inactive-text="停用" />
@@ -586,6 +698,18 @@ async function saveMenuGrant() {
           :value="r"
         />
       </el-select>
+      <div class="batch-expire">
+        <span class="batch-expire-label">到期时间</span>
+        <el-date-picker
+          v-model="batchExpire"
+          type="datetime"
+          format="YYYY-MM-DD HH:mm"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          placeholder="留空 = 永久（仅对本次新授予的角色生效）"
+          clearable
+          style="flex: 1"
+        />
+      </div>
       <template #footer>
         <el-button @click="batchRoleVisible = false">取消</el-button>
         <el-button type="primary" :loading="batchBusy" @click="submitBatchRoles">确认追加</el-button>
@@ -646,6 +770,40 @@ async function saveMenuGrant() {
   font-size: 12px;
   color: #909399;
   line-height: 1.5;
+}
+.role-expire {
+  margin-left: 4px;
+  font-size: 11px;
+  color: #909399;
+}
+.role-expire.is-expired {
+  color: #909399;
+  text-decoration: line-through;
+}
+.role-expire-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.role-expire-label {
+  flex: 0 0 110px;
+  font-size: 13px;
+  color: #606266;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-expire {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.batch-expire-label {
+  flex: 0 0 56px;
+  font-size: 13px;
+  color: #606266;
 }
 .menu-hint {
   margin: 0 0 12px;

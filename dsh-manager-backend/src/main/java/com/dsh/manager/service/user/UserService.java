@@ -6,7 +6,9 @@ import com.dsh.manager.domain.dto.BatchUserStatusRequest;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.dto.UserQueryCondition;
 import com.dsh.manager.domain.dto.UserRegisterRequest;
+import com.dsh.manager.domain.dto.UserRoleGrantRequest;
 import com.dsh.manager.domain.dto.UserUpdateRequest;
+import com.dsh.manager.domain.vo.UserRoleGrantVO;
 import com.dsh.manager.domain.vo.UserVO;
 import com.dsh.manager.exception.AccessDeniedException;
 import com.dsh.manager.exception.BizException;
@@ -25,10 +27,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.GeneralSecurityException;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 用户管理服务：注册、查询、更新、删除，全部按 <b>权限点</b> 授权。
@@ -98,7 +105,7 @@ public class UserService {
             // 并发注册由 uk_oidc_username 仲裁，转成业务冲突码而不是 50001。
             throw new BizException(ErrorCode.USERNAME_EXISTS, "登录名已被占用：" + username);
         }
-        userMapper.insertUserRole(sub, Permission.ROLE_USER);
+        userMapper.insertUserRole(sub, Permission.ROLE_USER, null);
         log.info("[User] 自助注册成功 sub={}, username={}", sub, username);
         return enrich(userMapper.selectBySub(sub));
     }
@@ -111,10 +118,13 @@ public class UserService {
         String keyword = cond.normalizedKeyword();
         String roleCode = cond.normalizedRoleCode();
         int enabled = cond.enabledFilter();
-        List<UserVO> rows = userMapper.selectPage(keyword, roleCode, enabled, offset, cond.size());
-        long total = userMapper.countPage(keyword, roleCode, enabled);
+        String grantStatus = cond.normalizedGrantStatus();
+        List<UserVO> rows = userMapper.selectPage(keyword, roleCode, enabled, grantStatus, offset, cond.size());
+        long total = userMapper.countPage(keyword, roleCode, enabled, grantStatus);
         // 列表 SQL 已用 GROUP_CONCAT 一次带出角色，避免 N+1；权限点只在详情/me 返回。
         rows.forEach(this::fillRolesFromCsv);
+        // 批量补到期明细，并用「未过期角色」覆盖 CSV：过期角色只在 roleGrants 中标记展示。
+        fillGrantsForPage(rows);
         return new PageResult<>(rows, total, cond.page(), cond.size());
     }
 
@@ -157,23 +167,39 @@ public class UserService {
         if (!manageAny && !principal.hasPermission(Permission.USER_UPDATE_SELF)) {
             throw new AccessDeniedException("缺少权限：" + Permission.USER_UPDATE_SELF);
         }
-        if (!manageAny && (req.getRoleCodes() != null || req.getEnabled() != null)) {
+        boolean roleChangeRequested = req.getRoleCodes() != null || req.getRoleGrants() != null;
+        if (!manageAny && (roleChangeRequested || req.getEnabled() != null)) {
             throw new AccessDeniedException("无权修改角色或启停状态");
         }
 
         UserVO current = requireUser(sub);
-        List<String> rolesNow = userMapper.listRolesBySub(sub);
-        List<String> rolesAfter = rolesNow;
-        if (req.getRoleCodes() != null) {
-            rolesAfter = req.getRoleCodes().stream()
+        // roleGrants 优先（含每个角色的到期时间）；旧 roleCodes 仅作兼容入口，按永久授权处理。
+        List<UserRoleGrantRequest> targetGrants = null;
+        if (req.getRoleGrants() != null) {
+            targetGrants = normalizeGrants(req.getRoleGrants());
+        } else if (req.getRoleCodes() != null) {
+            targetGrants = req.getRoleCodes().stream()
                     .filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty())
-                    .distinct().toList();
-            for (String code : rolesAfter) {
-                if (userMapper.countRole(code) == 0) {
-                    throw new ParamValidateException("未知角色编码：" + code);
+                    .distinct()
+                    .map(code -> {
+                        UserRoleGrantRequest g = new UserRoleGrantRequest();
+                        g.setRoleCode(code);
+                        return g;
+                    })
+                    .toList();
+            for (UserRoleGrantRequest g : targetGrants) {
+                if (userMapper.countRole(g.getRoleCode()) == 0) {
+                    throw new ParamValidateException("未知角色编码：" + g.getRoleCode());
                 }
             }
         }
+        // 最后管理员保护只看「提交后仍有效」的 ADMIN：已过期的管理员不参与兜底计数。
+        List<String> rolesAfter = targetGrants == null
+                ? userMapper.listRolesBySub(sub)
+                : targetGrants.stream()
+                        .filter(g -> isActive(g.getExpireTime()))
+                        .map(UserRoleGrantRequest::getRoleCode)
+                        .toList();
         boolean enabledAfter = req.getEnabled() != null
                 ? req.getEnabled() : Boolean.TRUE.equals(current.getEnabled());
         ensureNotLastAdmin(sub, rolesAfter.contains(Permission.ROLE_ADMIN), enabledAfter);
@@ -184,23 +210,23 @@ public class UserService {
         String email = req.getEmail() != null ? req.getEmail() : current.getEmail();
         userMapper.updateUser(sub, displayName, email, passwordHash, enabledAfter ? 1 : 0);
 
-        if (req.getRoleCodes() != null) {
+        if (targetGrants != null) {
             userMapper.deleteUserRoles(sub);
-            for (String code : rolesAfter) {
-                userMapper.insertUserRole(sub, code);
+            for (UserRoleGrantRequest grant : targetGrants) {
+                userMapper.insertUserRole(sub, grant.getRoleCode(), grant.getExpireTime());
             }
             // 角色变了，菜单可见性要立刻重算；否则最长 60s 内还会看到旧侧栏。
             menuService.invalidate(sub);
         }
         log.info("[User] 更新用户 sub={}, operator={}, rolesChanged={}", sub,
-                principal.operatorName(), req.getRoleCodes() != null);
+                principal.operatorName(), roleChangeRequested);
 
         // 定向通知：被停用 / 角色或菜单被调整的人必须知道，否则只会以为自己「坏了」。
         if (Boolean.TRUE.equals(current.getEnabled()) && !enabledAfter) {
             noticeService.notifyUser(sub, "账号已被停用",
                     "你的账号已被 " + principal.operatorName() + " 停用，如需恢复请联系管理员。",
                     "ACCOUNT", "WARN", "");
-        } else if (req.getRoleCodes() != null) {
+        } else if (roleChangeRequested) {
             noticeService.notifyUser(sub, "你的角色已调整",
                     "角色已由 " + principal.operatorName() + " 调整，菜单与权限会在下次刷新页面后生效。",
                     "PERMISSION", "INFO", "/profile");
@@ -266,14 +292,25 @@ public class UserService {
         int done = 0;
         for (String sub : req.getSubs().stream().filter(Objects::nonNull)
                 .map(String::trim).filter(s -> !s.isEmpty()).distinct().toList()) {
-            List<String> merged = new java.util.ArrayList<>(userMapper.listRolesBySub(sub));
+            // 保留每个现有角色（含 MENU_* 与已过期角色）的原到期时间；
+            // 仅对本次新授予的角色使用批量统一到期时间，已存在角色不覆盖、不自动续期。
+            Map<String, UserRoleGrantRequest> merged = new LinkedHashMap<>();
+            for (UserRoleGrantVO grant : userMapper.listRoleGrantsBySub(sub)) {
+                UserRoleGrantRequest g = new UserRoleGrantRequest();
+                g.setRoleCode(grant.getRoleCode());
+                g.setExpireTime(grant.getExpireTime());
+                merged.put(g.getRoleCode(), g);
+            }
             for (String code : newRoles) {
-                if (!merged.contains(code)) {
-                    merged.add(code);
+                if (!merged.containsKey(code)) {
+                    UserRoleGrantRequest g = new UserRoleGrantRequest();
+                    g.setRoleCode(code);
+                    g.setExpireTime(req.getExpireTime());
+                    merged.put(code, g);
                 }
             }
             UserUpdateRequest update = new UserUpdateRequest();
-            update.setRoleCodes(merged);
+            update.setRoleGrants(new ArrayList<>(merged.values()));
             update(sub, update);
             done++;
         }
@@ -327,8 +364,73 @@ public class UserService {
             return null;
         }
         vo.setRoles(userMapper.listRolesBySub(vo.getSub()));
+        List<UserRoleGrantVO> grants = userMapper.listRoleGrantsBySub(vo.getSub());
+        LocalDateTime now = LocalDateTime.now();
+        grants.forEach(g -> g.setExpired(isExpired(g.getExpireTime(), now)));
+        vo.setRoleGrants(grants);
         vo.setPermissions(userMapper.listPermissionsBySub(vo.getSub()));
         return vo;
+    }
+
+    /** 列表页批量填充到期明细，并用未过期角色覆盖 CSV 全量角色。 */
+    private void fillGrantsForPage(List<UserVO> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        List<String> subs = rows.stream().map(UserVO::getSub)
+                .filter(Objects::nonNull).distinct().toList();
+        if (subs.isEmpty()) {
+            return;
+        }
+        Map<String, List<UserRoleGrantVO>> bySub = userMapper.listRoleGrantsBySubs(subs).stream()
+                .collect(Collectors.groupingBy(UserRoleGrantVO::getSub));
+        LocalDateTime now = LocalDateTime.now();
+        for (UserVO vo : rows) {
+            List<UserRoleGrantVO> grants = bySub.getOrDefault(vo.getSub(), List.of());
+            grants.forEach(g -> g.setExpired(isExpired(g.getExpireTime(), now)));
+            vo.setRoleGrants(grants);
+            vo.setRoles(grants.stream()
+                    .filter(g -> !Boolean.TRUE.equals(g.getExpired()))
+                    .map(UserRoleGrantVO::getRoleCode)
+                    .distinct()
+                    .toList());
+        }
+    }
+
+    /** 归一化前端提交的角色授权：去空白、同角色去重（后者覆盖到期时间）、校验角色存在。 */
+    private List<UserRoleGrantRequest> normalizeGrants(List<UserRoleGrantRequest> input) {
+        if (input == null || input.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Map<String, UserRoleGrantRequest> byCode = new LinkedHashMap<>();
+        for (UserRoleGrantRequest raw : input) {
+            if (raw == null || raw.getRoleCode() == null) {
+                continue;
+            }
+            String code = raw.getRoleCode().trim();
+            if (code.isEmpty()) {
+                continue;
+            }
+            UserRoleGrantRequest normalized = new UserRoleGrantRequest();
+            normalized.setRoleCode(code);
+            normalized.setExpireTime(raw.getExpireTime());
+            byCode.put(code, normalized);
+        }
+        for (String code : byCode.keySet()) {
+            if (userMapper.countRole(code) == 0) {
+                throw new ParamValidateException("未知角色编码：" + code);
+            }
+        }
+        return new ArrayList<>(byCode.values());
+    }
+
+    private static boolean isExpired(LocalDateTime expireTime, LocalDateTime now) {
+        return expireTime != null && expireTime.isBefore(now);
+    }
+
+    /** 提交后的角色是否仍有效：null=永久；到期时刻按 >= 当前判定（与 SQL > NOW() 秒级口径一致）。 */
+    private static boolean isActive(LocalDateTime expireTime) {
+        return expireTime == null || !expireTime.isBefore(LocalDateTime.now());
     }
 
     private void fillRolesFromCsv(UserVO vo) {

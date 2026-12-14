@@ -240,6 +240,28 @@ export const GENERAL_SCHEMA: Record<string, DictSchema> = {
       + '保存后各节点即时生效、无需重启。禁止 /** 全局通配；'
       + '移除注册接口会导致无法自助注册，请勿放行用户/角色/权限管理接口。',
   },
+  oidcAccessTokenTtl: {
+    label: '访问令牌有效期（秒）', valueType: 'number', min: 60, max: 86400,
+    hint: 'access_token 有效期，默认 3600（1 小时）。仅影响新签发的令牌，已签发令牌在到期前仍有效；'
+      + '调短可让权限变更更快生效。IdP 约 10 秒内轮询生效，启用 Redis 订阅时近实时。',
+  },
+  oidcIdTokenTtl: {
+    label: '身份令牌有效期（秒）', valueType: 'number', min: 60, max: 86400,
+    hint: 'id_token 有效期，默认 3600（1 小时）。仅影响新签发的令牌。',
+  },
+  oidcRefreshTokenTtl: {
+    label: '刷新令牌有效期（秒）', valueType: 'number', min: 3600, max: 31536000,
+    hint: 'refresh_token 有效期，默认 2592000（30 天）；刷新时轮换，旧刷新令牌立即失效。'
+      + '仅影响新签发的刷新令牌，已落库的旧令牌到期时间不变。',
+  },
+  oidcCodeTtl: {
+    label: '授权码有效期（秒）', valueType: 'number', min: 30, max: 3600,
+    hint: 'Authorization Code 有效期，默认 300（5 分钟），一次性使用。',
+  },
+  oidcSessionTtl: {
+    label: 'SSO 会话有效期（秒）', valueType: 'number', min: 300, max: 604800,
+    hint: '浏览器 SSO 登录会话 Cookie 有效期，默认 43200（12 小时）；到期后需重新登录。',
+  },
   [FEEDBACK_ATTACHMENT_DIR_KEY]: {
     label: '反馈截图存储路径', valueType: 'text',
     hint: '意见反馈截图的存放根目录；改完即时生效、无需重启，各节点自动收敛。'

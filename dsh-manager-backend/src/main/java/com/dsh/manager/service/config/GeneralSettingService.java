@@ -167,6 +167,7 @@ public class GeneralSettingService {
         ensurePermitPathsSetting();
         ensureCentrifugoSettings();
         ensureFeedbackAttachmentSetting();
+        ensureOidcTtlSettings();
     }
 
     /**
@@ -216,6 +217,39 @@ public class GeneralSettingService {
             refreshFull();
             redis.publishVersion(snapshot.version);
             log.info("[GeneralSetting] 已自动补齐反馈附件存储路径配置项, version={}", snapshot.version);
+        }
+    }
+
+    /**
+     * OIDC 令牌时长缺行自愈：IdP 运行时从 tbl_dict 读取，缺失/非法时回退 yml 默认；
+     * 这里仍补种，保证控制台「鉴权与安全」块可见、可改。已有值（含运营改过的）不覆盖。
+     */
+    private void ensureOidcTtlSettings() {
+        boolean inserted = false;
+        for (OidcTtlSettings.Spec spec : OidcTtlSettings.ALL) {
+            inserted |= seedMissing(spec.code(), spec.defaultValue(), OidcTtlSettings.BLOCK);
+        }
+        if (inserted) {
+            refreshFull();
+            redis.publishVersion(snapshot.version);
+            log.info("[GeneralSetting] 已自动补齐 OIDC 令牌时长配置项, version={}", snapshot.version);
+        }
+    }
+
+    /** OIDC TTL 必须是允许范围内的整数秒，避免误填 0/负数/超大值导致无法登录或令牌长期有效。 */
+    private void validateOidcTtlValue(String code, String value) {
+        OidcTtlSettings.Spec spec = OidcTtlSettings.byCode(code);
+        if (spec == null) {
+            return;
+        }
+        long seconds;
+        try {
+            seconds = Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(code + " 必须是整数秒");
+        }
+        if (seconds < spec.min() || seconds > spec.max()) {
+            throw new IllegalArgumentException(code + " 取值需在 " + spec.min() + "~" + spec.max() + " 秒之间");
         }
     }
 
@@ -419,6 +453,7 @@ public class GeneralSettingService {
             validateCentrifugoValue(code, v);
             validateFeedbackAttachmentDir(code, v);
             validatePageSizeValue(code, v);
+            validateOidcTtlValue(code, v);
             if (PAGE_SIZE_KEY.equals(code)) {
                 // 入库前规范化：按数值去重升序，避免「10,20,50,100,40」这种追加出来的乱序
                 v = normalizePageSizeList(v);

@@ -146,7 +146,8 @@ public class WorkspaceService {
             requireManageWorkspace(workspaceId, principal);
             options.setRoles(listWorkspaceRoles(workspaceId));
         }
-        options.setUsers(userMapper.selectPage("", "", -1, 0, MAX_USER_OPTIONS).stream()
+        // 用户选择器不按授权状态过滤（all），避免已过期但仍存在的账号无法被选为成员/负责人。
+        options.setUsers(userMapper.selectPage("", "", -1, "all", 0, MAX_USER_OPTIONS).stream()
                 .map(u -> {
                     WorkspaceOptionsVO.UserOption option = new WorkspaceOptionsVO.UserOption();
                     option.setSub(u.getSub());

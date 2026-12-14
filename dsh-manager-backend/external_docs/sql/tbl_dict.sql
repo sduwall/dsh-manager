@@ -94,3 +94,20 @@ WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='界面外观'
 INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
 SELECT 'authPermitAllPaths','/api/v1/auth/register','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='authPermitAllPaths' AND `deleted`=0);
+
+-- OIDC 令牌时长（秒）：IdP 运行时 DB 优先，缺失/非法回退 application.yml 默认。
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'oidcAccessTokenTtl','3600','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='oidcAccessTokenTtl' AND `deleted`=0);
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'oidcIdTokenTtl','3600','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='oidcIdTokenTtl' AND `deleted`=0);
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'oidcRefreshTokenTtl','2592000','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='oidcRefreshTokenTtl' AND `deleted`=0);
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'oidcCodeTtl','300','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='oidcCodeTtl' AND `deleted`=0);
+INSERT INTO `tbl_dict` (`dict_type_code`,`dict_value`,`dict_type_name`,`crt_usr`,`create_time`,`update_time`,`deleted`)
+SELECT 'oidcSessionTtl','43200','鉴权与安全','system',NOW(),NOW(),0 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM `tbl_dict` WHERE `dict_type_name`='鉴权与安全' AND `dict_type_code`='oidcSessionTtl' AND `deleted`=0);

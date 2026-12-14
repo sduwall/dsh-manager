@@ -39,6 +39,8 @@ const userLoading = ref(false)
 
 const roleOptions = ref<string[]>([])
 const batchRoles = ref<string[]>([])
+/** 组内批量追加角色的统一到期时间；null=永久，仅对新授予角色生效。 */
+const batchExpire = ref<string | null>(null)
 const batchBusy = ref(false)
 
 async function load() {
@@ -143,6 +145,8 @@ async function ensureUsers() {
 async function openMembers(row: UserGroupInfo) {
   memberTarget.value = row
   memberSubs.value = []
+  batchRoles.value = []
+  batchExpire.value = null
   memberVisible.value = true
   await ensureUsers()
   try {
@@ -206,9 +210,10 @@ async function groupBatchRoles() {
   }
   batchBusy.value = true
   try {
-    const n = await batchGrantUserRoles(memberSubs.value, batchRoles.value)
+    const n = await batchGrantUserRoles(memberSubs.value, batchRoles.value, batchExpire.value)
     ElMessage.success(`已为 ${n} 名用户追加角色，刷新令牌后生效`)
     batchRoles.value = []
+    batchExpire.value = null
     await load()
   } finally {
     batchBusy.value = false
@@ -296,9 +301,19 @@ onMounted(load)
       <div v-if="canManage" class="batch-row">
         <el-button :loading="batchBusy" @click="groupBatchStatus(true)">批量启用</el-button>
         <el-button :loading="batchBusy" @click="groupBatchStatus(false)">批量停用</el-button>
-        <el-select v-model="batchRoles" multiple filterable placeholder="追加角色" style="width: 240px">
+        <el-select v-model="batchRoles" multiple filterable placeholder="追加角色" style="width: 220px">
           <el-option v-for="r in roleOptions" :key="r" :label="r" :value="r" />
         </el-select>
+        <el-date-picker
+          v-model="batchExpire"
+          type="datetime"
+          size="default"
+          format="YYYY-MM-DD HH:mm"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          placeholder="到期时间（留空永久）"
+          clearable
+          style="width: 210px"
+        />
         <el-button :loading="batchBusy" @click="groupBatchRoles">批量授权角色</el-button>
       </div>
 

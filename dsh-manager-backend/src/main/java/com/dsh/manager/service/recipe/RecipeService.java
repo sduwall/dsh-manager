@@ -116,7 +116,8 @@ public class RecipeService {
                         return option;
                     }).collect(Collectors.toList()));
         }
-        List<com.dsh.manager.domain.vo.UserVO> users = userMapper.selectPage("", "", -1, 0, MAX_USER_OPTIONS);
+        // 配方用户选择器不按授权状态过滤（all），保持与历史行为一致。
+        List<com.dsh.manager.domain.vo.UserVO> users = userMapper.selectPage("", "", -1, "all", 0, MAX_USER_OPTIONS);
         if (users != null) {
             options.setUsers(users.stream().map(u -> {
                 RecipeOptionsVO.UserOption option = new RecipeOptionsVO.UserOption();

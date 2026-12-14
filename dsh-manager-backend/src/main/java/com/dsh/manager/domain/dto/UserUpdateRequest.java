@@ -27,8 +27,18 @@ public class UserUpdateRequest {
     @Size(min = 8, max = 64, message = "密码长度需在 8~64 之间")
     private String password;
 
-    /** 目标用户的完整角色列表（覆盖式），仅 user:update:any 可提交。 */
+    /**
+     * 目标用户的完整角色列表（覆盖式），仅 user:update:any 可提交。
+     * 不含到期时间；需要设置授权有效期时请使用 {@link #roleGrants}。
+     */
     private List<String> roleCodes;
+
+    /**
+     * 目标用户的完整角色授权列表（覆盖式，含每个角色的到期时间）。
+     * 非 null 时优先于 {@link #roleCodes}；传空数组表示清空全部角色。
+     * 仅 user:update:any 可提交。
+     */
+    private List<UserRoleGrantRequest> roleGrants;
 
     /** 启停状态，仅 user:update:any 可提交。 */
     private Boolean enabled;

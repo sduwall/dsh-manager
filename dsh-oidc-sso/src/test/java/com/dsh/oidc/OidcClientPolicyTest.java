@@ -1,6 +1,7 @@
 package com.dsh.oidc;
 
 import com.dsh.oidc.config.OidcProperties;
+import com.dsh.oidc.config.OidcTtlProvider;
 import com.dsh.oidc.store.KeyManager;
 import com.dsh.oidc.store.OidcRepository;
 import com.dsh.oidc.web.OidcException;
@@ -25,7 +26,8 @@ class OidcClientPolicyTest {
 
     private final OidcProperties properties = new OidcProperties();
     private final OidcRepository repository = mock(OidcRepository.class);
-    private final OidcSupport support = new OidcSupport(properties, repository, mock(KeyManager.class));
+    private final OidcSupport support = new OidcSupport(properties, repository, mock(KeyManager.class),
+            new OidcTtlProvider(null, properties));
 
     @Test
     void consoleClientIsRecognised() {

@@ -7,13 +7,24 @@
 import { get, post } from './request'
 import type { PageResult } from '@/types/api'
 
+/** 单个角色授权明细（含到期时间）。expireTime 为 null 表示永久。 */
+export interface UserRoleGrant {
+  sub?: string
+  roleCode: string
+  expireTime: string | null
+  expired?: boolean
+}
+
 export interface UserInfo {
   sub: string
   username: string
   displayName: string
   email: string
   enabled: boolean
+  /** 有效角色（未过期） */
   roles: string[]
+  /** 全部角色授权，含已过期与到期时间 */
+  roleGrants?: UserRoleGrant[]
   permissions: string[]
   createTime: string
   updateTime: string
@@ -26,14 +37,22 @@ export interface UserQueryParams {
   keyword?: string
   roleCode?: string
   enabled?: boolean
+  /**
+   * 授权状态：
+   * 未选角色时 all/active_all/partial/expired_all（用户整体互斥三态）；
+   * 选定角色时 active/expired（该角色有效/过期）。
+   */
+  grantStatus?: 'all' | 'active' | 'expired' | 'active_all' | 'partial' | 'expired_all'
 }
 
 export interface UserUpdatePayload {
   displayName?: string
   email?: string
   password?: string
-  /** 仅 user:update:any 可提交 */
+  /** 仅 user:update:any 可提交；不含到期时间，需要有效期时用 roleGrants */
   roleCodes?: string[]
+  /** 完整角色授权列表（含每个角色到期时间）；非 null 时优先于 roleCodes */
+  roleGrants?: Array<{ roleCode: string; expireTime: string | null }>
   enabled?: boolean
 }
 
@@ -69,9 +88,16 @@ export function batchSetUserStatus(subs: string[], enabled: boolean): Promise<nu
   return post<number>('/v1/users/batch-status', { subs, enabled })
 }
 
-/** 批量追加角色（不清空原有角色）。 */
-export function batchGrantUserRoles(subs: string[], roles: string[]): Promise<number> {
-  return post<number>('/v1/users/batch-roles', { subs, roles })
+/**
+ * 批量追加角色（不清空原有角色）。
+ * expireTime 为本次新授予角色的统一到期时间（null=永久）；已存在角色保留原到期时间。
+ */
+export function batchGrantUserRoles(
+  subs: string[],
+  roles: string[],
+  expireTime?: string | null,
+): Promise<number> {
+  return post<number>('/v1/users/batch-roles', { subs, roles, expireTime: expireTime ?? null })
 }
 
 /** 管理页角色下拉（需 user:list 或 user:update:any） */

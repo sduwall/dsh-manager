@@ -1,6 +1,7 @@
 package com.dsh.oidc.web;
 
 import com.dsh.oidc.config.OidcProperties;
+import com.dsh.oidc.config.OidcTtlProvider;
 import com.dsh.oidc.store.KeyManager;
 import com.dsh.oidc.store.OidcRepository;
 import com.dsh.oidc.support.JwtSigner;
@@ -22,16 +23,24 @@ public class OidcSupport {
     private final OidcProperties properties;
     private final OidcRepository repository;
     private final KeyManager keyManager;
+    private final OidcTtlProvider ttl;
     private final JwtSigner signer = new JwtSigner();
 
-    public OidcSupport(OidcProperties properties, OidcRepository repository, KeyManager keyManager) {
+    public OidcSupport(OidcProperties properties, OidcRepository repository, KeyManager keyManager,
+                       OidcTtlProvider ttl) {
         this.properties = properties;
         this.repository = repository;
         this.keyManager = keyManager;
+        this.ttl = ttl;
     }
 
     public OidcProperties properties() {
         return properties;
+    }
+
+    /** 授权码有效期走运行时配置（DB 优先、yml 兜底），供密码直登等非浏览器入口复用。 */
+    public long codeTtl() {
+        return ttl.getCodeTtl();
     }
 
     public OidcRepository repository() {
@@ -132,7 +141,7 @@ public class OidcSupport {
         List<String> permissions = repository.listPermissionsBySubWithMenus(user.sub());
 
         Map<String, Object> idClaims = identityClaims(user, clientId, now, authTime, roles, permissions);
-        idClaims.put("exp", now + properties.getIdTokenTtl());
+        idClaims.put("exp", now + ttl.getIdTokenTtl());
         if (nonce != null && !nonce.isBlank()) {
             idClaims.put("nonce", nonce);
         }
@@ -140,7 +149,7 @@ public class OidcSupport {
 
         Map<String, Object> accessClaims = identityClaims(user, null, now, authTime, roles, permissions);
         accessClaims.put("aud", properties.getAudience());
-        accessClaims.put("exp", now + properties.getAccessTokenTtl());
+        accessClaims.put("exp", now + ttl.getAccessTokenTtl());
         accessClaims.put("client_id", clientId);
         accessClaims.put("scope", scope == null ? "openid" : scope);
         String accessToken = signer.sign(header, accessClaims, key.privateKey());
@@ -148,12 +157,12 @@ public class OidcSupport {
         String refreshToken = JwtSigner.randomToken(32);
         repository.insertRefresh(new OidcRepository.RefreshRecord(
                 JwtSigner.sha256Hex(refreshToken), user.sub(), clientId,
-                scope == null ? "openid" : scope, now + properties.getRefreshTokenTtl(), false));
+                scope == null ? "openid" : scope, now + ttl.getRefreshTokenTtl(), false));
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("access_token", accessToken);
         body.put("token_type", "Bearer");
-        body.put("expires_in", properties.getAccessTokenTtl());
+        body.put("expires_in", ttl.getAccessTokenTtl());
         body.put("refresh_token", refreshToken);
         body.put("id_token", idToken);
         body.put("scope", scope == null ? "openid" : scope);

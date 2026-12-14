@@ -80,7 +80,8 @@ public class OidcRepository {
         return jdbc.queryForList(
                 "SELECT ur.role_code FROM tbl_oidc_user_role ur " +
                         "JOIN tbl_oidc_role r ON r.role_code = ur.role_code " +
-                        "WHERE ur.sub = ? ORDER BY ur.role_code", String.class, sub);
+                        "WHERE ur.sub = ? AND (ur.expire_time IS NULL OR ur.expire_time > NOW()) " +
+                        "ORDER BY ur.role_code", String.class, sub);
     }
 
     /**
@@ -93,7 +94,8 @@ public class OidcRepository {
                 "SELECT DISTINCT rp.permission_code FROM tbl_oidc_user_role ur " +
                         "JOIN tbl_oidc_role_permission rp ON rp.role_code = ur.role_code " +
                         "JOIN tbl_oidc_permission p ON p.permission_code = rp.permission_code " +
-                        "WHERE ur.sub = ? ORDER BY rp.permission_code", String.class, sub);
+                        "WHERE ur.sub = ? AND (ur.expire_time IS NULL OR ur.expire_time > NOW()) " +
+                        "ORDER BY rp.permission_code", String.class, sub);
     }
 
     /**
@@ -116,7 +118,7 @@ public class OidcRepository {
                         "  SELECT rp.permission_code FROM tbl_oidc_user_role ur " +
                         "  JOIN tbl_oidc_role_permission rp ON rp.role_code = ur.role_code " +
                         "  JOIN tbl_oidc_permission p ON p.permission_code = rp.permission_code " +
-                        "  WHERE ur.sub = ?" +
+                        "  WHERE ur.sub = ? AND (ur.expire_time IS NULL OR ur.expire_time > NOW())" +
                         "  UNION " +
                         "  SELECT m.permission_code FROM tbl_oidc_user_role ur " +
                         "  JOIN tbl_oidc_role_menu rm ON rm.role_code = ur.role_code " +
@@ -126,7 +128,7 @@ public class OidcRepository {
                         "    SELECT m3.menu_path FROM tbl_oidc_menu m3 WHERE m3.menu_code = rm.menu_code" +
                         "  ), '/%') " +
                         "  JOIN tbl_oidc_permission mp ON mp.permission_code = m.permission_code " +
-                        "  WHERE ur.sub = ?" +
+                        "  WHERE ur.sub = ? AND (ur.expire_time IS NULL OR ur.expire_time > NOW())" +
                         ") perm JOIN tbl_oidc_permission p ON p.permission_code = perm.permission_code " +
                         "ORDER BY perm.permission_code", String.class, sub, sub);
     }

@@ -539,9 +539,11 @@ CREATE TABLE `tbl_oidc_user` (
 CREATE TABLE `tbl_oidc_user_role` (
   `sub` varchar(64) NOT NULL COMMENT '用户 sub',
   `role_code` varchar(64) NOT NULL COMMENT '角色编码',
+  `expire_time` datetime DEFAULT NULL COMMENT '角色授权到期时间；NULL=永久，到期后签发令牌与权限/菜单计算按 NOW() 过滤；保留行以便续期与审计',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`sub`,`role_code`),
-  KEY `idx_oidc_ur_role` (`role_code`)
+  KEY `idx_oidc_ur_role` (`role_code`),
+  KEY `idx_oidc_ur_expire` (`sub`, `expire_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户-角色关联（多对多）';
 
 CREATE TABLE `tbl_plugin_catalog` (

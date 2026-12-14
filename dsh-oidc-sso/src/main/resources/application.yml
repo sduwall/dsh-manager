@@ -13,6 +13,13 @@ spring:
     # 不设默认值：由 DSH_DB_PASSWORD 注入，仓库内零明文凭据
     password: ${DSH_DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
+  # 仅在 dsh.oidc.redis.enabled=true 时用于订阅配置变更；默认不连接，TTL 走 DB 轮询。
+  data:
+    redis:
+      host: ${DSH_REDIS_HOST:127.0.0.1}
+      port: ${DSH_REDIS_PORT:6379}
+      password: ${DSH_REDIS_PASSWORD:}
+      timeout: 3s
   sql:
     init:
       # 建表脚本完全幂等（CREATE TABLE IF NOT EXISTS + INSERT IGNORE），可每次启动重跑。
@@ -32,6 +39,12 @@ dsh:
     refresh-token-ttl: 2592000
     code-ttl: 300
     session-ttl: 43200
+    # 令牌时长运行时配置：DB(tbl_dict) 优先，缺失/非法时回退上面的 yml 默认；
+    # 控制台「通用配置 → 鉴权与安全」修改后，在轮询间隔内生效；启用 Redis 订阅则近实时。
+    ttl-refresh-interval-ms: ${DSH_OIDC_TTL_REFRESH_MS:10000}
+    redis:
+      # 默认关闭：IdP 不强制依赖 Redis；置 true 并配好 spring.data.redis 后订阅变更频道。
+      enabled: ${DSH_OIDC_REDIS_ENABLED:false}
     # https 部署时置 true，使会话 Cookie 带 Secure。
     secure-cookie: ${DSH_OIDC_SECURE_COOKIE:false}
     # 会话 Cookie 的 SameSite：Lax / Strict / None，大小写不敏感。

@@ -44,6 +44,36 @@ Flow: console save → `tbl_dict` version +1 → effective on this node immediat
 
 > `config.json` contains plaintext secrets and is ignored by `.gitignore`. Compose mounts its directory; on first start, if the file does not exist, the `.env` seeds are used to generate the initial values. Secrets must be at least 16 characters; `openssl rand -hex 32` is recommended.
 
+### Role Grants with Expiry (Temporary Authorization)
+
+User-to-role grants can carry an expiry time, which is useful for contractors, temporary projects, or time-limited access:
+
+- When editing a user, each functional role can have its own expiry time; **leave it empty for permanent access**. Once expired, the role is excluded when the IdP issues/refreshes tokens and when the backend recomputes permissions and menus. The grant row is kept (not deleted) and can be renewed at any time in the edit dialog (clearing the time restores permanent access).
+- The role tags in the user list show the expiry date; expired roles are greyed out and marked "Expired". The "Grant status" filter defaults to "All grants". With no role selected, users are filtered by mutually exclusive aggregate states: "All active" / "Partially expired" / "All expired"; when a specific role is selected, the filter switches to that role's "Active" / "Expired" state (menu roles are included). Bulk granting supports a shared expiry time, but it **only applies to newly granted roles**. Roles the user already holds keep their original expiry and are neither overwritten nor auto-renewed.
+- Propagation delay: an already-issued access token still carries the old permissions until it expires (up to 1 hour by default, adjustable below); the menu cache is recomputed within at most 60 seconds. To revoke access immediately, shorten the access-token TTL or ask the user to re-login / refresh the token.
+- The "last enabled administrator" guard also applies to expiry: the only enabled administrator cannot have the ADMIN role removed or set to expire, so the system can never be left without an administrator.
+- Only user-to-role grants support expiry at this time; account validity and role-permission / menu-template validity are not supported yet.
+
+Database upgrade: Flyway `V56__user_role_expire_and_oidc_ttl.sql` adds an `expire_time` column and index to `tbl_oidc_user_role` and seeds the five token-TTL settings. For environments not using Flyway, run the idempotent manual script
+`dsh-manager-backend/external_docs/sql/20261214/user_role_expire_and_oidc_ttl.sql` (works on MySQL 5.7 / 8.0).
+**Upgrade order**: let the backend run the Flyway migration first (or execute the manual script), then start the new IdP. The IdP shares the same database as the backend; if the `expire_time` column is missing, the IdP role queries will fail.
+
+### OIDC Token and Session Lifetimes (Effective Without Restart)
+
+The lifetimes of access tokens, ID tokens, refresh tokens, authorization codes, and SSO sessions can be changed in the console under **General → Auth & Security** without restarting the IdP:
+
+| Setting | Meaning | Default | Allowed range (seconds) |
+| --- | --- | --- | --- |
+| `oidcAccessTokenTtl` | access_token lifetime | 3600 (1 hour) | 60–86400 |
+| `oidcIdTokenTtl` | id_token lifetime | 3600 (1 hour) | 60–86400 |
+| `oidcRefreshTokenTtl` | refresh_token lifetime | 2592000 (30 days) | 3600–31536000 |
+| `oidcCodeTtl` | authorization code lifetime (single use) | 300 (5 minutes) | 30–3600 |
+| `oidcSessionTtl` | browser SSO session lifetime | 43200 (12 hours) | 300–604800 |
+
+Precedence: the `tbl_dict` value wins over the IdP `application.yml` defaults (`dsh.oidc.*-ttl`). A missing, non-integer, or out-of-range value falls back to the default and logs a warning; login is never blocked. The IdP polls every 10 seconds by default (`DSH_OIDC_TTL_REFRESH_MS` to adjust); with Redis subscription enabled (`DSH_OIDC_REDIS_ENABLED=true`, reusing `DSH_REDIS_HOST` / `DSH_REDIS_PORT`), saving in the console publishes on the `dsh:general-setting:refresh` channel for near-real-time reload.
+
+> Lifetime changes only affect **newly issued** tokens and sessions. The expiry of already-issued tokens and the stored expiry of refresh tokens / sessions are not retroactively changed. Shortening the access-token TTL makes permission changes take effect faster, at the cost of more frequent refreshes.
+
 ## Submodules
 
 | Submodule | Description | Docs |

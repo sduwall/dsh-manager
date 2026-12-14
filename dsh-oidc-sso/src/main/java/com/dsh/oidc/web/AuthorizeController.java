@@ -1,6 +1,7 @@
 package com.dsh.oidc.web;
 
 import com.dsh.oidc.config.OidcProperties;
+import com.dsh.oidc.config.OidcTtlProvider;
 import com.dsh.oidc.store.OidcRepository;
 import com.dsh.oidc.store.OidcRepository.AuthCode;
 import com.dsh.oidc.store.OidcRepository.LoginSession;
@@ -33,11 +34,14 @@ public class AuthorizeController {
     private final OidcSupport support;
     private final OidcRepository repository;
     private final OidcProperties properties;
+    private final OidcTtlProvider ttl;
 
-    public AuthorizeController(OidcSupport support, OidcRepository repository, OidcProperties properties) {
+    public AuthorizeController(OidcSupport support, OidcRepository repository, OidcProperties properties,
+                               OidcTtlProvider ttl) {
         this.support = support;
         this.repository = repository;
         this.properties = properties;
+        this.ttl = ttl;
     }
 
     @GetMapping("/authorize")
@@ -82,7 +86,7 @@ public class AuthorizeController {
         String code = JwtSigner.randomToken(32);
         repository.insertCode(new AuthCode(code, params.get("client_id"), login.sub(), redirectUri,
                 params.get("scope"), params.get("nonce"), params.get("code_challenge"),
-                JwtSigner.nowSeconds() + properties.getCodeTtl(), login.authTime()));
+                JwtSigner.nowSeconds() + ttl.getCodeTtl(), login.authTime()));
         Map<String, String> query = new LinkedHashMap<>();
         query.put("code", code);
         query.put("state", params.get("state"));
@@ -113,9 +117,9 @@ public class AuthorizeController {
         long now = JwtSigner.nowSeconds();
         String sessionId = JwtSigner.randomToken(32);
         repository.insertSession(new LoginSession(sessionId, found.get().sub(), now,
-                now + properties.getSessionTtl()));
+                now + ttl.getSessionTtl()));
         response.addHeader("Set-Cookie", SsoSessions.sessionCookie(sessionId,
-                (int) properties.getSessionTtl(), properties.isSecureCookie(), properties.getSameSite()));
+                (int) ttl.getSessionTtl(), properties.isSecureCookie(), properties.getSameSite()));
         Map<String, String> params = new LinkedHashMap<>(form);
         params.remove("username");
         params.remove("password");

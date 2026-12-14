@@ -73,12 +73,13 @@ class GeneralSettingEnsurePermitTest {
 
         verify(dictMapper).insertIfAbsent(AuthPermitPaths.SETTING_KEY,
                 AuthPermitPaths.DEFAULT_VALUE, AuthPermitPaths.SETTING_BLOCK);
-        // 启动自愈还会补齐 4 个 Centrifugo 轮换配置项 + 1 个反馈附件存储路径（共 6 次 insertIfAbsent）。
+        // 启动自愈还会补齐 4 个 Centrifugo 轮换配置项 + 1 个反馈附件存储路径 + 5 个 OIDC TTL（共 11 次 insertIfAbsent）。
         verify(dictMapper, times(4)).insertIfAbsent(startsWith("centrifugo"), anyString(), anyString());
         verify(dictMapper).insertIfAbsent(FeedbackAttachmentSettings.SETTING_KEY,
                 FeedbackAttachmentSettings.DEFAULT_VALUE, FeedbackAttachmentSettings.BLOCK);
-        verify(versionMapper, times(6)).incrementVersion();
-        verify(hisMapper, times(6)).insert(any(DictHis.class));
+        verify(dictMapper, times(5)).insertIfAbsent(startsWith("oidc"), anyString(), anyString());
+        verify(versionMapper, times(11)).incrementVersion();
+        verify(hisMapper, times(11)).insert(any(DictHis.class));
         assertEquals(AuthPermitPaths.DEFAULT_VALUE, service.getValue(AuthPermitPaths.SETTING_KEY));
         service.shutdown();
     }

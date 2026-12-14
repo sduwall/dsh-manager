@@ -1,6 +1,7 @@
 package com.dsh.oidc;
 
 import com.dsh.oidc.config.OidcProperties;
+import com.dsh.oidc.config.OidcTtlProvider;
 import com.dsh.oidc.store.KeyManager;
 import com.dsh.oidc.store.OidcRepository;
 import com.dsh.oidc.support.JwtSigner;
@@ -81,8 +82,10 @@ class OidcCoreTest {
 
     @Test
     void loopbackRedirectAllowsDynamicPortButNothingElse() {
-        OidcSupport support = new OidcSupport(new OidcProperties(),
-                mock(OidcRepository.class), mock(KeyManager.class));
+        OidcProperties coreProps = new OidcProperties();
+        OidcSupport support = new OidcSupport(coreProps,
+                mock(OidcRepository.class), mock(KeyManager.class),
+                new OidcTtlProvider(null, coreProps));
         OidcRepository.SsoClient desk = new OidcRepository.SsoClient(
                 "wall-harness-desk", "http://127.0.0.1:{port}/oauth/callback", "openid", true);
         assertTrue(support.redirectAllowed(desk, "http://127.0.0.1:51234/oauth/callback"));

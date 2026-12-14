@@ -22,8 +22,11 @@ public class UserVO {
 
     private Boolean enabled;
 
-    /** 角色编码（用户-角色关联，多对多）。 */
+    /** 有效角色编码（未过期），多对多；过期角色仍可在 {@link #roleGrants} 中查看。 */
     private List<String> roles = new ArrayList<>();
+
+    /** 角色授权明细（含到期时间与是否已过期），管理端列表/编辑使用。 */
+    private List<UserRoleGrantVO> roleGrants = new ArrayList<>();
 
     /** 有效权限点（角色权限并集），供前端按权限渲染。列表接口不返回，避免逐行计算。 */
     private List<String> permissions = new ArrayList<>();

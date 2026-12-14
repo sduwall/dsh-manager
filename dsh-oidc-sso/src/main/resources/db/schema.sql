@@ -111,10 +111,33 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_permission` (
 CREATE TABLE IF NOT EXISTS `tbl_oidc_user_role` (
   `sub` varchar(64) NOT NULL COMMENT '用户 sub',
   `role_code` varchar(64) NOT NULL COMMENT '角色编码',
+  `expire_time` datetime DEFAULT NULL COMMENT '角色授权到期时间；NULL=永久，到期后签发令牌与权限计算按 NOW() 过滤；保留行以便续期与审计',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`sub`, `role_code`),
-  KEY `idx_oidc_ur_role` (`role_code`)
+  KEY `idx_oidc_ur_role` (`role_code`),
+  KEY `idx_oidc_ur_expire` (`sub`, `expire_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户-角色关联（多对多）';
+
+-- 老库幂等补列：MySQL 5.7 无 ADD COLUMN IF NOT EXISTS，用 information_schema + PREPARE。
+SET @ddl = IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_oidc_user_role' AND COLUMN_NAME = 'expire_time'),
+  'SELECT 1',
+  'ALTER TABLE `tbl_oidc_user_role` ADD COLUMN `expire_time` datetime DEFAULT NULL COMMENT ''角色授权到期时间；NULL=永久，到期后签发令牌与权限计算按 NOW() 过滤；保留行以便续期与审计'' AFTER `role_code`'
+);
+PREPARE ddl_stmt FROM @ddl;
+EXECUTE ddl_stmt;
+DEALLOCATE PREPARE ddl_stmt;
+
+SET @ddl = IF(
+  EXISTS(SELECT 1 FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_oidc_user_role' AND INDEX_NAME = 'idx_oidc_ur_expire'),
+  'SELECT 1',
+  'CREATE INDEX `idx_oidc_ur_expire` ON `tbl_oidc_user_role` (`sub`, `expire_time`)'
+);
+PREPARE ddl_stmt FROM @ddl;
+EXECUTE ddl_stmt;
+DEALLOCATE PREPARE ddl_stmt;
 
 CREATE TABLE IF NOT EXISTS `tbl_oidc_role_permission` (
   `role_code` varchar(64) NOT NULL COMMENT '角色编码',

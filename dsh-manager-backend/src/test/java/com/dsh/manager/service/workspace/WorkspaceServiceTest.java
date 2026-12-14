@@ -324,7 +324,7 @@ class WorkspaceServiceTest {
                 .thenReturn(List.of(workspaceRole(10L, 1L, "REVIEWER")));
         when(workspaceRoleMemberMapper.selectList(any(QueryWrapper.class)))
                 .thenReturn(List.of(workspaceRoleMember(10L, "u1")));
-        when(userMapper.selectPage(anyString(), anyString(), anyInt(), anyInt(), anyInt()))
+        when(userMapper.selectPage(anyString(), anyString(), anyInt(), anyString(), anyInt(), anyInt()))
                 .thenReturn(List.of());
 
         WorkspaceOptionsVO options = workspaceService.options(admin, 1L);

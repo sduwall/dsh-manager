@@ -100,6 +100,10 @@ mvn -Pit test     # 集成测试（需 MySQL + Redis，配置见 src/test/resour
 
 **客户端隔离**：`security.auth.console-client-ids` 登记管控端 client（默认 `dsh-manager-console`）。用户 / 角色 / 权限管理接口只接受管控端 token；桌面客户端（如 `wall-harness-desk`）没有管理员概念，只能 `GET /api/v1/users/me` 查看自己、`POST /api/v1/users/update/{自己 sub}` 修改自己，列出 / 查询 / 删除他人一律 `40301`。IdP 侧同时拒绝 ADMIN 角色账号登录非管控端 client（配置项 `dsh.oidc.console-only-roles`）。
 
+**角色授权到期（临时授权）**：`tbl_oidc_user_role.expire_time` 为 `NULL` 表示永久；IdP 签发/刷新令牌与后端权限、菜单查询统一按 `expire_time IS NULL OR expire_time > NOW()` 过滤。控制台编辑用户时可为每个功能角色设置到期时间，`POST /api/v1/users/update/{sub}` 接受 `roleGrants:[{roleCode,expireTime}]`（优先于旧的 `roleCodes`）；批量授权 `POST /api/v1/users/batch-roles` 的 `expireTime` 只对本次新授予的角色生效，已存在角色保留原到期、不自动续期。过期授权行保留不删，可在编辑弹窗续期；「最后一个启用管理员」保护只认未过期的 ADMIN。已签发 access_token 最长在其 TTL（默认 1h）内仍带旧权限，菜单缓存最长 60s 重算。详见根 README「角色授权到期」。
+
+**OIDC 令牌时长热配置**：access/id/refresh/code/session 五个 TTL 存于 `tbl_dict`（块「鉴权与安全」，键见根 README 表格），后端启动补种、保存时校验整数与范围；IdP `OidcTtlProvider` 轮询读取（默认 10s），`dsh.oidc.redis.enabled=true` 时订阅 `dsh:general-setting:refresh` 近实时刷新，DB 缺失/非法/越界回退 yml 默认。仅影响新签发令牌与新会话。
+
 > 历史说明：早期版本的「静态共享 Token + `/api/v1/auth/login` 密码登录」已整体下线，相关配置类与接口均已删除。`external_docs/` 下的历史设计/测试文档有归档标注，请勿照抄其中的鉴权示例；其中「`/api/v1/admin/**` 不在保护范围」的描述同样已失效。
 
 ## 客户端状态上报接口
@@ -224,5 +228,6 @@ src/main/java/com/dsh/manager/
 - [查询/统计接口契约](external_docs/requirements/20260820_api.md)
 - [反馈与版本发布接口契约](external_docs/requirements/20260901_settings_feedback_release.md)（前端交互见前端模块内同名文档）
 - [生产上线建表脚本](external_docs/sql/20260820/tables.sql)
+- [角色到期与 OIDC TTL 升级脚本（V56 手工版）](external_docs/sql/20261214/user_role_expire_and_oidc_ttl.sql)
 - [客户端埋点接入契约](external_docs/test/client_reference.md)
 - [测试用例与联调命令](external_docs/test/testing.md)

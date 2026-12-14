@@ -85,7 +85,7 @@ public class PasswordLoginController {
         String code = JwtSigner.randomToken(32);
         String nonce = form.get("nonce");
         repository.insertCode(new AuthCode(code, clientId, found.get().sub(), redirectUri,
-                scope, nonce, challenge, now + support.properties().getCodeTtl(), now));
+                scope, nonce, challenge, now + support.codeTtl(), now));
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("code", code);
