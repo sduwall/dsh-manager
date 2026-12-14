@@ -1,9 +1,15 @@
 # 客户端管控台（dsh-manager）
 
+[English](README.en.md) · 简体中文
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 前后端分离的客户端状态管控系统：客户端（桌面端）在会话生命周期内上报登录/心跳/关闭状态，管控台 Web 提供实时在线监控、会话明细、版本分布统计、异常追踪、模型管理能力。
 
 - 后端：Spring Boot 3（JDK 17）＋ MySQL（分区）＋ Redis（可选加速）
 - 前端：Vue 3 + TypeScript + Element Plus + Vite
+
+代码在 GitHub 与 Gitee 双平台等权维护：[GitHub](https://github.com/sduwall/dsh-manager) · [Gitee](https://gitee.com/sduwall/dsh-manager)。外部服务（Centrifugo、Langfuse、MySQL、Redis）的下载、离线部署与许可证说明见 [外部服务文档](docs/EXTERNAL_SERVICES.zh-CN.md)。
 
 ## 功能总览
 
@@ -19,7 +25,7 @@
 ## 插件 / 技能下线通知
 
 管控端把插件/技能目录项下架（`PUT /api/v1/plugin/info` 的 `status=0`）或删除后，会通过内置的
-[Centrifugo](../centrifugo) 中间通道向在线桌面客户端发布 `OFFLINE` 事件；客户端收到后立即重新拉取
+[Centrifugo](https://github.com/centrifugal/centrifugo) 中间通道向在线桌面客户端发布 `OFFLINE` 事件；客户端收到后立即重新拉取
 `/api/v1/capability/catalog/list`。离线客户端由「启动拉取 + 每 5 分钟定时拉取」兜底，最终一致。
 
 - 部署：在根 `.env` 配置 `DSH_CENTRIFUGO_HMAC_SECRET` / `DSH_CENTRIFUGO_API_KEY`（仅作冷启动种子），
@@ -109,3 +115,11 @@ export DSH_DB_PASSWORD=... DSH_REDIS_PASSWORD=... DSH_OIDC_BOOTSTRAP_PASSWORD=..
 > - IdP 的初始账号只在首次启动时创建（`INSERT IGNORE`，不会覆盖已有账号），改口令需直接改库。
 > - 自检脚本会自动载入项目根 `.env`，也读 `OIDC_PASSWORD` 或 `DSH_OIDC_BOOTSTRAP_PASSWORD` 环境变量；替换成 Keycloak / dex 后把 `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_PASSWORD` 指过去即可。
 > - 历史归档文档（`external_docs/`、`requirements/` 下带「归档说明」的文件）描述已下线的静态 token 登录，其中 token / 口令字面量均为占位符，请勿当作可用凭据。
+
+## 贡献与许可
+
+欢迎通过 Issue 与 Pull Request 参与贡献，提交前请阅读[贡献指南](CONTRIBUTING.md)。本项目基于 [MIT 许可证](LICENSE)发布。Centrifugo、Langfuse、MySQL、Redis 等第三方服务的归属、版本与分发边界见[外部服务文档](docs/EXTERNAL_SERVICES.zh-CN.md)。安全漏洞请按[安全策略](SECURITY.md)私下报告，不要公开披露。
+
+## 致谢
+
+本项目在开发过程中参考了 [misswell/deepseek-harness-desk](https://github.com/misswell/deepseek-harness-desk)（MIT）的客户端对接设计；dsh-manager 服务端代码为独立实现。

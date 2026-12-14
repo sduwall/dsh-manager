@@ -121,7 +121,80 @@ class AccessRuleTest {
         assertTrue(AccessRule.RecognizedType.isValid("MAC"));
         assertTrue(AccessRule.RecognizedType.isValid("workspace"));
         assertTrue(AccessRule.RecognizedType.isValid(" user "));
+        assertTrue(AccessRule.RecognizedType.isValid("group"));
+        assertTrue(AccessRule.RecognizedType.isValid("ROLE"));
         assertFalse(AccessRule.RecognizedType.isValid("profile"));
         assertFalse(AccessRule.RecognizedType.isValid(null));
+    }
+
+    // ===== 指定用户组 / 角色 / 用户可用（默认不限制）=====
+
+    private ClientAccessContext identity(String sub, String username, List<String> groups, List<String> roles) {
+        return ClientAccessContext.builder()
+                .sub(sub).username(username).groups(groups).roles(roles)
+                .build();
+    }
+
+    @Test
+    void groupDimensionUsesServerResolvedGroups() {
+        String rule = "{\"logic\":\"AND\",\"conditions\":["
+                + "{\"type\":\"GROUP\",\"values\":[\"rd-team\",\"ops-team\"]}"
+                + "]}";
+        AccessRule r = AccessRule.parse(rule);
+        assertTrue(r.matches(identity("s1", "u1", List.of("OPS-TEAM"), List.of())));
+        assertFalse(r.matches(identity("s2", "u2", List.of("design-team"), List.of())));
+        // 未解析出分组 / 未登录 → 不命中，不会误放开
+        assertFalse(r.matches(identity("s3", "u3", List.of(), List.of())));
+        assertFalse(r.matches(ctx("aa", "1.1.1.1", "u", "t", "w")));
+    }
+
+    @Test
+    void roleDimensionUsesTokenRoles() {
+        String rule = "{\"logic\":\"AND\",\"conditions\":["
+                + "{\"type\":\"ROLE\",\"values\":[\"RESOURCE_MANAGER\"]}"
+                + "]}";
+        AccessRule r = AccessRule.parse(rule);
+        assertTrue(r.matches(identity("s1", "u1", List.of(), List.of("resource_manager"))));
+        assertFalse(r.matches(identity("s2", "u2", List.of(), List.of("USER"))));
+    }
+
+    @Test
+    void groupOrRoleConfiguredTogetherFollowsLogic() {
+        String orRule = "{\"logic\":\"OR\",\"conditions\":["
+                + "{\"type\":\"GROUP\",\"values\":[\"rd-team\"]},"
+                + "{\"type\":\"USER\",\"values\":[\"zhangsan\"]}"
+                + "]}";
+        AccessRule r = AccessRule.parse(orRule);
+        assertTrue(r.matches(identity("s1", "anyone", List.of("rd-team"), List.of())));
+        assertTrue(r.matches(identity("s2", "zhangsan", List.of(), List.of())));
+        assertFalse(r.matches(identity("s3", "lisi", List.of("design"), List.of())));
+
+        String andRule = "{\"logic\":\"AND\",\"conditions\":["
+                + "{\"type\":\"GROUP\",\"values\":[\"rd-team\"]},"
+                + "{\"type\":\"ROLE\",\"values\":[\"ADMIN\"]}"
+                + "]}";
+        AccessRule and = AccessRule.parse(andRule);
+        assertTrue(and.matches(identity("s1", "u", List.of("rd-team"), List.of("ADMIN"))));
+        assertFalse(and.matches(identity("s2", "u", List.of("rd-team"), List.of("USER"))));
+    }
+
+    @Test
+    void userDimensionAcceptsSubAndTokenUsername() {
+        String rule = "{\"logic\":\"AND\",\"conditions\":["
+                + "{\"type\":\"USER\",\"values\":[\"zhangsan\",\"sub-123\"]}"
+                + "]}";
+        AccessRule r = AccessRule.parse(rule);
+        // token 用户名命中
+        assertTrue(r.matches(identity("unknown", "zhangsan", List.of(), List.of())));
+        // sub 命中（用户名改过也不影响）
+        assertTrue(r.matches(identity("sub-123", "renamed", List.of(), List.of())));
+        assertFalse(r.matches(identity("sub-999", "lisi", List.of(), List.of())));
+    }
+
+    @Test
+    void noConditionsMeansUnrestrictedEvenWithIdentity() {
+        assertTrue(AccessRule.parse("").matches(identity("s", "u", List.of(), List.of())));
+        assertTrue(AccessRule.parse("{\"logic\":\"AND\",\"conditions\":[]}")
+                .matches(identity(null, null, null, null)));
     }
 }

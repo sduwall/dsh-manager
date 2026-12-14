@@ -26,6 +26,9 @@ public class CapabilityInvokeUpload {
     /** 版本号（上报时快照，可选） */
     private String capVersion;
 
+    /** 能力来源：LOCAL=客户端本地安装，空=管控端目录 */
+    private String capSource;
+
     /** 1-成功 0-失败，默认成功 */
     private Integer invokeStatus = 1;
 

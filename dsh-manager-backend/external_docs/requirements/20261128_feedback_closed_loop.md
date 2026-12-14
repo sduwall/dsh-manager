@@ -418,9 +418,9 @@ V26 迁移：
 
 ### 12.1 前端 `centrifugoMonitor.spec.ts`（硬编码路径）
 
-测试用 `../../../deepseek-harness-desk/...` 定位桌面端源码，多上溯了一层，
+测试用 `../../../wall-deepseek-harness-desk/...` 定位桌面端源码，多上溯了一层，
 在 `dsh-manager-infos/` 工作区布局下找不到文件（ENOENT）。
-改为 `../../deepseek-harness-desk/...`（从 `dsh-manager-frontend` 上溯两级到工作区根），
+改为 `../../wall-deepseek-harness-desk/...`（从 `dsh-manager-frontend` 上溯两级到工作区根），
 不再写死绝对路径。8 例恢复通过。
 
 ### 12.2 客户端 `capability-context.test.mjs`（跨仓库契约，3 个失败）

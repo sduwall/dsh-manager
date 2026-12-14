@@ -3,7 +3,6 @@ package com.dsh.manager.controller.plugin;
 import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.common.ContentDispositionUtils;
 import com.dsh.manager.domain.dto.ClientAccessContext;
-import com.dsh.manager.domain.dto.ClientAccessContextResolver;
 import com.dsh.manager.domain.dto.PluginInfoRequest;
 import com.dsh.manager.domain.dto.PluginPullRequest;
 import com.dsh.manager.domain.dto.PluginSettingRequest;
@@ -13,6 +12,7 @@ import com.dsh.manager.domain.vo.CatalogVO;
 import com.dsh.manager.domain.vo.PluginVersionVO;
 import com.dsh.manager.exception.BizException;
 import com.dsh.manager.service.auth.AccessGuard;
+import com.dsh.manager.service.auth.CallerAccessContextService;
 import com.dsh.manager.service.plugin.CatalogReferenceService;
 import com.dsh.manager.service.plugin.PluginService;
 import com.dsh.manager.service.plugin.PluginSettingService;
@@ -64,6 +64,7 @@ public class PluginController {
     private final PluginSettingService settingService;
     private final CatalogReferenceService referenceService;
     private final AccessGuard accessGuard;
+    private final CallerAccessContextService callerAccessContext;
 
     @GetMapping("/list")
     public ApiResult<List<CatalogVO>> list(@RequestParam(required = false) String method,
@@ -145,9 +146,9 @@ public class PluginController {
                                       @RequestParam(required = false) String clientTenant,
                                       @RequestParam(required = false) String clientWorkspace) {
         try {
-            // V24 访问准入：管控端管理下载豁免；桌面客户端按上报上下文匹配目录配置的访问条件。
+            // V24 访问准入：管控端管理下载豁免；桌面客户端按上报上下文 + 登录身份（组/角色/用户）匹配访问条件。
             if (!accessGuard.isConsoleClient()) {
-                ClientAccessContext ctx = ClientAccessContextResolver.of(
+                ClientAccessContext ctx = callerAccessContext.of(
                         clientMac, clientIp, clientUser, clientTenant, clientWorkspace);
                 if (!pluginService.isAccessAllowed(capType, capCode, ctx)) {
                     return ResponseEntity.status(403).body(ApiResult.fail(403, "当前客户端不满足该能力的访问条件"));

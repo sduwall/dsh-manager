@@ -1,0 +1,70 @@
+name: 缺陷报告 / Bug Report
+description: 报告 dsh-manager 的问题 / Report a problem with dsh-manager
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索现有 Issue，并移除日志中的密码、令牌、内网地址等敏感信息。
+        Thanks for reporting! Please search existing issues first and redact passwords, tokens and internal addresses from logs.
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / Description
+      description: 实际现象与期望结果 / What happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: |
+        1. 进入 ...
+        2. 点击 ...
+        3. 观察到 ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: 后端/前端版本或 commit；如涉及桌面端请一并注明 / Backend/frontend version or commit; desktop version if relevant.
+      placeholder: e.g. 0.0.6 / commit abc1234
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: 部署方式 / Deployment
+      multiple: true
+      options:
+        - Docker Compose
+        - 本地 mvn / pnpm 开发 / Local dev
+        - 其他 / Other
+  - type: dropdown
+    id: component
+    attributes:
+      label: 涉及模块 / Component
+      multiple: true
+      options:
+        - 后端 / Backend
+        - 前端 / Frontend
+        - OIDC / SSO
+        - Centrifugo / 实时推送 / Realtime push
+        - 数据库 / 迁移 / Database
+        - 部署 / Docker / Deployment
+        - 其他 / Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / Logs
+      description: 粘贴相关日志（请脱敏）/ Paste relevant logs (redact secrets).
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前检查 / Before submitting
+      options:
+        - label: 我已搜索现有 Issue，确认未重复 / I searched existing issues and this is not a duplicate.
+          required: true
+        - label: 我已脱敏密码、令牌与内网地址 / I redacted passwords, tokens and internal addresses.
+          required: true

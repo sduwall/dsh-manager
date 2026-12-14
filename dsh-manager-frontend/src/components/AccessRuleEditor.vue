@@ -14,30 +14,36 @@ import {
 } from '@/api/plugin'
 import { listCapabilityClients, listCapabilityTenants } from '@/api/capability'
 import { listWorkspaces } from '@/api/workspace'
+import { listUserGroups } from '@/api/userGroup'
+import { listRoles } from '@/api/rbac'
+import { listUsers } from '@/api/user'
 
 const props = defineProps<{ modelValue: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
-const ACCESS_TYPES: AccessConditionType[] = ['MAC', 'IP', 'USER', 'TENANT', 'WORKSPACE']
+const ACCESS_TYPES: AccessConditionType[] = ['USER', 'GROUP', 'ROLE', 'MAC', 'IP', 'TENANT', 'WORKSPACE']
 const TYPE_LABEL: Record<AccessConditionType, string> = {
   MAC: '客户端 MAC',
   IP: '客户端 IP',
-  USER: '客户端用户',
+  USER: '用户',
   TENANT: '用户租户',
   WORKSPACE: '工作台',
+  GROUP: '用户组',
+  ROLE: '角色',
 }
+/** 强判定维度（USER / GROUP / ROLE）在前：日常最常用的就是「指定人 / 组 / 角色可用」。 */
 
 const enabled = ref(false)
 const logic = ref<'AND' | 'OR'>('AND')
 const values = reactive<Record<AccessConditionType, string[]>>({
-  MAC: [], IP: [], USER: [], TENANT: [], WORKSPACE: [],
+  MAC: [], IP: [], USER: [], TENANT: [], WORKSPACE: [], GROUP: [], ROLE: [],
 })
 const options = reactive<Record<AccessConditionType, string[]>>({
-  MAC: [], IP: [], USER: [], TENANT: [], WORKSPACE: [],
+  MAC: [], IP: [], USER: [], TENANT: [], WORKSPACE: [], GROUP: [], ROLE: [],
 })
 
 function emptyValues(): Record<AccessConditionType, string[]> {
-  return { MAC: [], IP: [], USER: [], TENANT: [], WORKSPACE: [] }
+  return { MAC: [], IP: [], USER: [], TENANT: [], WORKSPACE: [], GROUP: [], ROLE: [] }
 }
 
 /** 从 JSON 回填编辑态；空 / 非法 JSON 按「不限制」处理（与后端 fail-open 一致）。 */
@@ -77,11 +83,14 @@ async function loadOptions() {
   try {
     // size 上限是 100（后端 PageQuery 硬校验，超了直接 40001），要更多就翻页。
     // 之前一次要 200 会被拒，catch 一吞，MAC/IP/账号候选值就全空，看着像"没有数据"。
-    const [page1, page2, tenants, workspaces] = await Promise.all([
+    const [page1, page2, tenants, workspaces, groups, roles, userPage] = await Promise.all([
       listCapabilityClients({ page: 1, size: 100 }).catch(() => null),
       listCapabilityClients({ page: 2, size: 100 }).catch(() => null),
       listCapabilityTenants().catch(() => null),
       listWorkspaces().catch(() => null),
+      listUserGroups().catch(() => null),
+      listRoles().catch(() => null),
+      listUsers({ page: 1, size: 100 }).catch(() => null),
     ])
     const clientRows = [...(page1?.list ?? []), ...(page2?.list ?? [])]
     const macs = new Set<string>()
@@ -92,11 +101,18 @@ async function loadOptions() {
       if (c.clientIp) ips.add(c.clientIp)
       if (c.userName) users.add(c.userName)
     }
+    // 用户候选合并「管控端账号」与「客户端上报过的登录用户」：后者可能是未纳入账号库的历史用户。
+    for (const u of userPage?.list ?? []) {
+      if (u.username) users.add(u.username)
+      if (u.sub) users.add(u.sub)
+    }
     options.MAC = [...macs]
     options.IP = [...ips]
     options.USER = [...users]
     options.TENANT = (tenants?.list ?? []).map((t) => t.id).filter(Boolean)
     options.WORKSPACE = (workspaces ?? []).map((w) => w.workspaceCode).filter(Boolean)
+    options.GROUP = (groups ?? []).map((g) => g.groupCode).filter(Boolean)
+    options.ROLE = (roles ?? []).map((r) => r.roleCode).filter(Boolean)
   } catch {
     /* 候选值加载失败不阻断编辑，仍可手动输入 */
   }
@@ -109,8 +125,10 @@ defineExpose({ refreshOptions: loadOptions })
 <template>
   <div class="access-rule-editor">
     <div class="access-hint">
-      不启用则所有客户端都可查询、安装、使用；启用后仅满足条件的客户端可见可下载。
+      默认不限制：所有客户端都可查询、安装、使用。启用后仅「满足条件的用户」可见可下载。
       同一维度多选为「或」，维度之间按下方逻辑组合。
+      用户 / 用户组 / 角色按管控端登录身份判定（组关系取分组表、角色取 token），客户端无法自报；
+      MAC / IP / 租户 / 工作台由客户端上报。
       <el-button link type="primary" size="small" @click="loadOptions">刷新候选</el-button>
     </div>
 

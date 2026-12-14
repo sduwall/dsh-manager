@@ -33,8 +33,14 @@ export interface CatalogItem {
   updateTime?: string
 }
 
-/** 访问条件维度。 */
-export type AccessConditionType = 'MAC' | 'IP' | 'USER' | 'TENANT' | 'WORKSPACE'
+/**
+ * 访问条件维度。
+ *
+ * MAC / IP / USER / TENANT / WORKSPACE 由客户端自报（软管控）；
+ * GROUP / ROLE 由管控端按登录身份判定（token 角色 + 分组表），客户端无法伪造，
+ * 用于「指定用户组、角色或用户可用」。未配置任何条件即不限制。
+ */
+export type AccessConditionType = 'MAC' | 'IP' | 'USER' | 'TENANT' | 'WORKSPACE' | 'GROUP' | 'ROLE'
 
 export interface AccessConditionValue {
   type: AccessConditionType

@@ -22,19 +22,23 @@ import java.util.List;
  *   "conditions": [
  *     {"type": "MAC",       "values": ["AA:BB:CC:DD:EE:FF"]},
  *     {"type": "IP",        "values": ["192.168.1.10"]},
- *     {"type": "USER",      "values": ["zhangsan"]},
+ *     {"type": "USER",      "values": ["zhangsan", "sub-123"]},
  *     {"type": "TENANT",    "values": ["tenant-a"]},
- *     {"type": "WORKSPACE", "values": ["wall-web"]}
+ *     {"type": "WORKSPACE", "values": ["wall-web"]},
+ *     {"type": "GROUP",     "values": ["rd-team"]},
+ *     {"type": "ROLE",      "values": ["RESOURCE_MANAGER"]}
  *   ]
  * }
  * }</pre>
  *
  * <p>语义：
  * <ul>
- *   <li>规则为空 / 解析失败 / 无有效条件 → 不限制（全部可见可用），向后兼容；</li>
+ *   <li>规则为空 / 解析失败 / 无有效条件 → 不限制（全部可见可用），向后兼容（默认不限制）；</li>
  *   <li>同一维度 values 内多值 = OR，命中任一即可（大小写不敏感、忽略首尾空格）；</li>
  *   <li>维度之间按 {@link #logic} 组合：AND 需全部命中，OR 任一命中；</li>
- *   <li>客户端未提供某维度的值时，该维度视为不命中（AND 下会拒绝，OR 下不影响其他维度）。</li>
+ *   <li>客户端未提供某维度的值时，该维度视为不命中（AND 下会拒绝，OR 下不影响其他维度）；</li>
+ *   <li>GROUP / ROLE 由管控端按登录身份解析（分组表 + token roles），客户端无法自报伪造；
+ *       USER 同时接受客户端用户名、token 用户名与 sub。</li>
  * </ul>
  */
 @Data
@@ -163,24 +167,33 @@ public class AccessRule {
         return out;
     }
 
-    /** 单个维度是否命中：客户端值非空且与允许值之一大小写不敏感相等。 */
+    /** 单个维度是否命中：调用方该维度任一实际值等于任一允许值（大小写不敏感）。 */
     private boolean dimensionHit(AccessCondition c, ClientAccessContext ctx) {
-        String actual = ctx.valueOf(c.getType());
-        if (actual == null || actual.isBlank()) {
+        List<String> actuals = ctx.valuesOf(c.getType());
+        if (actuals == null || actuals.isEmpty()) {
             return false;
         }
-        String actualNorm = actual.trim();
-        for (String allowed : c.getValues()) {
-            if (allowed.equalsIgnoreCase(actualNorm)) {
-                return true;
+        for (String actual : actuals) {
+            if (actual == null || actual.isBlank()) {
+                continue;
+            }
+            String actualNorm = actual.trim();
+            for (String allowed : c.getValues()) {
+                if (allowed.equalsIgnoreCase(actualNorm)) {
+                    return true;
+                }
             }
         }
         return false;
     }
 
-    /** 受支持的 5 个条件维度。 */
+    /**
+     * 受支持的条件维度。
+     *
+     * <p>前 5 个由客户端自报（软管控），GROUP / ROLE 由管控端按登录身份解析（强判定）。
+     */
     public enum RecognizedType {
-        MAC, IP, USER, TENANT, WORKSPACE;
+        MAC, IP, USER, TENANT, WORKSPACE, GROUP, ROLE;
 
         public static boolean isValid(String type) {
             if (type == null) {

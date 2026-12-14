@@ -426,12 +426,17 @@
                 <when test="d.capKind == 'SKILL'">tbl_skill_install_log</when>
                 <otherwise>tbl_plugin_install_log</otherwise>
             </choose>
-            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, ins_op, install_status, install_time, uninstall_time, create_time)
+            (message_id, cap_code, cap_name, cap_version, package_spec, registry_url, install_duration_ms, tenant_id, user_id, user_name, client_id, client_ip, profile, cap_source, ins_op, install_status, install_time, uninstall_time, create_time)
         VALUES (#{d.messageId},
             #{d.capCode},
+            #{d.capName},
             #{d.capVersion},
+            #{d.packageSpec},
+            #{d.registryUrl},
+            #{d.installDurationMs},
             COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.profile}, ''),
+            COALESCE(#{d.capSource}, ''),
             COALESCE(#{d.installAction}, 1),
             COALESCE(#{d.installStatus}, 1),
             COALESCE(STR_TO_DATE(#{d.installTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
@@ -447,12 +452,13 @@
                 <when test="d.capKind == 'SKILL'">tbl_skill_invoke_log</when>
                 <otherwise>tbl_plugin_invoke_log</otherwise>
             </choose>
-            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, invoke_status, duration_ms, response_code, invoke_time, create_time)
+            (message_id, cap_code, cap_version, tenant_id, user_id, user_name, client_id, client_ip, profile, cap_source, invoke_status, duration_ms, response_code, invoke_time, create_time)
         VALUES (#{d.messageId},
             #{d.capCode},
             #{d.capVersion},
             COALESCE(#{d.tenantId}, ''), #{d.userId}, #{d.userName}, #{d.clientId}, #{d.clientIp},
             COALESCE(#{d.profile}, ''),
+            COALESCE(#{d.capSource}, ''),
             COALESCE(#{d.invokeStatus}, 1),
             #{d.durationMs}, #{d.responseCode},
             COALESCE(STR_TO_DATE(#{d.invokeTime}, '%Y-%m-%d %H:%i:%s'), NOW()),
@@ -690,6 +696,97 @@
             <if test="profile != null">AND u.profile = #{profile}</if>
             GROUP BY u.client_id, u.profile
         ) g
+    </select>
+
+    <!-- ===================== 安装记录流水 ===================== -->
+    <!-- 分支公共条件（别名固定 l）：只把最能剪枝的时间区间下推到两个分支，
+         关键字 / 动作 / 环境放在外层，避免同一段条件写两遍。 -->
+    <sql id="installLogBranchWhere">
+        <if test="start != null">AND l.install_time &gt;= #{start}</if>
+        <if test="endPlus1 != null">AND l.install_time &lt; #{endPlus1}</if>
+    </sql>
+
+    <!-- 插件 + 技能安装日志 UNION ALL。type 为空 = 两张表都要；
+         只查一种类型时直接不生成另一个分支，避免无谓的全表扫描。 -->
+    <sql id="installLogUnion">
+        <if test="type != 'SKILL'">
+            SELECT 'PLUGIN' AS cap_kind, l.id AS id, l.cap_code, l.cap_name, l.cap_version,
+                   l.cap_source, l.package_spec, l.registry_url, l.install_duration_ms,
+                   l.ins_op, l.install_status, l.install_time, l.uninstall_time,
+                   l.client_id, l.client_ip, l.user_name, l.profile, l.tenant_id
+            FROM tbl_plugin_install_log l
+            WHERE 1 = 1
+            <include refid="installLogBranchWhere"/>
+            <if test="type != 'PLUGIN'">UNION ALL</if>
+        </if>
+        <if test="type != 'PLUGIN'">
+            SELECT 'SKILL' AS cap_kind, l.id AS id, l.cap_code, l.cap_name, l.cap_version,
+                   l.cap_source, l.package_spec, l.registry_url, l.install_duration_ms,
+                   l.ins_op, l.install_status, l.install_time, l.uninstall_time,
+                   l.client_id, l.client_ip, l.user_name, l.profile, l.tenant_id
+            FROM tbl_skill_install_log l
+            WHERE 1 = 1
+            <include refid="installLogBranchWhere"/>
+        </if>
+    </sql>
+
+    <!-- 安装记录：一行 = 一次安装/卸载操作，带客户端实测耗时与实际命中仓库。 -->
+    <select id="selectInstallLogs" resultType="com.dsh.manager.domain.vo.CapabilityInstallLogVO">
+        SELECT l.id AS id,
+               l.cap_kind AS capKind,
+               l.cap_code AS capCode,
+               l.cap_name AS capName,
+               l.cap_version AS capVersion,
+               l.cap_source AS capSource,
+               l.package_spec AS packageSpec,
+               l.registry_url AS registryUrl,
+               l.install_duration_ms AS installDurationMs,
+               l.ins_op AS installAction,
+               l.install_status AS installStatus,
+               l.install_time AS installTime,
+               l.uninstall_time AS uninstallTime,
+               l.client_id AS clientId,
+               l.client_ip AS clientIp,
+               l.user_name AS userName,
+               l.profile AS profile
+        FROM (
+            <include refid="installLogUnion"/>
+        ) l
+        WHERE 1 = 1
+        <if test="action != null">AND l.ins_op = #{action}</if>
+        <if test="keyword != null and keyword != ''">
+            AND (l.cap_code LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.cap_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.package_spec LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.registry_url LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.client_id LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.user_name LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <!-- 环境下拉：null=全部（现状），空串=只看「未指定」，具体值=精确匹配 -->
+        <if test="profile != null">AND l.profile = #{profile}</if>
+        <include refid="tenantL"/>
+        ORDER BY l.install_time DESC, l.cap_kind ASC, l.id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <!-- 安装记录总数：过滤条件与 selectInstallLogs 完全一致。 -->
+    <select id="countInstallLogs" resultType="long">
+        SELECT COUNT(*)
+        FROM (
+            <include refid="installLogUnion"/>
+        ) l
+        WHERE 1 = 1
+        <if test="action != null">AND l.ins_op = #{action}</if>
+        <if test="keyword != null and keyword != ''">
+            AND (l.cap_code LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.cap_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.package_spec LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.registry_url LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.client_id LIKE CONCAT('%', #{keyword}, '%')
+                 OR l.user_name LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="profile != null">AND l.profile = #{profile}</if>
+        <include refid="tenantL"/>
     </select>
 
     <!-- 租户下拉：plugin/skill 四张事件日志表真实出现过的 tenant_id（排除 NULL/空），UNION 去重。

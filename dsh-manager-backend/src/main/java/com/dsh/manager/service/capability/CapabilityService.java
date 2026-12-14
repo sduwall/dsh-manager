@@ -4,6 +4,7 @@ import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.common.CapabilityIdentity;
 import com.dsh.manager.domain.dto.CapabilityDetailQuery;
 import com.dsh.manager.domain.dto.CapabilityFilter;
+import com.dsh.manager.domain.dto.CapabilityInstallLogQuery;
 import com.dsh.manager.domain.dto.CapabilityInstallUpload;
 import com.dsh.manager.domain.dto.CapabilityInvokeUpload;
 import com.dsh.manager.domain.dto.CapabilityUsageUpload;
@@ -462,6 +463,28 @@ public class CapabilityService {
         return t;
     }
 
+    /**
+     * 归一化「本地安装」上报。
+     *
+     * <p>客户端把本地装的东西作为新类型上报（LOCAL_PLUGIN / LOCAL_SKILL），
+     * 管控端仍按插件/技能分表落库，另外把来源标成 LOCAL：
+     * 这样看板既能沿用既有的插件/技能维度，又能单独筛本地来源，
+     * 且「A 上传→B 下载后本地安装」的埋点来源仍是 LOCAL，与用户口径一致。
+     */
+    private static void normalizeLocalSource(String rawKind,
+                                             java.util.function.Consumer<String> kindSink,
+                                             java.util.function.Consumer<String> sourceSink) {
+        if (rawKind == null) {
+            return;
+        }
+        String kind = rawKind.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!kind.startsWith("LOCAL_")) {
+            return;
+        }
+        sourceSink.accept("LOCAL");
+        kindSink.accept(kind.contains("SKILL") ? "SKILL" : "PLUGIN");
+    }
+
     // ===================== 客户端上传接口（安装/调用/在用快照） =====================
 
     /** 上传安装/卸载事件。 */
@@ -476,6 +499,7 @@ public class CapabilityService {
             return ApiResult.fail(1002, "capCode 与 capName 不能同时为空");
         }
         d.setCapCode(code);
+        normalizeLocalSource(d.getCapKind(), d::setCapKind, d::setCapSource);
         ensureCapability(code, d.getCapName(), d.getCapKind(), d.getCapVersion());
         mapper.insertInstallLog(d);
         return ApiResult.success();
@@ -493,6 +517,7 @@ public class CapabilityService {
             return ApiResult.fail(1002, "capCode 与 capName 不能同时为空");
         }
         d.setCapCode(code);
+        normalizeLocalSource(d.getCapKind(), d::setCapKind, d::setCapSource);
         ensureCapability(code, d.getCapName(), d.getCapKind(), d.getCapVersion());
         mapper.insertInvokeLog(d);
         return ApiResult.success();
@@ -534,6 +559,7 @@ public class CapabilityService {
                 if (code == null) {
                     continue;
                 }
+                normalizeLocalSource(it.getCapKind(), it::setCapKind, it::setCapSource);
                 ensureCapability(code, it.getCapName(), it.getCapKind(), version);
                 mapper.upsertClientUsage(d, code, it.getCapKind(), flag, version);
                 if ("SKILL".equalsIgnoreCase(it.getCapKind())) {
@@ -582,6 +608,33 @@ public class CapabilityService {
         long total = mapper.countClientSummaries(kw, pf);
         List<ClientSummaryVO> list = mapper.selectClientSummaries(kw, pf, (p - 1) * s, s);
         return ApiResult.success(new PageResult<>(list, total, p, s));
+    }
+
+    /**
+     * 安装记录流水（分页）。
+     *
+     * <p>与明细页口径的关键差异：<b>type 允许为空</b>，空表示插件 + 技能合并按时间倒序，
+     * 因为安装记录是流水（「这台机器刚才装了什么、从哪个仓库装、花了多久」），
+     * 用户不该被迫先选类型才能看到。
+     *
+     * <p>时间窗口沿用 resolveRange（默认最近 7 天），过滤落在 install_time 上，
+     * 是客户端上报的<b>真实操作时间</b>；补报场景下入库时间可能晚于它。
+     */
+    public PageResult<CapabilityInstallLogVO> installLogs(CapabilityInstallLogQuery q) {
+        q.validate();
+        String rawType = q.getType() == null ? "" : q.getType().trim();
+        String type = rawType.isEmpty() ? null : ("SKILL".equalsIgnoreCase(rawType) ? "SKILL" : "PLUGIN");
+        String profile = filterProfile(q.getProfile());
+        String keyword = q.getKeyword() == null ? "" : q.getKeyword().trim();
+        Range r = resolveRange(q);
+        int page = q.page();
+        int size = q.size();
+        long total = mapper.countInstallLogs(q.getTenantId(), type, keyword, q.getAction(),
+                profile, r.start, r.endPlus1);
+        List<CapabilityInstallLogVO> list = total == 0 ? List.of()
+                : mapper.selectInstallLogs(q.getTenantId(), type, keyword, q.getAction(),
+                profile, r.start, r.endPlus1, (page - 1) * size, size);
+        return new PageResult<>(list, total, page, size);
     }
 
     /** 版本号空白视为缺失（能力项不允许无版本）。 */

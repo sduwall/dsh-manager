@@ -27,8 +27,34 @@ public class CapabilityInstallUpload {
     /** 版本号（上报时快照，可选；未传则信息表保留默认/已有值） */
     private String capVersion;
 
+    /**
+     * 安装时使用的依赖规格（可选），如 {@code @scope/pkg@1.2.3}、{@code file:/tmp/x.tgz}、
+     * {@code git+https://…#path:subdir}。
+     *
+     * <p>{@code capCode} 是能力码（如 {@code dsh-wall-notifier}），在 npm 上并不存在；
+     * 排查「这个能力到底装的哪个包、哪个版本约束」时必须靠这条原始规格。
+     */
+    private String packageSpec;
+
+    /**
+     * 实际取包的 npm 仓库根地址（可选），如 {@code https://registry.npmmirror.com}。
+     *
+     * <p>空串/空值表示没有指定仓库（走 profile 里既有的 .npmrc），或该能力不是 registry 来源。
+     */
+    private String registryUrl;
+
+    /** 安装耗时（毫秒，客户端实测，可选）；只对安装事件有意义。 */
+    private Integer installDurationMs;
+
     /** 1-安装 0-卸载，默认安装 */
     private Integer installAction = 1;
+
+    /**
+     * 能力来源（客户端本地安装时上报 LOCAL，缺省为空=管控端目录来源）。
+     *
+     * <p>本地安装与本地共享安装都记 LOCAL：B 端从管控端下载后再装，来源维度仍是本地。
+     */
+    private String capSource;
 
     /** 1-成功 0-失败，默认成功 */
     private Integer installStatus = 1;

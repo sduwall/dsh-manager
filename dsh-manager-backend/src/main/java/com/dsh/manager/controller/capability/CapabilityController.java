@@ -3,9 +3,11 @@ package com.dsh.manager.controller.capability;
 import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.dto.CapabilityDetailQuery;
 import com.dsh.manager.domain.dto.CapabilityFilter;
+import com.dsh.manager.domain.dto.CapabilityInstallLogQuery;
 import com.dsh.manager.domain.dto.PageResult;
 import com.dsh.manager.domain.vo.CapabilityDetailInfoVO;
 import com.dsh.manager.domain.vo.CapabilityDetailRowVO;
+import com.dsh.manager.domain.vo.CapabilityInstallLogVO;
 import com.dsh.manager.domain.vo.CapabilityOverviewVO;
 import com.dsh.manager.domain.vo.CapabilityTenantResultVO;
 import com.dsh.manager.domain.vo.ClientSummaryVO;
@@ -83,6 +85,18 @@ public class CapabilityController {
             return ApiResult.fail(1001, "未找到");
         }
         return ApiResult.success(info);
+    }
+
+    /**
+     * 安装记录流水（插件 + 技能合并，按操作时间倒序分页）。
+     *
+     * <p>与 {@code /detail} 的区别：这里返回原始事件行，带客户端实测的
+     * {@code installDurationMs} 与实际命中的 {@code registryUrl}；
+     * type 不传 = 两类合并，action 不传 = 安装 + 卸载都要。
+     */
+    @GetMapping("/install/logs")
+    public ApiResult<PageResult<CapabilityInstallLogVO>> installLogs(CapabilityInstallLogQuery query) {
+        return ApiResult.success(capabilityService.installLogs(query));
     }
 
     /** 租户下拉选项。 */

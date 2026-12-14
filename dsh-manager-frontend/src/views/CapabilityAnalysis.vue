@@ -21,12 +21,13 @@ import {
 } from '@/api/capability'
 import type { CapabilityOverview } from '@/types/api'
 import ClientUsagePanel from '@/components/ClientUsagePanel.vue'
+import InstallLogPanel from '@/components/InstallLogPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
 
-/** 一级视图：聚合概览 / 客户端快照（快照按客户端维度展示实际上报清单） */
-const activeView = ref<'overview' | 'clients'>('overview')
+/** 一级视图：聚合概览 / 客户端快照 / 安装记录（快照与记录都是明细口径，不参与聚合） */
+const activeView = ref<'overview' | 'clients' | 'installs'>('overview')
 
 /** 当前激活的能力类型：PLUGIN 插件 / SKILL 技能 */
 const activeType = ref<'PLUGIN' | 'SKILL'>('PLUGIN')
@@ -740,6 +741,11 @@ onBeforeUnmount(() => {
         :class="{ active: activeView === 'clients' }"
         @click="activeView = 'clients'"
       >客户端快照</button>
+      <button
+        class="view-tab"
+        :class="{ active: activeView === 'installs' }"
+        @click="activeView = 'installs'"
+      >安装记录</button>
     </div>
 
     <!-- 概览用 v-show 保留 ECharts 实例；切走时容器宽度为 0，切回由 watch 触发 resize。 -->
@@ -1042,6 +1048,8 @@ onBeforeUnmount(() => {
     </div>
 
     <ClientUsagePanel v-show="activeView === 'clients'" />
+    <!-- 安装记录：逐条流水（插件 + 技能合并），带安装耗时与实际命中仓库 -->
+    <InstallLogPanel v-show="activeView === 'installs'" />
   </div>
 </template>
 

@@ -265,6 +265,61 @@ export function getCapabilityClientUsage(
   })
 }
 
+/** 安装记录：一行 = 客户端上报的一次安装/卸载操作（插件与技能合并）。 */
+export interface InstallLogRow {
+  id: number
+  capKind: 'PLUGIN' | 'SKILL'
+  capCode: string
+  /** 客户端上报的展示名；旧数据为 null，前端回退展示 capCode */
+  capName: string | null
+  capVersion: string | null
+  /** LOCAL 本机安装 / CATALOG 目录安装；旧数据为空串 */
+  capSource: string | null
+  /** 安装入参（npm 包名或本地包名） */
+  packageSpec: string | null
+  /** 实际命中的仓库地址；本地包 / 目录安装为 null */
+  registryUrl: string | null
+  /** 客户端实测安装耗时（毫秒）；旧客户端未上报为 null，不代表 0 */
+  installDurationMs: number | null
+  /** 1 安装 / 0 卸载 */
+  installAction: number | null
+  /** 1 成功 / 0 失败 */
+  installStatus: number | null
+  /** 客户端上报的真实操作时间（补报场景下与入库时间不同） */
+  installTime: string | null
+  uninstallTime: string | null
+  clientId: string | null
+  clientIp: string | null
+  userName: string | null
+  profile: string | null
+}
+
+export interface InstallLogPage {
+  list: InstallLogRow[]
+  total: number
+  page: number
+  size: number
+}
+
+/** GET /api/v1/capability/install/logs — 安装记录流水（按操作时间倒序）。 */
+export function listCapabilityInstallLogs(params: {
+  /** 不传 = 插件 + 技能合并 */
+  type?: 'PLUGIN' | 'SKILL'
+  keyword?: string
+  /** 1 安装 / 0 卸载；不传 = 两者都要 */
+  action?: number
+  /** 不传 = 全部环境；空串 = 只看「未指定」；具体值 = 精确筛选 */
+  profile?: string
+  rangeDays?: 7 | 30 | 90
+  startTime?: string
+  endTime?: string
+  tenantId?: string
+  page: number
+  size: number
+}): Promise<InstallLogPage> {
+  return get<InstallLogPage>('/v1/capability/install/logs', { params })
+}
+
 /** 类型守卫：明细页行是否具备合法 type */
 export function isCapabilityRow(row: unknown): row is CapabilityDetailRow {
   return typeof row === 'object' && row !== null && 'name' in (row as Record<string, unknown>)

@@ -85,5 +85,8 @@ public class CapabilityUsageUpload {
 
         /** 版本号（必填；为空 / 空白的项会被忽略，不写入能力目录与客户端快照） */
         private String capVersion;
+
+        /** 能力来源：LOCAL=客户端本地安装，空=管控端目录 */
+        private String capSource;
     }
 }

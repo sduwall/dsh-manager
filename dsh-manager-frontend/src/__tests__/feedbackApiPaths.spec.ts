@@ -38,7 +38,7 @@ const attachJava = readFileSync(
   'utf-8',
 )
 const rustCloud = readFileSync(
-  resolve(process.cwd(), '../../deepseek-harness-desk/src-tauri/src/cloud.rs'),
+  resolve(process.cwd(), '../../wall-deepseek-harness-desk/src-tauri/src/cloud.rs'),
   'utf-8',
 )
 

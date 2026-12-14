@@ -2,8 +2,8 @@ package com.dsh.manager.controller.capability;
 
 import com.dsh.manager.common.ApiResult;
 import com.dsh.manager.domain.dto.ClientAccessContext;
-import com.dsh.manager.domain.dto.ClientAccessContextResolver;
 import com.dsh.manager.domain.vo.CatalogVO;
+import com.dsh.manager.service.auth.CallerAccessContextService;
 import com.dsh.manager.service.catalog.CatalogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +33,8 @@ import java.util.List;
 public class CatalogController {
 
     private final CatalogService catalogService;
+
+    private final CallerAccessContextService callerAccessContext;
 
     @GetMapping("/list")
     public ApiResult<List<CatalogVO>> list(@RequestParam(required = false) String type,
@@ -68,10 +70,13 @@ public class CatalogController {
     }
 
     /**
-     * 市场目录端点始终构造 ctx（即使全空）——配置了访问条件的能力，客户端不上报上下文
-     * 即视为不满足条件、不予展示；未配条件的能力恒可见。管理端走 /plugin/list，不受影响。
+     * 市场目录端点始终构造 ctx（即使全空）——配置了访问条件的能力，客户端上报上下文
+     * 不满足条件即视为不满足、不予展示；未配条件的能力恒可见。管理端走 /plugin/list，不受影响。
+     *
+     * <p>ctx 里除客户端自报维度外，还带登录身份（sub / 用户名 / 用户组 / 角色），
+     * 供「指定用户组、角色或用户可用」的强判定维度使用——客户端无法伪造这几项。
      */
     private ClientAccessContext clientContext(String mac, String ip, String user, String tenant, String workspace) {
-        return ClientAccessContextResolver.of(mac, ip, user, tenant, workspace);
+        return callerAccessContext.of(mac, ip, user, tenant, workspace);
     }
 }

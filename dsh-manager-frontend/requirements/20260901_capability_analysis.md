@@ -301,3 +301,47 @@ VITE_PROXY_TARGET=http://localhost:8080 npm run dev
 - [ ] 明细页列排序、分页正常
 - [ ] 路由传参保留筛选条件：明细 → 总览 → 明细不丢条件
 - [ ] 关闭 mock 后所有接口走真实后端并返回相同契约的数据
+
+---
+
+## 11. 安装记录（2026-12-08 新增）
+
+能力分析页新增第三个一级视图「安装记录」，与「能力概览」「客户端快照」并列。
+与前两者口径不同：概览是窗口内聚合，安装记录是**原始事件流水**，一行 = 客户端上报的一次安装/卸载操作，
+因此能带出单次操作的两个客户端实测值 —— 安装耗时与实际命中的仓库地址。
+
+### 11.1 接口
+
+`GET /api/v1/capability/install/logs`
+
+| Query | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `PLUGIN` / `SKILL` | 否 | 不传 = 插件 + 技能合并（流水默认口径） |
+| `keyword` | string | 否 | 能力编码 / 名称 / 包名 / 仓库地址 / 客户端 / 用户 模糊匹配 |
+| `action` | `1` / `0` | 否 | 1 安装、0 卸载；不传 = 两者都要 |
+| `profile` | string | 否 | 不传 = 全部环境；空串 = 只看「未指定」；具体值 = 精确匹配 |
+| `rangeDays` | `7` / `30` / `90` | 否 | 时间快捷档，与 `startTime`/`endTime` 互斥，默认 7 |
+| `tenantId` | string | 否 | 租户口径：全局共享（''/NULL）+ 该租户 |
+| `page` / `size` | int | 否 | 默认 1 / 20，size 上限 100 |
+
+响应 `data`：`{ list, total, page, size }`，`list` 行字段：
+
+| 字段 | 说明 |
+|---|---|
+| `id` / `capKind` | 行标识与类型（插件表、技能表各自自增，跨表 id 不唯一） |
+| `capCode` / `capName` / `capVersion` | 能力标识与本次操作版本；`capName` 旧数据可能为空，前端回退展示 `capCode` |
+| `capSource` | `LOCAL` 本机安装 / `CATALOG` 目录安装；旧数据空串 |
+| `packageSpec` | 安装入参（npm 包名或本地包名） |
+| `registryUrl` | 实际命中的仓库地址；本地包 / 目录安装为 null |
+| `installDurationMs` | 客户端实测安装耗时（毫秒）；旧客户端未上报为 null |
+| `installAction` / `installStatus` | 1 安装 0 卸载 / 1 成功 0 失败 |
+| `installTime` / `uninstallTime` | 客户端上报的真实操作时间（补报场景下早于入库时间） |
+| `clientId` / `clientIp` / `userName` / `profile` | 上报身份与环境，`profile` 空串为「未指定」 |
+
+### 11.2 展示约定
+
+- 耗时：`<1s` 显示毫秒，`<60s` 显示秒（1 位小数），更长显示「X 分 YY 秒」；`null` 显示「—」（未上报，不是 0）；
+- 仓库：长 URL 单行省略 + 悬浮看全，本地包安装显示「—」；
+- 排序：`install_time DESC, cap_kind ASC, id DESC`，分页在后端完成；
+- 实现位置：后端 `CapabilityController#installLogs` + `CapabilityMapper.selectInstallLogs/countInstallLogs`，
+  前端 `src/components/InstallLogPanel.vue`（挂在 `CapabilityAnalysis.vue` 的 `installs` 视图）。

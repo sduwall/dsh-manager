@@ -375,8 +375,9 @@ public class PluginService {
     }
 
     /**
-     * 访问准入判定（V24）：读取目录条目的 access_rule，按客户端上报上下文匹配。
-     * 规则为空 / 目录条目不存在 → 允许（兼容历史数据与回源拉取场景）。
+     * 访问准入判定（V24 + 用户组/角色）：读取目录条目的 access_rule，按「客户端上报维度 +
+     * 登录身份（sub / 用户名 / 用户组 / 角色）」匹配。规则为空 / 目录条目不存在 → 允许
+     * （兼容历史数据与回源拉取场景，即默认不限制）。
      */
     public boolean isAccessAllowed(String capType, String capCode, ClientAccessContext ctx) {
         String type = normalizeCapType(capType);

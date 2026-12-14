@@ -124,6 +124,8 @@ const accessRuleDto = read(`${beRoot}/src/main/java/com/dsh/manager/domain/dto/A
 const accessCtxDto = read(`${beRoot}/src/main/java/com/dsh/manager/domain/dto/ClientAccessContext.java`)
 const catalogController = read(`${beRoot}/src/main/java/com/dsh/manager/controller/capability/CatalogController.java`)
 const catalogService = read(`${beRoot}/src/main/java/com/dsh/manager/service/catalog/CatalogService.java`)
+const callerContext = read(`${beRoot}/src/main/java/com/dsh/manager/service/auth/CallerAccessContextService.java`)
+const userGroupMapper = read(`${beRoot}/src/main/java/com/dsh/manager/repository/UserGroupMapper.java`)
 
 describe('V24 访问条件：配置 + 查询过滤 + 下载二次校验', () => {
   it('迁移为两张目录表条件式补 access_rule（幂等）', () => {
@@ -141,19 +143,36 @@ describe('V24 访问条件：配置 + 查询过滤 + 下载二次校验', () => 
     expect(service).toContain('e.setAccessRule')
   })
 
-  it('规则模型支持 5 维度与 AND/OR，空规则不限制', () => {
-    for (const t of ['MAC', 'IP', 'USER', 'TENANT', 'WORKSPACE']) {
+  it('规则模型支持 7 维度与 AND/OR，空规则不限制', () => {
+    for (const t of ['MAC', 'IP', 'USER', 'TENANT', 'WORKSPACE', 'GROUP', 'ROLE']) {
       expect(accessRuleDto).toContain(`"${t}"`)
     }
     expect(accessRuleDto).toContain('"OR".equalsIgnoreCase')
     expect(accessRuleDto).toContain('active.isEmpty()')
+    // 组 / 角色是多值维度，按交集判定
     expect(accessCtxDto).toContain('case "WORKSPACE"')
+    expect(accessCtxDto).toContain('case "GROUP" -> list(groups)')
+    expect(accessCtxDto).toContain('case "ROLE" -> list(roles)')
+    expect(accessCtxDto).toContain('private List<String> groups')
+    expect(accessCtxDto).toContain('private List<String> roles')
+    expect(accessCtxDto).toContain('case "USER" -> distinct(user, username, sub)')
+  })
+
+  it('用户组 / 角色按登录身份解析，客户端不可自报', () => {
+    // 组码取管控端分组表（tbl_user_group + member），角色取 token roles
+    expect(userGroupMapper).toContain('tbl_user_group')
+    expect(userGroupMapper).toContain('selectGroupCodesBySub')
+    expect(callerContext).toContain('AuthContext.current()')
+    expect(callerContext).toContain('principal.roles()')
+    expect(callerContext).toContain('ClientAccessContextResolver.of')
+    // 目录查询与包下载都走同一入口，避免两处口径不一致
+    expect(catalogController).toContain('callerAccessContext.of')
+    expect(controller).toContain('callerAccessContext.of')
   })
 
   it('市场目录 list/detail 接收客户端上下文并按规则过滤；管理列表不过滤', () => {
     expect(catalogController).toContain('String clientMac')
     expect(catalogController).toContain('String clientWorkspace')
-    expect(catalogController).toContain('ClientAccessContextResolver.of')
     expect(catalogService).toContain('AccessRule.parse(e.getAccessRule()).matches(ctx)')
     // 管理列表接口（/plugin/list）只按 method/keyword/capType 过滤，不接收访问上下文
     expect(controller).toContain('pluginService.listCatalog(method, keyword, capType)')
@@ -176,12 +195,16 @@ describe('V24 访问条件：配置 + 查询过滤 + 下载二次校验', () => 
     expect(pane).toContain('已限制')
     expect(api).toContain('accessRule?: string')
     expect(api).toContain('export function parseAccessRule')
-    expect(api).toContain("type AccessConditionType = 'MAC' | 'IP' | 'USER' | 'TENANT' | 'WORKSPACE'")
+    expect(api).toContain("type AccessConditionType = 'MAC' | 'IP' | 'USER' | 'TENANT' | 'WORKSPACE' | 'GROUP' | 'ROLE'")
 
     const editor = read('src/components/AccessRuleEditor.vue')
-    for (const type of ['MAC', 'IP', 'USER', 'TENANT', 'WORKSPACE']) {
+    for (const type of ['MAC', 'IP', 'USER', 'TENANT', 'WORKSPACE', 'GROUP', 'ROLE']) {
       expect(editor).toContain(`'${type}'`)
     }
+    // 用户组 / 角色候选值来自管控端配置，不是让管理员手敲组码
+    expect(editor).toContain('listUserGroups')
+    expect(editor).toContain('listRoles')
+    expect(editor).toContain('默认不限制')
     expect(editor).toContain("emit('update:modelValue'")
     expect(editor).toContain('allow-create')
   })

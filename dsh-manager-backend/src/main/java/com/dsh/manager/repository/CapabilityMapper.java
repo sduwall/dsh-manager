@@ -6,6 +6,7 @@ import com.dsh.manager.domain.dto.CapabilityInvokeUpload;
 import com.dsh.manager.domain.vo.CapabilityInstalledAggVO;
 import com.dsh.manager.domain.vo.CapabilityDailyAggVO;
 import com.dsh.manager.domain.vo.CapabilityDetailRowVO;
+import com.dsh.manager.domain.vo.CapabilityInstallLogVO;
 import com.dsh.manager.domain.vo.CapabilityItemBaseVO;
 import com.dsh.manager.domain.vo.CapabilityPeriodAggVO;
 import com.dsh.manager.domain.vo.CapabilityUseRatioAggVO;
@@ -239,6 +240,34 @@ public interface CapabilityMapper {
     /** 客户端快照列表总数（与 selectClientSummaries 同一过滤条件）。 */
     long countClientSummaries(@Param("keyword") String keyword,
                               @Param("profile") String profile);
+
+    /**
+     * 安装记录流水（插件 + 技能安装日志 UNION ALL，按 install_time 倒序分页）。
+     *
+     * <p>与聚合接口不同，这里返回的是原始事件行：{@code installDurationMs} 与
+     * {@code registryUrl} 是那一次操作客户端实测/实际命中的值，旧客户端未上报时为 null。
+     *
+     * <p>{@code type} 为空表示两类合并；{@code action} 为空表示安装+卸载都要；
+     * {@code profile} 为 null 表示全部环境（口径同明细页：null=全部，''=未指定）。
+     */
+    List<CapabilityInstallLogVO> selectInstallLogs(@Param("tenantId") String tenantId,
+                                                   @Param("type") String type,
+                                                   @Param("keyword") String keyword,
+                                                   @Param("action") Integer action,
+                                                   @Param("profile") String profile,
+                                                   @Param("start") LocalDate start,
+                                                   @Param("endPlus1") LocalDate endPlus1,
+                                                   @Param("offset") int offset,
+                                                   @Param("size") int size);
+
+    /** 安装记录总数（与 selectInstallLogs 完全相同的过滤条件）。 */
+    long countInstallLogs(@Param("tenantId") String tenantId,
+                          @Param("type") String type,
+                          @Param("keyword") String keyword,
+                          @Param("action") Integer action,
+                          @Param("profile") String profile,
+                          @Param("start") LocalDate start,
+                          @Param("endPlus1") LocalDate endPlus1);
 
     /**
      * 租户下拉选项：plugin/skill 四张事件日志表真实出现过的 tenant_id（排除 NULL/空），去重。

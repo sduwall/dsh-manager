@@ -122,6 +122,13 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '插件市场管理', permission: 'plugin:manage' },
       },
       {
+        // 用户在本机自己装的插件/技能：看全量 + 配共享，同一批管理员维护
+        path: 'local-capabilities',
+        name: 'local-capability-manage',
+        component: lazy(() => import('@/views/LocalCapabilityManage.vue')),
+        meta: { title: '本地插件/技能', permission: 'plugin:manage' },
+      },
+      {
         // 配方按单条配方授权过滤：只有使用权的人也要能进入页面（只读），故不设菜单级权限。
         path: 'recipes',
         name: 'recipe-manage',
