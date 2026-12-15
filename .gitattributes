@@ -1,4 +1,45 @@
+# 统一文本文件行尾为 LF：仓库内以 LF 存储，Windows 检出同样使用 LF，
+# 避免 CRLF/LF 混用产生整文件噪声 diff。git 会自动识别含 NUL 字节的二进制文件并跳过转换。
+* text=auto eol=lf
+
 # 保证 MySQL 配置文件以 LF 落盘：CRLF 会被客户端当成选项值的一部分
 *.cnf text eol=lf
 # 导入脚本同样保持 LF
 *.sql text eol=lf
+
+# 显式声明常见二进制类型，禁止行尾转换（即使 git 自动识别失效也不会损坏文件）
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.bmp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.jar binary
+*.war binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.7z binary
+*.rar binary
+*.keystore binary
+*.jks binary
+*.p12 binary
+*.pfx binary
+*.pdf binary
+*.doc binary
+*.docx binary
+*.xls binary
+*.xlsx binary
+*.ppt binary
+*.pptx binary
+*.mp3 binary
+*.mp4 binary
+*.wav binary
+*.db binary
+*.sqlite binary
+*.sqlite3 binary
