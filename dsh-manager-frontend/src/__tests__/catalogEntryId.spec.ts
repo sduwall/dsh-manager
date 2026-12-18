@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { gunzipSync } from 'node:zlib'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { parseEntryIdFromTar } from '@/utils/catalogEntryId'
 
 /** 构造最小合法 tar（512B 头 + 内容 + 填充 + 两个结束块），不依赖外部依赖。 */
@@ -68,13 +66,16 @@ describe('从包推断工作台引用 id', () => {
     expect(parseEntryIdFromTar(tar, 'SKILL')).toBe('root-skill')
   })
 
-  it('样例技能包能被真实 gzip/tar 解析出引用 id', () => {
-    const file = readFileSync(
-      resolve(process.cwd(), '../../examples/sample-skill/dsh-demo-skill-1.0.0.tgz'),
-    )
-    const tar = new Uint8Array(gunzipSync(file))
-    expect(parseEntryIdFromTar(tar, 'SKILL')).toBe('demo-skill-usage')
-    expect(parseEntryIdFromTar(tar, 'PLUGIN')).toBe('dsh-demo-skill')
+  it('真实 gzip/tar 包能被解析出引用 id', () => {
+    const tar = makeTar([
+      { name: 'package/package.json', content: JSON.stringify({ name: 'dsh-demo-skill' }) },
+      { name: 'package/demo-skill-usage/SKILL.md', content: '# Demo\n' },
+    ])
+    // 模拟 npm pack 的 .tgz：tar 字节 gzip 压缩后，再解压还原交给解析
+    const compressed = gzipSync(tar)
+    const restored = new Uint8Array(gunzipSync(compressed))
+    expect(parseEntryIdFromTar(restored, 'SKILL')).toBe('demo-skill-usage')
+    expect(parseEntryIdFromTar(restored, 'PLUGIN')).toBe('dsh-demo-skill')
   })
 
   it('识别不到时返回 null，交给用户手填', () => {

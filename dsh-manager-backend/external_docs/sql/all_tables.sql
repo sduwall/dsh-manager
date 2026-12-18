@@ -432,6 +432,7 @@ CREATE TABLE IF NOT EXISTS `tbl_plugin_invoke_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
+  `cap_source` varchar(16) NOT NULL DEFAULT '' COMMENT '来源；LOCAL=本地安装',
   `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
@@ -554,6 +555,7 @@ CREATE TABLE IF NOT EXISTS `tbl_skill_invoke_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
+  `cap_source` varchar(16) NOT NULL DEFAULT '' COMMENT '来源；LOCAL=本地安装',
   `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
@@ -1237,15 +1239,15 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_role_menu` (
   KEY `idx_oidc_rm_menu` (`menu_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-菜单关联（多对多）';
 
--- 菜单所需权限点：auto_grant=1 随菜单授权自动授予（入口权限），
--- auto_grant=0 为页面内动作权限，需单独功能授权。
+-- 菜单所需的权限点：auto_grant=1 随菜单授权自动授予（入口权限），
+-- auto_grant=0 是页面内动作权限，需单独做功能授权（只用于提示，不参与菜单可见性）。
 CREATE TABLE IF NOT EXISTS `tbl_oidc_menu_permission` (
-  `menu_code` varchar(64) NOT NULL,
-  `permission_code` varchar(64) NOT NULL,
-  `auto_grant` tinyint(4) NOT NULL DEFAULT 0,
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码',
+  `permission_code` varchar(64) NOT NULL COMMENT '权限点编码',
+  `auto_grant` tinyint(4) NOT NULL DEFAULT 0 COMMENT '1=随菜单授权自动授予；0=需单独功能授权',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`menu_code`, `permission_code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='菜单-权限点关联（入口权限/功能权限）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='菜单-权限点关联（区分入口权限与功能权限）';
 
 -- 角色与权限是「定义」，用 INSERT IGNORE 幂等补充（新增权限点会被自动登记，
 -- 已有行不会被覆盖）。映射数据不在这里写，避免重跑覆盖人工配置。
@@ -1279,8 +1281,7 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 ('rate-limit:manage', '限流配置', '进入限流配置菜单并调整限流规则'),
 ('track-config:manage', '埋点配置', '进入埋点配置菜单并维护埋点规则'),
 ('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的'),
-('recipe:manage', '配方市场管理', '维护全部配方（管理隐含使用）；配方级授权见 tbl_recipe_grant'),
-('recipe:use', '配方使用', '可使用客户端配方广场全部配方；细粒度使用授权走 tbl_recipe_grant 或 profile 继承'),
+('recipe:manage', '配方市场管理', '进入配方管理菜单并维护客户端配方广场目录'),
 ('workspace:manage', '工作台管理', '进入工作台管理菜单并维护客户端工作台目录；无此权限客户端仍可拉取上架工作台'),
 ('centrifugo:monitor', '实时通道监控', '进入实时通道运维页查看节点统计、频道与在线连接（只读）'),
 ('centrifugo:manage', '实时通道管理', '在实时通道运维页手动发布消息、断开客户端连接（有副作用）');
@@ -1293,11 +1294,30 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 -- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
 -- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
 -- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+-- 老库补列：icon 是菜单动态化后新增的字段，用 information_schema 条件式 ALTER 保证幂等。
+SET @has_menu_icon = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_oidc_menu' AND COLUMN_NAME = 'icon');
+SET @menu_icon_ddl = IF(@has_menu_icon = 0,
+  'ALTER TABLE `tbl_oidc_menu` ADD COLUMN `icon` varchar(64) NOT NULL DEFAULT '''' AFTER `permission_code`',
+  'SELECT 1');
+PREPARE stmt FROM @menu_icon_ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ===== 菜单树种子（与管控端前端 MainLayout.vue 的分组/菜单项一一对应）=====
 -- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
 -- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
 -- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+-- 老库补列：icon 是菜单动态化后新增的字段，用 information_schema 条件式 ALTER 保证幂等。
+SET @has_menu_icon = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_oidc_menu' AND COLUMN_NAME = 'icon');
+SET @menu_icon_ddl = IF(@has_menu_icon = 0,
+  'ALTER TABLE `tbl_oidc_menu` ADD COLUMN `icon` varchar(64) NOT NULL DEFAULT '''' AFTER `permission_code`',
+  'SELECT 1');
+PREPARE stmt FROM @menu_icon_ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 INSERT IGNORE INTO `tbl_oidc_menu`
   (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
 ('monitor', '运行监控', NULL, 'monitor', NULL, NULL, 'Monitor', 10),
@@ -1310,13 +1330,13 @@ INSERT IGNORE INTO `tbl_oidc_menu`
 ('resource', '资源分发', NULL, 'resource', NULL, NULL, 'Box', 30),
 ('models', '模型管理', 'resource', 'resource/models', '/models', 'model:manage', 'Cpu', 31),
 ('plugins', '插件市场管理', 'resource', 'resource/plugins', '/plugins', 'plugin:manage', 'Box', 32),
-('recipes', '配方管理', 'resource', 'resource/recipes', '/recipes', NULL, 'Box', 33),
+('recipes', '配方管理', 'resource', 'resource/recipes', '/recipes', 'recipe:manage', 'Box', 33),
 ('workspaces', '工作台管理', 'resource', 'resource/workspaces', '/workspaces', NULL, 'Box', 34),
 ('releases', '发版轨迹', 'resource', 'resource/releases', '/releases', NULL, 'Promotion', 35),
 ('operation', '用户运营', NULL, 'operation', NULL, NULL, 'ChatDotRound', 40),
 ('feedback', '用户反馈', 'operation', 'operation/feedback', '/feedback', NULL, 'ChatDotRound', 41),
 ('feedback-conversations', '反馈会话', 'operation', 'operation/feedback-conversations', '/feedback/conversations', 'feedback:manage', 'ChatLineRound', 42),
--- 系统管理 = 人、权限、审计与审批；系统配置 = 运行参数。
+-- 系统管理 = 人、权限、审计与审批；系统配置 = 运行参数。两者分开，避免治理动作混进资源分发。
 ('system-admin', '系统管理', NULL, 'system-admin', NULL, NULL, 'Management', 45),
 ('users', '用户与权限', 'system-admin', 'system-admin/users', '/users', NULL, 'UserFilled', 46),
 ('compat-fixes', '版本修正审核', 'system-admin', 'system-admin/compat-fixes', '/compat-fixes', 'compat:fix:review', 'CircleCheck', 47),
@@ -1344,12 +1364,12 @@ INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
 ('RELEASE_TRACK', 'releases'),
 ('SYSTEM_CONFIG', 'audit-logs');
 
--- 菜单入口权限随菜单授权自动授予（auto_grant=1）
+-- 菜单入口权限随菜单授权自动授予（auto_grant=1），来源是菜单自己声明的 permission_code。
 INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`)
 SELECT `menu_code`, `permission_code`, 1 FROM `tbl_oidc_menu`
 WHERE `permission_code` IS NOT NULL AND `permission_code` <> '';
 
--- 页面内动作权限（auto_grant=0）：需单独功能授权
+-- 页面内动作权限（auto_grant=0）：勾了菜单也只是能进页面，这些动作要单独功能授权。
 INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
 ('users', 'user:list', 0),
 ('users', 'user:read:any', 0),
@@ -1366,7 +1386,99 @@ INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `
 ('releases', 'release:package:manage', 0),
 ('feedback', 'feedback:manage', 0);
 
+-- 老库图标回填：只补空值，不覆盖后续人工调整。
+UPDATE `tbl_oidc_menu` SET `icon` = 'Monitor'       WHERE `menu_code` = 'monitor' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Monitor'       WHERE `menu_code` = 'online' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Connection'    WHERE `menu_code` = 'centrifugo' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'PieChart'      WHERE `menu_code` = 'version-stats' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Warning'       WHERE `menu_code` = 'exceptions' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'DataLine'      WHERE `menu_code` IN ('capability', 'capability-analysis') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Box'           WHERE `menu_code` IN ('resource', 'plugins', 'recipes', 'workspaces') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Cpu'           WHERE `menu_code` = 'models' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Promotion'     WHERE `menu_code` = 'releases' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'CircleCheck'   WHERE `menu_code` = 'compat-fixes' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'ChatDotRound'  WHERE `menu_code` IN ('operation', 'feedback') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'ChatLineRound' WHERE `menu_code` = 'feedback-conversations' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Setting'       WHERE `menu_code` IN ('system', 'general-config') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Timer'         WHERE `menu_code` = 'rate-limit-config' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Aim'           WHERE `menu_code` = 'track-config' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'UserFilled'    WHERE `menu_code` = 'users' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Tickets'       WHERE `menu_code` = 'audit-logs' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Management'    WHERE `menu_code` = 'system-admin' AND `icon` = '';
+
+-- 菜单层级纠正（老库若把审计挂在资源分发或顶级，这里统一收敛到「系统管理」）。
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/users'
+ WHERE `menu_code` = 'users';
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/compat-fixes'
+ WHERE `menu_code` = 'compat-fixes';
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/audit-logs',
+       `permission_code` = 'audit:log:view'
+ WHERE `menu_code` = 'audit-logs';
+
+-- ===== 通知公告 / 运行状态（V44）=====
+-- 两者都属于「系统管理」下的治理动作：通知公告是管理页（发布/删除/看已读），
+-- 运行状态是只读体检页；入口权限随菜单授权自动授予（auto_grant=1）。
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('notice:manage', '通知公告管理', '发布/删除系统公告，查看通知的已读情况'),
+('system:status:view', '运行状态查看', '查看数据库/Redis/Centrifugo/JVM/磁盘等运行状态');
+
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('notices', '通知公告', 'system-admin', 'system-admin/notices', '/notices', 'notice:manage', 'Bell', 49),
+('system-status', '运行状态', 'system-admin', 'system-admin/system-status', '/system-status', 'system:status:view', 'Odometer', 50);
+
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('notices', 'notice:manage', 1),
+('system-status', 'system:status:view', 1);
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('ADMIN', 'notice:manage'),
+('ADMIN', 'system:status:view'),
+('SYSTEM_CONFIG', 'system:status:view');
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('ADMIN', 'notices'),
+('ADMIN', 'system-status'),
+('SYSTEM_CONFIG', 'system-status');
+
+-- ===== 依赖节点维护（V47）=====
+-- 节点清单入库后由管控端维护，写接口单独收口；读接口复用 system:status:view。
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('system:monitor:manage', '运行状态-依赖节点维护', '维护 MySQL / Redis 节点清单，供运行状态逐节点探测');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('ADMIN', 'system:monitor:manage'),
+('SYSTEM_CONFIG', 'system:monitor:manage');
+
+-- ===== 本地插件/技能（V54）=====
+-- 资源分发下新增「本地插件/技能」菜单与角色绑定。入口权限沿用既有 plugin:manage，
+-- 不新增权限点；MENU_LOCAL_CAPABILITIES 是仅挂载该菜单的轻量角色，便于按菜单勾选授权。
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('local-capabilities', '本地插件/技能', 'resource', 'resource/local-capabilities', '/local-capabilities', 'plugin:manage', 'Files', 36);
+
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('local-capabilities', 'plugin:manage', 0);
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('ADMIN', 'local-capabilities'),
+('RESOURCE_MANAGER', 'local-capabilities');
+
+INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
+('MENU_LOCAL_CAPABILITIES', '菜单：本地插件/技能', '勾选该菜单即可查看并配置本地能力共享', 0);
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('MENU_LOCAL_CAPABILITIES', 'local-capabilities');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('MENU_LOCAL_CAPABILITIES', 'plugin:manage');
+
 -- <<< MENU_TREE_END <<<
+
+
 
 
 
@@ -1687,6 +1799,45 @@ CREATE TABLE IF NOT EXISTS `tbl_monitor_node` (
     UNIQUE KEY `uk_node` (`node_type`, `host`, `port`),
     KEY `idx_type_enabled` (`node_type`, `enabled`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='运行状态-依赖节点清单';
+
+-- V53：客户端本地安装的插件/技能（LOCAL）与共享关系。
+CREATE TABLE IF NOT EXISTS `tbl_local_capability` (
+  `id`              bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `cap_uid`         varchar(64)  NOT NULL COMMENT '对外标识（下载/共享引用，UUID）',
+  `owner_sub`       varchar(128) NOT NULL COMMENT '上传者 OIDC sub',
+  `owner_name`      varchar(128) NOT NULL DEFAULT '' COMMENT '上传者展示名',
+  `owner_client_id` varchar(128) NOT NULL DEFAULT '' COMMENT '上传来源客户端标识',
+  `cap_type`        varchar(16)  NOT NULL COMMENT 'PLUGIN / SKILL',
+  `cap_name`        varchar(128) NOT NULL COMMENT '包名 / 技能名（去重键）',
+  `cap_version`     varchar(64)  NOT NULL DEFAULT '0.0.0' COMMENT '版本',
+  `description`     varchar(512) NOT NULL DEFAULT '' COMMENT '简介',
+  `file_name`       varchar(255) NOT NULL DEFAULT '' COMMENT '原始文件名',
+  `storage_path`    varchar(512) NOT NULL DEFAULT '' COMMENT '管控端落盘路径',
+  `size_bytes`      bigint(20)   NOT NULL DEFAULT 0 COMMENT '字节数',
+  `checksum`        varchar(128) NOT NULL DEFAULT '' COMMENT 'SHA-256',
+  `share_scope`     varchar(16)  NOT NULL DEFAULT 'PRIVATE' COMMENT 'PRIVATE / SHARED',
+  `create_time`     datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time`     datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_local_cap_uid` (`cap_uid`),
+  UNIQUE KEY `uk_owner_type_name` (`owner_sub`, `cap_type`, `cap_name`),
+  KEY `idx_local_owner` (`owner_sub`),
+  KEY `idx_local_name` (`cap_type`, `cap_name`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '客户端本地插件/技能（上传到管控端后的登记）';
+
+CREATE TABLE IF NOT EXISTS `tbl_local_capability_share` (
+  `id`            bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `local_id`      bigint(20)   NOT NULL COMMENT 'tbl_local_capability.id',
+  `subject_type`  varchar(16)  NOT NULL COMMENT 'CLIENT / USER / GROUP / ROLE',
+  `subject_value` varchar(128) NOT NULL COMMENT 'clientId / 用户 sub或用户名 / 组编码 / 角色编码',
+  `target_type`   varchar(16)  NOT NULL COMMENT 'PROFILE / WORKSPACE',
+  `target_code`   varchar(64)  NOT NULL COMMENT 'profile 名 / 工作台码',
+  `create_time`   datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_local_share` (`local_id`, `subject_type`, `subject_value`, `target_type`, `target_code`),
+  KEY `idx_share_subject` (`subject_type`, `subject_value`),
+  KEY `idx_share_target` (`target_type`, `target_code`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '本地插件/技能共享目标';
 
 INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`)
 VALUES ('system:monitor:manage', '运行状态-依赖节点维护', '维护 MySQL / Redis 节点清单，供运行状态逐节点探测');

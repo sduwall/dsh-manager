@@ -9,7 +9,7 @@
 测试分三层：
 
 - **单元测试（*Test）**：JUnit5 + Mockito，不依赖外部中间件，由 `surefire` 运行。
-- **集成测试（*IT）**：`SpringBootTest` + MockMvc，需本机 MySQL8 + Redis7，由 `failsafe` 通过 `-Pit` profile 运行。
+- **集成测试（*IT）**：`SpringBootTest` + MockMvc，需本机 MySQL 5.7 + Redis7，由 `failsafe` 通过 `-Pit` profile 运行。
 - **手工 curl 验证（本文档 §4）**：服务启动后逐条请求接口，覆盖鉴权 / 参数校验 / 业务成功 / 异常边界。
 
 > 本文档所有命令均以 `dsh-manager-backend` 为工作目录，不依赖任何个人绝对路径。
@@ -21,7 +21,7 @@
 | 项 | 要求 |
 | --- | --- |
 | Maven | Git Bash 下用 `mvn.cmd`；Linux 用 `mvn`；PowerShell 用 `mvn`（自动寻到 `mvn.cmd`） |
-| MySQL | Docker `mysql8`，端口 `3306`，库名 `testdb`（基础依赖：`docker-compose.yml` 已固定为 `mysql:5.7.28`） |
+| MySQL | Docker `mysql5`，端口 `3306`，库名 `testdb`（基础依赖：`docker-compose.yml` 已固定为 `mysql:5.7.28`） |
 | Redis | Docker `redis7`，端口 `6379` |
 | 鉴权 Token | `<OIDC_ACCESS_TOKEN>`（Bearer），`AuthFilter` 拦截 `/api/v1/client/**`、`/api/v1/capability/**`、`/api/v1/track` |
 | 服务端口 | `8080`，`context-path: /` |
@@ -35,7 +35,7 @@
 | `docker run` / `docker compose` / `docker exec` | 一致 | 一致 | 一致（PowerShell 7.4+ 已无需 `winpty`） |
 | `curl` | 一致 | 一致 | `curl.exe`（注意是 `curl.exe` 不是 `curl` 也不是 `Invoke-WebRequest`） |
 | 启动后端 | `cd dsh-manager-backend`<br>`mvn.cmd -o spring-boot:run` | `cd dsh-manager-backend`<br>`mvn -o spring-boot:run` | `cd dsh-manager-backend`<br>`mvn -o spring-boot:run` |
-| 数据库脚本 | `docker exec -i mysql8 mysql --default-character-set=utf8mb4 -uroot -p"$DSH_DB_PASSWORD" testdb < external_docs/sql/20260903/tables.sql` | 一致 | 一致 |
+| 数据库脚本 | `docker exec -i mysql5 mysql --default-character-set=utf8mb4 -uroot -p"$DSH_DB_PASSWORD" testdb < external_docs/sql/20260903/tables.sql` | 一致 | 一致 |
 
 > **Git Bash 下必须用 `mvn.cmd`**：`mvn` 在 MINGW64 下可能被 uname 路径转换坑掉；切换到 PowerShell 或 WSL 都可正常 `mvn`。
 
@@ -45,7 +45,7 @@
 ```bash
 docker compose up -d                  # 在项目根（dsh-manager/）跑；含 mysql:5.7.28 + redis:7-alpine
 # 或单独启动
-docker run -d --name mysql8 -p 3306:3306 -e MYSQL_ROOT_PASSWORD="$DSH_DB_PASSWORD" mysql:5.7.28
+docker run -d --name mysql5 -p 3306:3306 -e MYSQL_ROOT_PASSWORD="$DSH_DB_PASSWORD" mysql:5.7.28
 docker run -d --name redis7 -p 6379:6379 redis:7-alpine
 ```
 

@@ -384,3 +384,26 @@ INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) V
 ('ADMIN', 'system:monitor:manage'),
 ('SYSTEM_CONFIG', 'system:monitor:manage');
 
+-- ===== 本地插件/技能（V54）=====
+-- 资源分发下新增「本地插件/技能」菜单与角色绑定。入口权限沿用既有 plugin:manage，
+-- 不新增权限点；MENU_LOCAL_CAPABILITIES 是仅挂载该菜单的轻量角色，便于按菜单勾选授权。
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('local-capabilities', '本地插件/技能', 'resource', 'resource/local-capabilities', '/local-capabilities', 'plugin:manage', 'Files', 36);
+
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('local-capabilities', 'plugin:manage', 0);
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('ADMIN', 'local-capabilities'),
+('RESOURCE_MANAGER', 'local-capabilities');
+
+INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
+('MENU_LOCAL_CAPABILITIES', '菜单：本地插件/技能', '勾选该菜单即可查看并配置本地能力共享', 0);
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('MENU_LOCAL_CAPABILITIES', 'local-capabilities');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('MENU_LOCAL_CAPABILITIES', 'plugin:manage');
+

@@ -9,9 +9,9 @@
 | 类别 | 选型 |
 | --- | --- |
 | 运行环境 | JDK 17 |
-| 框架 | Spring Boot 3.2（Web / Validation / Data Redis） |
+| 框架 | Spring Boot 3.4（Web / Validation / Data Redis） |
 | ORM | MyBatis-Plus |
-| 数据库 | MySQL 8（InnoDB / utf8mb4，按月 RANGE 分区） |
+| 数据库 | MySQL 5.7（InnoDB / utf8mb4，按月 RANGE 分区） |
 | 缓存（可选） | Redis（Lettuce + commons-pool2），`redis.enabled` 开关，故障/关闭降级 DB |
 | 定时任务 | Spring `@Scheduled` + ShedLock（单实例锁） |
 | 测试 | JUnit 5 + Mockito、MockMvc 集成测试 |
@@ -20,7 +20,7 @@
 
 ### 1. 依赖环境
 
-需要 MySQL 8，Redis 可选。本地可用仓库根目录的 `docker-compose.yml` 一键起 MySQL 8 + Redis 7（凭据由项目根 `.env` 自动提供，也可用 `DSH_DB_PASSWORD` 等环境变量覆盖，库 `testdb`）：
+需要 MySQL 5.7，Redis 可选。本地可用仓库根目录的 `docker-compose.yml` 一键起 MySQL 5.7 + Redis 7（凭据由项目根 `.env` 自动提供，也可用 `DSH_DB_PASSWORD` 等环境变量覆盖，库 `testdb`）：
 
 ```bash
 docker compose up -d
@@ -28,13 +28,21 @@ docker compose up -d
 
 ### 2. 初始化数据库
 
-表名统一带 `tbl_` 前缀。开发期执行 `src/main/resources/db/` 下三个 DDL 脚本（建表 + 初始分区 `p_202608`/`p_202609`/`p_max`），生产上线可用整合脚本 [`external_docs/sql/20260820/tables.sql`](external_docs/sql/20260820/tables.sql)。
+表名统一带 `tbl_` 前缀。仓库内 SQL 分三条轨道，用途与权威关系如下：
+
+| 轨道 | 位置 | 用途 | 是否自动执行 |
+| --- | --- | --- | --- |
+| 全量基线 | `external_docs/sql/all_tables.sql` | 全新开发库的最终态结构 + 菜单/角色/权限种子，逐条拷贝执行即可建出完整库 | 否，手工导入 |
+| 集成测试自举 | `external_docs/sql/it_bootstrap.sql` | 集成测试独立库 `testdb_it` 一次性建表，结构与开发库零差异 | 否，手工导入 |
+| 历史增量归档 | `src/main/resources/db/V*.sql`、`external_docs/sql/YYYYMMDD/*.sql` | 版本演进过程中的 DDL/DML 留档，供老库升级回溯 | 否：`local` profile 显式 `spring.flyway.enabled: false`，不跑 Flyway 自动迁移 |
+
+- 全新开发库推荐直接执行 `all_tables.sql`；老库升级再按编号顺序回放 `V*.sql` 或对应日期目录的手工脚本。
+- 菜单、角色、权限种子的**唯一权威源**是 `dsh-oidc-sso/src/main/resources/db/schema.sql`；`all_tables.sql` 与 `it_bootstrap.sql` 中的菜单段由 `external_docs/sql/sync_menu_sql.py` 从该源抽取同步，请勿手工编辑基线里的菜单段——改菜单/角色请先改 IdP schema，再运行同步脚本。
+- `application-verify.yml` 只是本地联调兜底 profile（重放 V12–V24 早期幂等增量），不作为初始化路径，也未纳入 V25+ 脚本。
 
 ```bash
-docker cp src/main/resources/db/V1__create_client_session_report.sql mysql8:/tmp/V1.sql
-docker cp src/main/resources/db/V2__create_client_session_report_log.sql mysql8:/tmp/V2.sql
-docker cp src/main/resources/db/V3__create_model_info.sql mysql8:/tmp/V3.sql
-docker exec -e MYSQL_PWD="$DSH_DB_PASSWORD" mysql8 sh -c "mysql -uroot --default-character-set=utf8mb4 testdb < /tmp/V1.sql && mysql -uroot --default-character-set=utf8mb4 testdb < /tmp/V2.sql && mysql -uroot --default-character-set=utf8mb4 testdb < /tmp/V3.sql"
+docker exec -i mysql5 mysql -uroot -p"$DSH_DB_PASSWORD" --default-character-set=utf8mb4 testdb \
+  < external_docs/sql/all_tables.sql
 ```
 
 ### 3. 启动（端口 8080）
@@ -49,8 +57,14 @@ mvn spring-boot:run   # 默认 spring.profiles.active=local，连本机 MySQL(te
 
 ```bash
 mvn test          # 单元测试（无需外部依赖）
-mvn -Pit test     # 集成测试（需 MySQL + Redis，配置见 src/test/resources/application-it.yml）
+mvn -Pit test     # 集成测试（需 MySQL + Redis，连接参数见 src/test/resources/application-it.yml）
 ```
+
+> **集成测试不连任何固定外部库**：`application-it.yml` 的 MySQL/Redis 地址、端口、账号、密码都可被
+> `DSH_DB_URL` / `DSH_DB_USERNAME` / `DSH_DB_PASSWORD` / `DSH_REDIS_HOST` / `DSH_REDIS_PORT` /
+> `DSH_REDIS_PASSWORD` 覆盖，缺省指向本机临时库。本地用 `docker compose up -d` 起本机 MySQL 5.7 + Redis 7；
+> GitHub Actions 的后端 job 则在 `mysql:5.7` + `redis:7-alpine` **service 临时容器**里自动建 `testdb_it`、
+> 导入 `it_bootstrap.sql` 后跑 `-Pit`，流水线结束容器即销毁。仓库内不存放可外连的测试库地址或真实数据。
 
 > **集成测试连独立库 `testdb_it`，与开发库 `testdb` 物理隔离。**
 > 各 `*IT` 的 `@Sql` 直接引用 `db/V*.sql`，其中 `V5`/`V9` 等带 `DROP TABLE` 语义
@@ -61,9 +75,11 @@ mvn -Pit test     # 集成测试（需 MySQL + Redis，配置见 src/test/resour
 > 首次使用需一次性建库（表结构与开发库零差异，取自 `mysqldump --no-data` 导出；脚本可重复执行）：
 >
 > ```bash
-> docker exec -i mysql5 mysql -uroot -p"$DSH_DB_PASSWORD" \
+> docker exec -i mysql5 mysql --default-character-set=utf8mb4 -uroot -p"$DSH_DB_PASSWORD" \
 >   < external_docs/sql/it_bootstrap.sql
 > ```
+>
+> 若本机此前导入过旧版本、导入后仍缺列，先手动 `DROP DATABASE testdb_it;` 再执行上面命令，避免旧表残留未被覆盖。
 
 ## 鉴权（OIDC 单点登录）
 

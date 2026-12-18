@@ -34,7 +34,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @Sql(scripts = {
+        // V9 是早期建表快照，只含初代列；其后的列/索引演进必须按版本顺序补齐到基线，
+        // 否则当前 mapper 写入会报 Unknown column（cap_name / cap_source / package_spec /
+        // registry_url / install_duration_ms / client_mac 等），安装/调用事件整条上报 50001。
         "classpath:db/V9__create_capability.sql",
+        "classpath:db/V18__client_usage_profile.sql",
+        "classpath:db/V27__capability_stat_date_generated_column.sql",
+        "classpath:db/V28__client_usage_client_mac.sql",
+        "classpath:db/V53__local_capability_share.sql",
+        "classpath:db/V55__install_event_meta.sql",
         "classpath:db/V10__init_capability_sample.sql"
 }, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS,
         // 显式指定 UTF-8：@Sql 的 encoding 为空时用「平台编码」，Windows 上是 GBK，

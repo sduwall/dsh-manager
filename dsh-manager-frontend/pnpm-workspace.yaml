@@ -1,3 +1,4 @@
+# pnpm 11 构建信任配置：允许 esbuild 执行安装后脚本（落地平台二进制）。
+# 未列出的包默认不跑 postinstall，降低供应链风险。
 allowBuilds:
-  esbuild: set this to true or false
-  vue-demi: set this to true or false
+  esbuild: true

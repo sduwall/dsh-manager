@@ -4,6 +4,7 @@
   "private": true,
   "description": "客户端管控端 Web - 在线监控/会话明细/版本统计/异常追踪",
   "type": "module",
+  "packageManager": "pnpm@11.21.0",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",

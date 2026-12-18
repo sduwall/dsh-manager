@@ -17,13 +17,13 @@
 
 ## 快速开始
 
-后端服务需先启动（默认 `http://localhost:8080`）。
+包管理器统一使用 **pnpm 11+**（仓库仅提交 `pnpm-lock.yaml`，不要使用 npm / yarn）。后端服务需先启动（默认 `http://localhost:8080`）。
 
 ```bash
-npm install      # 镜像源已配置于 .npmrc（清华 TUNA）
-npm run dev      # 开发服务器 http://localhost:5173，/api 代理到 http://localhost:8080
-npm run build    # 类型检查（vue-tsc）+ 构建
-npm run test     # Vitest 组件测试
+pnpm install     # 安装依赖（国内网络如需镜像，自行配置本机全局 ~/.npmrc，仓库不内置镜像源）
+pnpm dev         # 开发服务器 http://localhost:5173，/api 代理到 http://localhost:8080
+pnpm build       # 类型检查（vue-tsc）+ 构建
+pnpm test        # Vitest 组件测试
 ```
 
 ## 登录（OIDC 单点登录）

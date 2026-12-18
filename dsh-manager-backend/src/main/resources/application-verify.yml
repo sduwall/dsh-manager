@@ -1,12 +1,15 @@
-# 临时验证用 profile：让应用启动时自带执行 db/V12~V21 建表脚本（IF NOT EXISTS + NOT EXISTS 判重，幂等），
-# 避免手动触碰数据库凭据。仅用于本地端到端联调；验证后可删除本文件。
-# V18 是老库增量脚本（条件式 ADD COLUMN + 重建唯一键），同样必须幂等。
-# V19 为客户端安装包分发表（CREATE TABLE IF NOT EXISTS）。
-# V20 为安装包操作人补列 + 下载记录表（条件式 ALTER + CREATE TABLE IF NOT EXISTS）。
-# V21 为 4 张统计/明细表补 user_id 索引（条件式 ADD INDEX，幂等）。
-# V22 为市场目录补 entry_id（工作台引用标识，条件式 ADD COLUMN，幂等）。
-# V23 把市场目录与包元数据按类型拆表：PLUGIN 留原表，SKILL/RECIPE 进新表（幂等搬迁）。
-# V24 为两张目录表补 access_rule（访问条件 JSON，条件式 ADD COLUMN，幂等）。
+# 本地联调验证 profile（非生产路径）：启动时由 spring.sql.init 重放 db/V12~V24 这批
+# 早期幂等增量脚本（IF NOT EXISTS / information_schema 判重 / INSERT IGNORE，可连跑），
+# 用于在不手工执行建表脚本的前提下做端到端联调。
+#
+# 覆盖范围说明：本列表只到 V24，刻意未纳入 V25 及之后的增量——其中个别脚本（如 V49/V50）
+# 为裸 ALTER TABLE ADD COLUMN，不具备 always 重跑幂等性，不应放进每次启动重放的 init 路径。
+# 全新环境初始化请以 external_docs/sql/all_tables.sql 全量基线为准；V25+ 的表结构与种子
+# 由该基线与 IdP schema.sql 同步保证，不走本 profile。本文件仅作本地联调兜底，验证后可删除。
+#
+# V18 老库增量（条件式 ADD COLUMN + 重建唯一键）；V19 客户端安装包分发表；
+# V20 安装包操作人补列 + 下载记录表；V21 统计/明细表补 user_id 索引；
+# V22 市场目录补 entry_id；V23 目录按类型拆表；V24 目录表补 access_rule。
 spring:
   # 单独以 verify profile 启动时也能从项目根 .env 读到凭据（与 local 同时激活时二者值一致）。
   config:

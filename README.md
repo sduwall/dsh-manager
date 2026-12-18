@@ -117,7 +117,7 @@ cp .env.example .env
 # 编辑 .env，按本机情况填写三个值（KEY=VALUE，值不加引号、不含空格）
 ```
 
-之后 `docker compose`、后端、IdP、`verify_local.sh` 与两个 OIDC 自检脚本会自动读取，**不需要再设置任何环境变量**。已在系统环境变量中注入的值优先，临时换口令直接 `export` 覆盖即可；换机器 / 换开发者只需改自己本机这份 `.env`，其余入库配置不用动。
+之后 `docker compose`、后端、IdP、`dsh-manager-backend/verify_local.sh` 与 `dsh-oidc-sso/scripts/` 下的两个 OIDC 自检脚本（`oidc-selfcheck.mjs`、`oidc-resource-e2e.mjs`）会自动读取，**不需要再设置任何环境变量**。已在系统环境变量中注入的值优先，临时换口令直接 `export` 覆盖即可；换机器 / 换开发者只需改自己本机这份 `.env`，其余入库配置不用动。
 
 > ⚠️ **`.env` 不随代码分发，每个环境都要自己建、自己填**：clone 到新机器、换开发者、CI/生产环境都必须重新 `cp .env.example .env` 并填入本机的真实值——入库的只有模板 `.env.example`，数据库数据文件同样不入库。不要因为「数据库里已经有 admin 账号」就以为不用配 `DSH_OIDC_BOOTSTRAP_PASSWORD`：IdP 首次播种账号时用的是它的**明文**，库里只存不可逆的 PBKDF2 hash，无法反推；OIDC 自检和推送链路验证脚本需要明文口令登录换 token，所以本机 `.env` 里这个值**必须与库里 admin 的口令一致**，否则登录与验证会失败。首次建号之后改 `.env` 不会覆盖库里已有口令，改口令需直接改库。
 
@@ -148,7 +148,7 @@ export DSH_DB_PASSWORD=... DSH_REDIS_PASSWORD=... DSH_OIDC_BOOTSTRAP_PASSWORD=..
 
 ## 贡献与许可
 
-欢迎通过 Issue 与 Pull Request 参与贡献，提交前请阅读[贡献指南](CONTRIBUTING.md)。本项目基于 [MIT 许可证](LICENSE)发布。Centrifugo、Langfuse、MySQL、Redis 等第三方服务的归属、版本与分发边界见[外部服务文档](docs/EXTERNAL_SERVICES.zh-CN.md)。安全漏洞请按[安全策略](SECURITY.md)私下报告，不要公开披露。
+欢迎通过 Issue 与 Pull Request 参与贡献，提交前请阅读[贡献指南](CONTRIBUTING.md)，社区交流规范见[行为准则](CODE_OF_CONDUCT.md)，版本变更记录见[更新日志](CHANGELOG.md)。本项目基于 [MIT 许可证](LICENSE)发布。Centrifugo、Langfuse、MySQL、Redis 等第三方服务的归属、版本与分发边界见[外部服务文档](docs/EXTERNAL_SERVICES.zh-CN.md)。各模块直接依赖、版本、用途与许可证见[依赖与许可证说明](DEPENDENCIES.md)。安全漏洞请按[安全策略](SECURITY.md)私下报告，不要公开披露。
 
 ## 致谢
 

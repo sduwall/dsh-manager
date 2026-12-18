@@ -17,7 +17,7 @@
 --   该库所需的全部表，使「克隆仓库 → 起 MySQL → 跑 IT」零额外准备。
 --
 -- 用法（在项目根 dsh-manager/ 下执行）：
---   docker exec -i mysql5 mysql -uroot -p"$DSH_DB_PASSWORD" \
+--   docker exec -i mysql5 mysql --default-character-set=utf8mb4 -uroot -p"$DSH_DB_PASSWORD" \
 --     < dsh-manager-backend/external_docs/sql/it_bootstrap.sql
 --
 -- 说明：
@@ -26,7 +26,9 @@
 --      / remark 等列导致上下文加载失败）。
 --   2) 本脚本只建表不灌业务数据；测试数据由各 *IT 的 @Sql 按需重建，
 --      彼此隔离在 testdb_it 内。
---   3) 可重复执行：先 DROP 重建库，同名表一律 CREATE TABLE IF NOT EXISTS。
+--   3) 可重复执行：头部先 DROP DATABASE 重建隔离库，表随之全新创建。
+--      若本机此前导入过旧版本、库里残留旧结构导致导入后仍缺列，先手动
+--      DROP DATABASE testdb_it; 再执行本脚本，避免旧表未被覆盖。
 -- =====================================================================
 
 DROP DATABASE IF EXISTS testdb_it;
@@ -263,30 +265,30 @@ CREATE TABLE `tbl_feedback` (
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COMMENT='意见反馈表(设置-意见反馈)';
 
 CREATE TABLE `tbl_feedback_attachment` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT 'ä¸»é”®ID',
-  `feedback_id` bigint(20) NOT NULL COMMENT 'æ‰€å±žåé¦ˆID',
-  `user_id` varchar(64) DEFAULT NULL COMMENT 'ä¸Šä¼ è€…OIDC sub',
-  `file_name` varchar(255) NOT NULL COMMENT 'åŽŸå§‹æ–‡ä»¶å(å±•ç¤ºç”¨)',
-  `storage_path` varchar(512) NOT NULL COMMENT 'ç£ç›˜ç›¸å¯¹è·¯å¾„(ç›¸å¯¹é™„ä»¶æ ¹ç›®å½•)',
-  `content_type` varchar(64) DEFAULT NULL COMMENT 'MIMEç±»åž‹',
-  `file_size` bigint(20) NOT NULL DEFAULT '0' COMMENT 'æ–‡ä»¶å­—èŠ‚æ•°',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'ä¸Šä¼ æ—¶é—´',
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `feedback_id` bigint(20) NOT NULL COMMENT '所属反馈ID',
+  `user_id` varchar(64) DEFAULT NULL COMMENT '上传者OIDC sub',
+  `file_name` varchar(255) NOT NULL COMMENT '原始文件名(展示用)',
+  `storage_path` varchar(512) NOT NULL COMMENT '磁盘相对路径(相对附件根目录)',
+  `content_type` varchar(64) DEFAULT NULL COMMENT 'MIME类型',
+  `file_size` bigint(20) NOT NULL DEFAULT '0' COMMENT '文件字节数',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '上传时间',
   PRIMARY KEY (`id`),
   KEY `idx_feedback_id` (`feedback_id`),
   KEY `idx_user_id` (`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COMMENT='æ„è§åé¦ˆæˆªå›¾é™„ä»¶(æ–‡ä»¶è½ç£ç›˜, DBå­˜å…ƒä¿¡æ¯)';
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COMMENT='意见反馈截图附件(文件落磁盘, DB存元信息)';
 
 CREATE TABLE `tbl_feedback_reply` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT 'ä¸»é”®ID',
-  `feedback_id` bigint(20) NOT NULL COMMENT 'åé¦ˆID(tbl_feedback.id)',
-  `sender_type` varchar(16) NOT NULL COMMENT 'å‘é€æ–¹: USERç”¨æˆ·è¿½è¯„/ADMINç®¡ç†å‘˜å›žå¤/SYSTEMçŠ¶æ€è½¨è¿¹',
-  `sender_id` varchar(64) DEFAULT NULL COMMENT 'å‘é€æ–¹OIDC sub(SYSTEMä¸ºæ“ä½œäºº)',
-  `sender_name` varchar(128) DEFAULT NULL COMMENT 'å‘é€æ–¹å±•ç¤ºå',
-  `dsh_content` varchar(1000) NOT NULL COMMENT 'æ¶ˆæ¯å†…å®¹(è§„é¿ä¿ç•™å­—content)',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'æ¶ˆæ¯æ—¶é—´',
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `feedback_id` bigint(20) NOT NULL COMMENT '反馈ID(tbl_feedback.id)',
+  `sender_type` varchar(16) NOT NULL COMMENT '发送方: USER用户追评/ADMIN管理员回复/SYSTEM状态轨迹',
+  `sender_id` varchar(64) DEFAULT NULL COMMENT '发送方OIDC sub(SYSTEM为操作人)',
+  `sender_name` varchar(128) DEFAULT NULL COMMENT '发送方展示名',
+  `dsh_content` varchar(1000) NOT NULL COMMENT '消息内容(规避保留字content)',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '消息时间',
   PRIMARY KEY (`id`),
   KEY `idx_feedback_time` (`feedback_id`,`create_time`,`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=221 DEFAULT CHARSET=utf8mb4 COMMENT='åé¦ˆå¯¹è¯æµ(å›žå¤/è¿½è¯„/çŠ¶æ€è½¨è¿¹)';
+) ENGINE=InnoDB AUTO_INCREMENT=221 DEFAULT CHARSET=utf8mb4 COMMENT='反馈对话流(回复/追评/状态轨迹)';
 
 CREATE TABLE `tbl_model_info` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
@@ -418,6 +420,16 @@ CREATE TABLE IF NOT EXISTS `tbl_oidc_role_menu` (
   KEY `idx_oidc_rm_menu` (`menu_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='角色-菜单关联（多对多）';
 
+-- 菜单所需的权限点：auto_grant=1 随菜单授权自动授予（入口权限），
+-- auto_grant=0 是页面内动作权限，需单独做功能授权（只用于提示，不参与菜单可见性）。
+CREATE TABLE IF NOT EXISTS `tbl_oidc_menu_permission` (
+  `menu_code` varchar(64) NOT NULL COMMENT '菜单编码',
+  `permission_code` varchar(64) NOT NULL COMMENT '权限点编码',
+  `auto_grant` tinyint(4) NOT NULL DEFAULT 0 COMMENT '1=随菜单授权自动授予；0=需单独功能授权',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`menu_code`, `permission_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='菜单-权限点关联（区分入口权限与功能权限）';
+
 -- 角色与权限是「定义」，用 INSERT IGNORE 幂等补充（新增权限点会被自动登记，
 -- 已有行不会被覆盖）。映射数据不在这里写，避免重跑覆盖人工配置。
 INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
@@ -450,8 +462,7 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 ('rate-limit:manage', '限流配置', '进入限流配置菜单并调整限流规则'),
 ('track-config:manage', '埋点配置', '进入埋点配置菜单并维护埋点规则'),
 ('feedback:manage', '反馈管理', '管控端提交反馈、查看全部反馈、流转状态；无此权限仅看自己提交的'),
-('recipe:manage', '配方市场管理', '维护全部配方（管理隐含使用）；配方级授权见 tbl_recipe_grant'),
-('recipe:use', '配方使用', '可使用客户端配方广场全部配方；细粒度使用授权走 tbl_recipe_grant 或 profile 继承'),
+('recipe:manage', '配方市场管理', '进入配方管理菜单并维护客户端配方广场目录'),
 ('workspace:manage', '工作台管理', '进入工作台管理菜单并维护客户端工作台目录；无此权限客户端仍可拉取上架工作台'),
 ('centrifugo:monitor', '实时通道监控', '进入实时通道运维页查看节点统计、频道与在线连接（只读）'),
 ('centrifugo:manage', '实时通道管理', '在实时通道运维页手动发布消息、断开客户端连接（有副作用）');
@@ -464,34 +475,43 @@ INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, 
 -- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
 -- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
 -- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
+-- 老库补列：icon 是菜单动态化后新增的字段，用 information_schema 条件式 ALTER 保证幂等。
+SET @has_menu_icon = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tbl_oidc_menu' AND COLUMN_NAME = 'icon');
+SET @menu_icon_ddl = IF(@has_menu_icon = 0,
+  'ALTER TABLE `tbl_oidc_menu` ADD COLUMN `icon` varchar(64) NOT NULL DEFAULT '''' AFTER `permission_code`',
+  'SELECT 1');
+PREPARE stmt FROM @menu_icon_ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
--- ===== 菜单树种子（与管控端前端 MainLayout.vue 的分组/菜单项一一对应）=====
--- menu_path 是物化路径（父路径 + '/' + menu_code），用于「拥有父菜单 ⇒ 可见全部子菜单」
--- 的继承在一次 LIKE 里展开，避免 MySQL 5.7 缺少递归 CTE。
--- permission_code 沿用既有权限点；为空表示该菜单对所有登录用户开放（只读页）。
 INSERT IGNORE INTO `tbl_oidc_menu`
-  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `sort_order`) VALUES
-('monitor', '运行监控', NULL, 'monitor', NULL, NULL, 10),
-('online', '实时在线监控', 'monitor', 'monitor/online', '/online', NULL, 11),
-('centrifugo', '实时通道运维', 'monitor', 'monitor/centrifugo', '/centrifugo', 'centrifugo:monitor', 12),
-('version-stats', '版本分布统计', 'monitor', 'monitor/version-stats', '/stats/version', NULL, 13),
-('exceptions', '异常追踪', 'monitor', 'monitor/exceptions', '/exceptions', NULL, 14),
-('capability', '能力分析', NULL, 'capability', NULL, NULL, 20),
-('capability-analysis', '插件与技能分析', 'capability', 'capability/capability-analysis', '/capability', NULL, 21),
-('resource', '资源分发', NULL, 'resource', NULL, NULL, 30),
-('models', '模型管理', 'resource', 'resource/models', '/models', 'model:manage', 31),
-('plugins', '插件市场管理', 'resource', 'resource/plugins', '/plugins', 'plugin:manage', 32),
-('recipes', '配方管理', 'resource', 'resource/recipes', '/recipes', NULL, 33),
-('workspaces', '工作台管理', 'resource', 'resource/workspaces', '/workspaces', NULL, 34),
-('releases', '发版轨迹', 'resource', 'resource/releases', '/releases', NULL, 35),
-('operation', '用户运营', NULL, 'operation', NULL, NULL, 40),
-('feedback', '用户反馈', 'operation', 'operation/feedback', '/feedback', NULL, 41),
-('feedback-conversations', '反馈会话', 'operation', 'operation/feedback-conversations', '/feedback/conversations', 'feedback:manage', 42),
-('system', '系统配置', NULL, 'system', NULL, NULL, 50),
-('general-config', '通用配置', 'system', 'system/general-config', '/general-config', 'general-config:manage', 51),
-('rate-limit-config', '限流配置', 'system', 'system/rate-limit-config', '/rate-limit-config', 'rate-limit:manage', 52),
-('track-config', '埋点配置', 'system', 'system/track-config', '/track-config', 'track-config:manage', 53),
-('users', '用户与权限', 'system', 'system/users', '/users', NULL, 54);
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('monitor', '运行监控', NULL, 'monitor', NULL, NULL, 'Monitor', 10),
+('online', '实时在线监控', 'monitor', 'monitor/online', '/online', NULL, 'Monitor', 11),
+('centrifugo', '实时通道运维', 'monitor', 'monitor/centrifugo', '/centrifugo', 'centrifugo:monitor', 'Connection', 12),
+('version-stats', '版本分布统计', 'monitor', 'monitor/version-stats', '/stats/version', NULL, 'PieChart', 13),
+('exceptions', '异常追踪', 'monitor', 'monitor/exceptions', '/exceptions', NULL, 'Warning', 14),
+('capability', '能力分析', NULL, 'capability', NULL, NULL, 'DataLine', 20),
+('capability-analysis', '插件与技能分析', 'capability', 'capability/capability-analysis', '/capability', NULL, 'DataLine', 21),
+('resource', '资源分发', NULL, 'resource', NULL, NULL, 'Box', 30),
+('models', '模型管理', 'resource', 'resource/models', '/models', 'model:manage', 'Cpu', 31),
+('plugins', '插件市场管理', 'resource', 'resource/plugins', '/plugins', 'plugin:manage', 'Box', 32),
+('recipes', '配方管理', 'resource', 'resource/recipes', '/recipes', 'recipe:manage', 'Box', 33),
+('workspaces', '工作台管理', 'resource', 'resource/workspaces', '/workspaces', NULL, 'Box', 34),
+('releases', '发版轨迹', 'resource', 'resource/releases', '/releases', NULL, 'Promotion', 35),
+('operation', '用户运营', NULL, 'operation', NULL, NULL, 'ChatDotRound', 40),
+('feedback', '用户反馈', 'operation', 'operation/feedback', '/feedback', NULL, 'ChatDotRound', 41),
+('feedback-conversations', '反馈会话', 'operation', 'operation/feedback-conversations', '/feedback/conversations', 'feedback:manage', 'ChatLineRound', 42),
+-- 系统管理 = 人、权限、审计与审批；系统配置 = 运行参数。两者分开，避免治理动作混进资源分发。
+('system-admin', '系统管理', NULL, 'system-admin', NULL, NULL, 'Management', 45),
+('users', '用户与权限', 'system-admin', 'system-admin/users', '/users', NULL, 'UserFilled', 46),
+('compat-fixes', '版本修正审核', 'system-admin', 'system-admin/compat-fixes', '/compat-fixes', 'compat:fix:review', 'CircleCheck', 47),
+('audit-logs', '审计日志', 'system-admin', 'system-admin/audit-logs', '/audit-logs', 'audit:log:view', 'Tickets', 48),
+('system', '系统配置', NULL, 'system', NULL, NULL, 'Setting', 50),
+('general-config', '通用配置', 'system', 'system/general-config', '/general-config', 'general-config:manage', 'Setting', 51),
+('rate-limit-config', '限流配置', 'system', 'system/rate-limit-config', '/rate-limit-config', 'rate-limit:manage', 'Timer', 52),
+('track-config', '埋点配置', 'system', 'system/track-config', '/track-config', 'track-config:manage', 'Aim', 53);
 
 -- 角色与菜单的关联：ADMIN 默认关联全部菜单（管理员默认拥有全部菜单）；
 -- 其余内置业务角色只关联自己负责的菜单；USER 不关联任何菜单（关联保持为空）。
@@ -501,15 +521,131 @@ SELECT 'ADMIN', `menu_code` FROM `tbl_oidc_menu`;
 INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
 ('RESOURCE_MANAGER', 'models'),
 ('RESOURCE_MANAGER', 'plugins'),
+('RESOURCE_MANAGER', 'compat-fixes'),
 ('SYSTEM_CONFIG', 'general-config'),
 ('SYSTEM_CONFIG', 'rate-limit-config'),
 ('SYSTEM_CONFIG', 'track-config'),
 ('FEEDBACK_MANAGER', 'feedback-conversations'),
 ('RECIPE_MANAGER', 'recipes'),
 ('WORKSPACE_MANAGER', 'workspaces'),
-('RELEASE_TRACK', 'releases');
+('RELEASE_TRACK', 'releases'),
+('SYSTEM_CONFIG', 'audit-logs');
+
+-- 菜单入口权限随菜单授权自动授予（auto_grant=1），来源是菜单自己声明的 permission_code。
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`)
+SELECT `menu_code`, `permission_code`, 1 FROM `tbl_oidc_menu`
+WHERE `permission_code` IS NOT NULL AND `permission_code` <> '';
+
+-- 页面内动作权限（auto_grant=0）：勾了菜单也只是能进页面，这些动作要单独功能授权。
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('users', 'user:list', 0),
+('users', 'user:read:any', 0),
+('users', 'user:update:any', 0),
+('users', 'user:delete', 0),
+('users', 'role:list', 0),
+('users', 'role:manage', 0),
+('users', 'permission:list', 0),
+('users', 'permission:manage', 0),
+('recipes', 'recipe:manage', 0),
+('recipes', 'recipe:use', 0),
+('workspaces', 'workspace:manage', 0),
+('releases', 'release:record:manage', 0),
+('releases', 'release:package:manage', 0),
+('feedback', 'feedback:manage', 0);
+
+-- 老库图标回填：只补空值，不覆盖后续人工调整。
+UPDATE `tbl_oidc_menu` SET `icon` = 'Monitor'       WHERE `menu_code` = 'monitor' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Monitor'       WHERE `menu_code` = 'online' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Connection'    WHERE `menu_code` = 'centrifugo' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'PieChart'      WHERE `menu_code` = 'version-stats' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Warning'       WHERE `menu_code` = 'exceptions' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'DataLine'      WHERE `menu_code` IN ('capability', 'capability-analysis') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Box'           WHERE `menu_code` IN ('resource', 'plugins', 'recipes', 'workspaces') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Cpu'           WHERE `menu_code` = 'models' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Promotion'     WHERE `menu_code` = 'releases' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'CircleCheck'   WHERE `menu_code` = 'compat-fixes' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'ChatDotRound'  WHERE `menu_code` IN ('operation', 'feedback') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'ChatLineRound' WHERE `menu_code` = 'feedback-conversations' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Setting'       WHERE `menu_code` IN ('system', 'general-config') AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Timer'         WHERE `menu_code` = 'rate-limit-config' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Aim'           WHERE `menu_code` = 'track-config' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'UserFilled'    WHERE `menu_code` = 'users' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Tickets'       WHERE `menu_code` = 'audit-logs' AND `icon` = '';
+UPDATE `tbl_oidc_menu` SET `icon` = 'Management'    WHERE `menu_code` = 'system-admin' AND `icon` = '';
+
+-- 菜单层级纠正（老库若把审计挂在资源分发或顶级，这里统一收敛到「系统管理」）。
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/users'
+ WHERE `menu_code` = 'users';
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/compat-fixes'
+ WHERE `menu_code` = 'compat-fixes';
+UPDATE `tbl_oidc_menu`
+   SET `parent_code` = 'system-admin', `menu_path` = 'system-admin/audit-logs',
+       `permission_code` = 'audit:log:view'
+ WHERE `menu_code` = 'audit-logs';
+
+-- ===== 通知公告 / 运行状态（V44）=====
+-- 两者都属于「系统管理」下的治理动作：通知公告是管理页（发布/删除/看已读），
+-- 运行状态是只读体检页；入口权限随菜单授权自动授予（auto_grant=1）。
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('notice:manage', '通知公告管理', '发布/删除系统公告，查看通知的已读情况'),
+('system:status:view', '运行状态查看', '查看数据库/Redis/Centrifugo/JVM/磁盘等运行状态');
+
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('notices', '通知公告', 'system-admin', 'system-admin/notices', '/notices', 'notice:manage', 'Bell', 49),
+('system-status', '运行状态', 'system-admin', 'system-admin/system-status', '/system-status', 'system:status:view', 'Odometer', 50);
+
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('notices', 'notice:manage', 1),
+('system-status', 'system:status:view', 1);
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('ADMIN', 'notice:manage'),
+('ADMIN', 'system:status:view'),
+('SYSTEM_CONFIG', 'system:status:view');
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('ADMIN', 'notices'),
+('ADMIN', 'system-status'),
+('SYSTEM_CONFIG', 'system-status');
+
+-- ===== 依赖节点维护（V47）=====
+-- 节点清单入库后由管控端维护，写接口单独收口；读接口复用 system:status:view。
+INSERT IGNORE INTO `tbl_oidc_permission` (`permission_code`, `permission_name`, `description`) VALUES
+('system:monitor:manage', '运行状态-依赖节点维护', '维护 MySQL / Redis 节点清单，供运行状态逐节点探测');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('ADMIN', 'system:monitor:manage'),
+('SYSTEM_CONFIG', 'system:monitor:manage');
+
+-- ===== 本地插件/技能（V54）=====
+-- 资源分发下新增「本地插件/技能」菜单与角色绑定。入口权限沿用既有 plugin:manage，
+-- 不新增权限点；MENU_LOCAL_CAPABILITIES 是仅挂载该菜单的轻量角色，便于按菜单勾选授权。
+INSERT IGNORE INTO `tbl_oidc_menu`
+  (`menu_code`, `menu_name`, `parent_code`, `menu_path`, `route_path`, `permission_code`, `icon`, `sort_order`) VALUES
+('local-capabilities', '本地插件/技能', 'resource', 'resource/local-capabilities', '/local-capabilities', 'plugin:manage', 'Files', 36);
+
+INSERT IGNORE INTO `tbl_oidc_menu_permission` (`menu_code`, `permission_code`, `auto_grant`) VALUES
+('local-capabilities', 'plugin:manage', 0);
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('ADMIN', 'local-capabilities'),
+('RESOURCE_MANAGER', 'local-capabilities');
+
+INSERT IGNORE INTO `tbl_oidc_role` (`role_code`, `role_name`, `description`, `is_builtin`) VALUES
+('MENU_LOCAL_CAPABILITIES', '菜单：本地插件/技能', '勾选该菜单即可查看并配置本地能力共享', 0);
+
+INSERT IGNORE INTO `tbl_oidc_role_menu` (`role_code`, `menu_code`) VALUES
+('MENU_LOCAL_CAPABILITIES', 'local-capabilities');
+
+INSERT IGNORE INTO `tbl_oidc_role_permission` (`role_code`, `permission_code`) VALUES
+('MENU_LOCAL_CAPABILITIES', 'plugin:manage');
 
 -- <<< MENU_TREE_END <<<
+
+
 
 
 
@@ -562,6 +698,7 @@ CREATE TABLE `tbl_plugin_catalog` (
   `cover` varchar(512) DEFAULT '' COMMENT '封面图 URL',
   `access_rule` varchar(4000) NOT NULL DEFAULT '' COMMENT '访问条件JSON；空=不限制',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '要求 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -576,6 +713,7 @@ CREATE TABLE `tbl_plugin_client_usage` (
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
+  `client_mac` varchar(64) NOT NULL DEFAULT '' COMMENT '客户端 MAC（仅展示辅助信息，不参与唯一键）',
   `client_ip` varchar(64) NOT NULL,
   `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `is_used` tinyint(4) NOT NULL DEFAULT '0' COMMENT '当前是否在使用(已装/启用)',
@@ -606,7 +744,12 @@ CREATE TABLE `tbl_plugin_install_log` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
+  `cap_name` varchar(128) DEFAULT NULL COMMENT '上报时的名称快照（cap_code 未必等于包名）',
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
+  `cap_source` varchar(16) NOT NULL DEFAULT '' COMMENT '来源；LOCAL=本地安装',
+  `package_spec` varchar(255) DEFAULT NULL COMMENT '安装时使用的依赖规格（如 @scope/pkg@1.2.3、file:…、git+https://…）',
+  `registry_url` varchar(255) DEFAULT NULL COMMENT '实际取包的 npm 仓库根地址（空=未指定仓库，走 profile 默认 .npmrc）',
+  `install_duration_ms` int(11) DEFAULT NULL COMMENT '安装耗时（毫秒，客户端实测）',
   `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
@@ -634,6 +777,7 @@ CREATE TABLE `tbl_plugin_invoke_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
+  `cap_source` varchar(16) NOT NULL DEFAULT '' COMMENT '来源；LOCAL=本地安装',
   `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
@@ -690,6 +834,7 @@ CREATE TABLE `tbl_recipe` (
   `suggested_profile` varchar(64) NOT NULL COMMENT '建议的 dsh profile 名（导入时可改）',
   `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '适用 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -763,6 +908,7 @@ CREATE TABLE `tbl_skill_catalog` (
   `cover` varchar(512) DEFAULT '' COMMENT '封面图 URL',
   `access_rule` varchar(4000) NOT NULL DEFAULT '' COMMENT '访问条件JSON；空=不限制',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '要求 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -777,6 +923,7 @@ CREATE TABLE `tbl_skill_client_usage` (
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
   `client_id` varchar(128) NOT NULL,
+  `client_mac` varchar(64) NOT NULL DEFAULT '' COMMENT '客户端 MAC（仅展示辅助信息，不参与唯一键）',
   `client_ip` varchar(64) NOT NULL,
   `profile` varchar(64) NOT NULL DEFAULT '' COMMENT 'dsh 环境（Profile 名，如 web；空=未指定）',
   `is_used` tinyint(4) NOT NULL DEFAULT '0' COMMENT '当前是否在使用(已装/启用)',
@@ -807,7 +954,12 @@ CREATE TABLE `tbl_skill_install_log` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
+  `cap_name` varchar(128) DEFAULT NULL COMMENT '上报时的名称快照（cap_code 未必等于包名）',
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
+  `cap_source` varchar(16) NOT NULL DEFAULT '' COMMENT '来源；LOCAL=本地安装',
+  `package_spec` varchar(255) DEFAULT NULL COMMENT '安装时使用的依赖规格（技能通常为空，技能是目录拷贝）',
+  `registry_url` varchar(255) DEFAULT NULL COMMENT '实际取包的 npm 仓库根地址（技能通常为空）',
+  `install_duration_ms` int(11) DEFAULT NULL COMMENT '安装耗时（毫秒，客户端实测）',
   `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
@@ -835,6 +987,7 @@ CREATE TABLE `tbl_skill_invoke_log` (
   `message_id` varchar(64) DEFAULT NULL COMMENT '埋点 messageId（幂等键；直传接口为 NULL）',
   `cap_code` varchar(64) NOT NULL,
   `cap_version` varchar(32) DEFAULT NULL COMMENT '上报时的版本快照',
+  `cap_source` varchar(16) NOT NULL DEFAULT '' COMMENT '来源；LOCAL=本地安装',
   `tenant_id` varchar(64) DEFAULT '' COMMENT '租户ID',
   `user_id` varchar(64) DEFAULT NULL,
   `user_name` varchar(128) DEFAULT NULL,
@@ -930,6 +1083,7 @@ CREATE TABLE `tbl_workspace` (
   `icon_base64` text NOT NULL COMMENT '64x64 PNG base64；空=无图标',
   `sort_order` int(11) NOT NULL DEFAULT '0' COMMENT '展示顺序，越小越靠前',
   `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '1=上架 0=下架',
+  `dsh_version_range` varchar(64) NOT NULL DEFAULT '*' COMMENT '适用 dsh 版本区间（空/*=不限制）；V33',
   `create_time` datetime NOT NULL,
   `update_time` datetime NOT NULL,
   PRIMARY KEY (`id`),
@@ -948,6 +1102,215 @@ CREATE TABLE `tbl_workspace_grant` (
   UNIQUE KEY `uk_grant` (`workspace_id`, `principal_type`, `principal_id`, `permission`),
   KEY `idx_lookup` (`principal_type`, `principal_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作台授权：角色/用户 × 管理/使用';
+
+CREATE TABLE `tbl_local_capability` (
+  `id`              bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `cap_uid`         varchar(64)  NOT NULL COMMENT '对外标识（下载/共享引用，UUID）',
+  `owner_sub`       varchar(128) NOT NULL COMMENT '上传者 OIDC sub',
+  `owner_name`      varchar(128) NOT NULL DEFAULT '' COMMENT '上传者展示名',
+  `owner_client_id` varchar(128) NOT NULL DEFAULT '' COMMENT '上传来源客户端标识',
+  `cap_type`        varchar(16)  NOT NULL COMMENT 'PLUGIN / SKILL',
+  `cap_name`        varchar(128) NOT NULL COMMENT '包名 / 技能名（去重键）',
+  `cap_version`     varchar(64)  NOT NULL DEFAULT '0.0.0' COMMENT '版本',
+  `description`     varchar(512) NOT NULL DEFAULT '' COMMENT '简介',
+  `file_name`       varchar(255) NOT NULL DEFAULT '' COMMENT '原始文件名',
+  `storage_path`    varchar(512) NOT NULL DEFAULT '' COMMENT '管控端落盘路径',
+  `size_bytes`      bigint(20)   NOT NULL DEFAULT 0 COMMENT '字节数',
+  `checksum`        varchar(128) NOT NULL DEFAULT '' COMMENT 'SHA-256',
+  `share_scope`     varchar(16)  NOT NULL DEFAULT 'PRIVATE' COMMENT 'PRIVATE / SHARED',
+  `create_time`     datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time`     datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_local_cap_uid` (`cap_uid`),
+  UNIQUE KEY `uk_owner_type_name` (`owner_sub`, `cap_type`, `cap_name`),
+  KEY `idx_local_owner` (`owner_sub`),
+  KEY `idx_local_name` (`cap_type`, `cap_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端本地插件/技能（上传到管控端后的登记）';
+
+CREATE TABLE `tbl_local_capability_share` (
+  `id`            bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `local_id`      bigint(20)   NOT NULL COMMENT 'tbl_local_capability.id',
+  `subject_type`  varchar(16)  NOT NULL COMMENT 'CLIENT / USER / GROUP / ROLE',
+  `subject_value` varchar(128) NOT NULL COMMENT 'clientId / 用户 sub或用户名 / 组编码 / 角色编码',
+  `target_type`   varchar(16)  NOT NULL COMMENT 'PROFILE / WORKSPACE',
+  `target_code`   varchar(64)  NOT NULL COMMENT 'profile 名 / 工作台码',
+  `create_time`   datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_local_share` (`local_id`, `subject_type`, `subject_value`, `target_type`, `target_code`),
+  KEY `idx_share_subject` (`subject_type`, `subject_value`),
+  KEY `idx_share_target` (`target_type`, `target_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本地插件/技能共享目标';
+
+-- ---------------------------------------------------------------------
+-- 版本修正工单（V35/V37）：上报工单 + 状态流转轨迹 + 上报设备明细
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_compat_fix_request` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `fingerprint` char(64) NOT NULL COMMENT 'SHA-256(targetType|targetCode|runtime|issues)：同机同问题只开一张工单',
+  `status` varchar(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING/APPROVED/APPLIED/APPLY_FAILED/REJECTED/WITHDRAWN/EXPIRED',
+  `target_type` varchar(16) NOT NULL COMMENT 'RECIPE / WORKSPACE',
+  `target_code` varchar(64) NOT NULL COMMENT '配方码或工作台码（用码而非 id，跨环境导入后 id 会变）',
+  `profile_code` varchar(64) NOT NULL DEFAULT '' COMMENT '客户端导入时使用的 profile 名',
+  `client_id` varchar(64) NOT NULL DEFAULT '' COMMENT '客户端标识（硬件 MAC）',
+  `client_user` varchar(128) NOT NULL DEFAULT '' COMMENT '上报客户端用户',
+  `runtime_version` varchar(32) NOT NULL COMMENT '客户端实际 dsh 运行时版本',
+  `detected_issues` varchar(4000) NOT NULL DEFAULT '' COMMENT '冲突明细 JSON：[{spec,requiredRange,targetRange,errorMessage}]',
+  `proposal` varchar(4000) NOT NULL DEFAULT '' COMMENT '建议改法 JSON：{assetPatches:[{fromSpec,toSpec}],targetRange,note}',
+  `applied_summary` varchar(2000) NOT NULL DEFAULT '' COMMENT '生效后的变更摘要',
+  `report_count` int(11) NOT NULL DEFAULT '1' COMMENT '同一指纹上报次数',
+  `affected_clients` int(11) NOT NULL DEFAULT '1' COMMENT '受影响设备数（distinct clientId，多客户端自动合并后累加）',
+  `reviewer_sub` varchar(128) DEFAULT NULL COMMENT '审核人 stable sub',
+  `reviewer_name` varchar(128) DEFAULT NULL COMMENT '审核人展示名',
+  `review_comment` varchar(512) DEFAULT NULL COMMENT '审核意见',
+  `review_time` datetime DEFAULT NULL COMMENT '审核时间',
+  `apply_time` datetime DEFAULT NULL COMMENT '生效时间',
+  `expire_time` datetime NOT NULL COMMENT '待审超时时间（默认 7 天），过期自动 EXPIRED',
+  `last_report_time` datetime DEFAULT NULL COMMENT '最后上报时间',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_fingerprint` (`fingerprint`),
+  KEY `idx_status_time` (`status`, `create_time`),
+  KEY `idx_client` (`client_id`),
+  KEY `idx_target` (`target_type`, `target_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户端上报的版本修正工单（需管理员审核后生效）';
+
+CREATE TABLE IF NOT EXISTS `tbl_compat_fix_event` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `request_id` bigint(20) NOT NULL COMMENT '工单 id',
+  `from_status` varchar(16) DEFAULT NULL COMMENT '流转前状态；首次创建为空',
+  `to_status` varchar(16) NOT NULL COMMENT '流转后状态',
+  `actor_type` varchar(16) NOT NULL COMMENT 'CLIENT / ADMIN / SYSTEM',
+  `actor_id` varchar(128) NOT NULL DEFAULT '' COMMENT '管理员 sub 或客户端标识',
+  `actor_name` varchar(128) NOT NULL DEFAULT '' COMMENT '展示名',
+  `comment` varchar(512) NOT NULL DEFAULT '' COMMENT '说明',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_request` (`request_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='版本修正工单状态流转轨迹（只追加）';
+
+CREATE TABLE IF NOT EXISTS `tbl_compat_fix_reporter` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `request_id` bigint(20) NOT NULL COMMENT '所属工单 id',
+  `client_id` varchar(64) NOT NULL COMMENT '设备标识（硬件 MAC）；缺失统一记 unknown',
+  `client_user` varchar(128) NOT NULL DEFAULT '' COMMENT '上报时的登录用户',
+  `profile_code` varchar(64) NOT NULL DEFAULT '' COMMENT '上报时的 dsh profile',
+  `report_count` int(11) NOT NULL DEFAULT '1' COMMENT '该设备上报次数',
+  `first_report_time` datetime DEFAULT NULL COMMENT '首次上报时间',
+  `last_report_time` datetime DEFAULT NULL COMMENT '最近上报时间',
+  `last_error` varchar(512) NOT NULL DEFAULT '' COMMENT '最近一次报错片段（各机器现场不同，分开留存）',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_request_client` (`request_id`, `client_id`),
+  KEY `idx_client` (`client_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='版本修正工单的上报设备明细（同一工单可多台）';
+
+-- ---------------------------------------------------------------------
+-- 管理端变更操作审计（V38）：只追加，不修改、不删除
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_audit_log` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `trace_id` varchar(64) NOT NULL DEFAULT '' COMMENT '请求链路 id（留作扩展）',
+  `module` varchar(64) NOT NULL DEFAULT '' COMMENT '模块标识：plugin/recipe/workspace/user/...',
+  `module_label` varchar(64) NOT NULL DEFAULT '' COMMENT '模块中文名',
+  `action` varchar(24) NOT NULL DEFAULT '' COMMENT 'CREATE/UPDATE/DELETE/PUBLISH/UNPUBLISH/UPLOAD/REVIEW/APPLY/OPERATE',
+  `action_label` varchar(32) NOT NULL DEFAULT '' COMMENT '动作中文名',
+  `target_type` varchar(32) NOT NULL DEFAULT '' COMMENT '目标类型',
+  `target_id` varchar(128) NOT NULL DEFAULT '' COMMENT '目标 id/编码（取路径末段）',
+  `target_hint` varchar(200) NOT NULL DEFAULT '' COMMENT '目标摘要（请求路径）',
+  `operator_sub` varchar(128) NOT NULL DEFAULT '' COMMENT '操作人 OIDC sub',
+  `operator_name` varchar(128) NOT NULL DEFAULT '' COMMENT '操作人展示名',
+  `actor_type` varchar(16) NOT NULL DEFAULT '' COMMENT 'ADMIN/CLIENT/ANONYMOUS/SYSTEM',
+  `client_ip` varchar(64) NOT NULL DEFAULT '' COMMENT '来源 IP',
+  `user_agent` varchar(256) NOT NULL DEFAULT '' COMMENT 'UA',
+  `request_method` varchar(16) NOT NULL DEFAULT '' COMMENT 'HTTP 方法',
+  `request_uri` varchar(300) NOT NULL DEFAULT '' COMMENT '请求路径',
+  `request_body` varchar(2000) NOT NULL DEFAULT '' COMMENT '请求体（脱敏截断）',
+  `query_string` varchar(500) NOT NULL DEFAULT '' COMMENT '查询串（脱敏截断）',
+  `result` varchar(16) NOT NULL DEFAULT '' COMMENT 'SUCCESS/FAIL',
+  `http_status` int(11) DEFAULT NULL COMMENT 'HTTP 状态',
+  `error_message` varchar(500) DEFAULT NULL COMMENT '失败原因（业务码 message 或异常）',
+  `duration_ms` bigint(20) DEFAULT NULL COMMENT '耗时毫秒',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发生时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_time` (`create_time`),
+  KEY `idx_module_time` (`module`, `create_time`),
+  KEY `idx_operator` (`operator_sub`),
+  KEY `idx_result` (`result`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='管理端变更操作审计日志（只追加）';
+
+-- ---------------------------------------------------------------------
+-- 通知中心（V43/V49）：公告/定向通知 + 已读状态
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_notice` (
+  `id`             bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `title`          varchar(200) NOT NULL DEFAULT '' COMMENT '标题',
+  `content`        varchar(2000) NOT NULL DEFAULT '' COMMENT '正文（纯文本）',
+  `category`       varchar(32)  NOT NULL DEFAULT 'SYSTEM' COMMENT 'SYSTEM/COMPAT/PERMISSION/ACCOUNT/FEEDBACK/RELEASE',
+  `level`          varchar(16)  NOT NULL DEFAULT 'INFO' COMMENT 'INFO/SUCCESS/WARN/ERROR',
+  `target_type`    varchar(16)  NOT NULL DEFAULT 'ALL' COMMENT 'ALL/USER/CLIENT/GROUP',
+  `target_key`     varchar(128) NOT NULL DEFAULT '' COMMENT 'USER 时为 OIDC sub；CLIENT 时为 clientId；GROUP 时为分组编码',
+  `push_user_count`   int(11)   NOT NULL DEFAULT 0 COMMENT 'V50：发布时目标账号数',
+  `push_client_count` int(11)   NOT NULL DEFAULT 0 COMMENT 'V50：发布时目标设备数',
+  `link_path`      varchar(200) NOT NULL DEFAULT '' COMMENT '管控端跳转路径',
+  `client_action`  varchar(32)  NOT NULL DEFAULT 'NONE' COMMENT '客户端联动：NONE/REFRESH_CATALOG/RETRY_INSTALL/REOPEN_APP',
+  `biz_type`       varchar(32)  NOT NULL DEFAULT '' COMMENT '业务类型（COMPAT_FIX/FEEDBACK/USER/NOTICE）',
+  `biz_id`         varchar(64)  NOT NULL DEFAULT '' COMMENT '业务主键',
+  `publisher_sub`  varchar(128) NOT NULL DEFAULT '' COMMENT '发布人 sub',
+  `publisher_name` varchar(128) NOT NULL DEFAULT '' COMMENT '发布人展示名',
+  `create_time`    datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `expire_time`    datetime     DEFAULT NULL COMMENT '过期时间（NULL 不过期）',
+  PRIMARY KEY (`id`),
+  KEY `idx_target` (`target_type`, `target_key`, `id`),
+  KEY `idx_time` (`create_time`),
+  KEY `idx_biz` (`biz_type`, `biz_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '站内通知（公告/定向通知）';
+
+CREATE TABLE IF NOT EXISTS `tbl_notice_read` (
+  `notice_id`   bigint(20)   NOT NULL COMMENT '通知 id',
+  `reader`      varchar(128) NOT NULL COMMENT '读者标识：OIDC sub 或 clientId',
+  `reader_type` varchar(16)  NOT NULL DEFAULT 'CONSOLE' COMMENT 'V49：CONSOLE 管控端账号 / CLIENT 桌面客户端',
+  `read_time`   datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '已读时间',
+  PRIMARY KEY (`notice_id`, `reader`),
+  KEY `idx_reader` (`reader`, `notice_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '通知已读状态';
+
+-- ---------------------------------------------------------------------
+-- 多实例运行状态（V46）与依赖节点清单（V47）
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tbl_instance_status` (
+    `id`             BIGINT       NOT NULL AUTO_INCREMENT,
+    `instance_id`    VARCHAR(160) NOT NULL COMMENT '实例标识：主机名:端口',
+    `service_name`   VARCHAR(120) NOT NULL DEFAULT 'dsh-manager-backend' COMMENT '服务名（V48），用于按服务分组',
+    `hostname`       VARCHAR(160) NOT NULL DEFAULT '' COMMENT '主机名',
+    `ip`             VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '本机 IP',
+    `port`           INT          NOT NULL DEFAULT 0 COMMENT '实际监听端口',
+    `version`        VARCHAR(64)  NOT NULL DEFAULT 'dev' COMMENT '应用版本',
+    `start_time`     DATETIME     NULL COMMENT '进程启动时间',
+    `heartbeat_time` DATETIME     NOT NULL COMMENT '最近心跳时间，超 60s 视为离线',
+    `snapshot_json`  MEDIUMTEXT   NULL COMMENT '最近一次体检快照',
+    `create_time`    DATETIME     NOT NULL COMMENT '首次注册时间',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_instance` (`instance_id`),
+    KEY `idx_heartbeat` (`heartbeat_time`),
+    KEY `idx_service` (`service_name`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='后端实例心跳与运行快照';
+
+CREATE TABLE IF NOT EXISTS `tbl_monitor_node` (
+    `id`          BIGINT       NOT NULL AUTO_INCREMENT,
+    `node_type`   VARCHAR(16)  NOT NULL COMMENT 'MYSQL / REDIS',
+    `host`        VARCHAR(160) NOT NULL COMMENT '主机名或 IP',
+    `port`        INT          NOT NULL COMMENT '端口',
+    `label`       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '备注，如 主库 / 只读副本 / node-1',
+    `enabled`     TINYINT      NOT NULL DEFAULT 1 COMMENT '1 参与探测，0 暂停',
+    `sort_order`  INT          NOT NULL DEFAULT 0,
+    `create_time` DATETIME     NOT NULL,
+    `update_time` DATETIME     NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_node` (`node_type`, `host`, `port`),
+    KEY `idx_type_enabled` (`node_type`, `enabled`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='运行状态-依赖节点清单';
 
 -- ---------------------------------------------------------------------
 -- 种子数据：启动期 GeneralSettingService / RateLimitSettingCache 会读这两张表，

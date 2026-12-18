@@ -2,6 +2,7 @@ node_modules/
 .npmrc
 .idea/
 package-lock.json
+yarn.lock
 # 构建产物（npm run build 输出，不入库；部署时由 CI 现场构建）
 dist/
 # 验证用临时构建产物（vite build --outDir dist-verify-*，不入库）

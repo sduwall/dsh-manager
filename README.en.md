@@ -137,7 +137,7 @@ All profiles (local / it / verify) connect to the local database; set `DSH_DB_PA
 
 ## Contributing & License
 
-Issues and pull requests are welcome; please read the [Contributing Guide](CONTRIBUTING.en.md) before submitting. The project is released under the [MIT License](LICENSE). Attribution, versions and distribution boundaries for third-party services such as Centrifugo, Langfuse, MySQL and Redis are described in the [External Services guide](docs/EXTERNAL_SERVICES.md). Please report security vulnerabilities privately as described in the [Security Policy](SECURITY.en.md); do not disclose them publicly.
+Issues and pull requests are welcome; please read the [Contributing Guide](CONTRIBUTING.en.md) before submitting, the community norms are in the [Code of Conduct](CODE_OF_CONDUCT.en.md), and version changes are recorded in the [Changelog](CHANGELOG.md). The project is released under the [MIT License](LICENSE). Attribution, versions and distribution boundaries for third-party services such as Centrifugo, Langfuse, MySQL and Redis are described in the [External Services guide](docs/EXTERNAL_SERVICES.md). Direct dependencies, versions, purposes and licenses for each module are listed in [DEPENDENCIES.md](DEPENDENCIES.md) (currently in Chinese). Please report security vulnerabilities privately as described in the [Security Policy](SECURITY.en.md); do not disclose them publicly.
 
 ## Acknowledgements
 

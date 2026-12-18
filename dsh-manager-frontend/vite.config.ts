@@ -8,7 +8,7 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 /**
  * 后端地址：所有 /api 请求经 server.proxy 转发到真实后端。
  * 后端端口非 8080 时用环境变量覆盖（如沙箱会注入 SERVER__PORT 改变 Spring 端口）：
- *   VITE_PROXY_TARGET=http://localhost:53689 npm run dev
+ *   VITE_PROXY_TARGET=http://localhost:53689 pnpm dev
  * 注：本机 Java 只监听 IPv6，Node 解析 localhost 可能优先 IPv4 而被 IDE 代理抢占，
  *     此时需显式写 http://[::1]:53689。
  */
