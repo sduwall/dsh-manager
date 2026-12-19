@@ -11,3 +11,8 @@ dist/
 
 # Centrifugo 运行时配置：由后端把轮换中的明文密钥写入，绝不能入库
 dsh-manager-backend/runtime/
+
+# 本地运行日志，不入库
+*.log
+.backend.log
+.oidc-sso.log
